@@ -127,8 +127,8 @@ public partial class MainWindow : Window
     // 书架原始数据（过滤用）
     private List<BookRecord> _shelfBooks = [];
 
-    // 主题色卡（名称 / 外框 / 色块 / 文字）
-    private readonly List<(string Name, Border Chip, Border Fill, TextBlock Label)> _swatches = [];
+    // 主题色卡（名称 / 外框 / 文字）；色块内层只在构建期用，不入列表
+    private readonly List<(string Name, Border Chip, TextBlock Label)> _swatches = [];
 
     public MainWindow()
     {
@@ -365,24 +365,31 @@ public partial class MainWindow : Window
                 Height = 44,
                 CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(2),
-                BorderBrush = new SolidColorBrush(t.Border),
                 Cursor = Cursors.Hand,
                 Background = Brushes.Transparent,
                 Child = fill,
             };
+            // 外框/文字随「当前主题」联动：未选中 = --border / --text-2，选中 = --accent
+            chip.SetResourceReference(Border.BorderBrushProperty, "Ink.Border");
             var label = new TextBlock
             {
                 Text = t.Name,
                 FontSize = 11.5,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Margin = new Thickness(0, 5, 0, 0),
-                Foreground = new SolidColorBrush(t.Text2),
             };
-            var cell = new StackPanel { Margin = new Thickness(0, 0, 10, 0), Tag = t.Name };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Ink.Text2");
+            var cell = new StackPanel
+            {
+                Margin = new Thickness(0, 0, 10, 0),
+                Tag = t.Name,
+                Cursor = Cursors.Hand,   // 原型 .sw 整卡可点（含名称）
+                Background = Brushes.Transparent,
+            };
             cell.Children.Add(chip);
             cell.Children.Add(label);
 
-            chip.MouseLeftButtonUp += (_, _) =>
+            cell.MouseLeftButtonUp += (_, _) =>
             {
                 if (_loadingSettings || (string)cell.Tag == _theme.Name) return;
                 _theme = ReaderThemes.Find((string)cell.Tag);
@@ -392,7 +399,7 @@ public partial class MainWindow : Window
                 ShowToast($"主题：{_theme.Name}");
             };
 
-            _swatches.Add((t.Name, chip, fill, label));
+            _swatches.Add((t.Name, chip, label));
             ThemePanel.Children.Add(cell);
         }
     }
@@ -415,14 +422,14 @@ public partial class MainWindow : Window
 
     private void SyncThemePanel()
     {
-        foreach (var (name, chip, fill, label) in _swatches)
+        foreach (var (name, chip, label) in _swatches)
         {
             bool on = name == _theme.Name;
-            var theme = ReaderThemes.Find(name);
-            chip.BorderBrush = on ? _theme.AccentBrush : new SolidColorBrush(theme.Border);
-            label.Foreground = on ? _theme.AccentBrush : new SolidColorBrush(theme.Text2);
+            // 只切换令牌，不写具体色值：换主题后 DynamicResource 自动重解析，
+            // 未选中色卡永远跟随当前主题的边框色（否则夜间色卡自身深色边框会像被选中）。
+            chip.SetResourceReference(Border.BorderBrushProperty, on ? "Ink.Accent" : "Ink.Border");
+            label.SetResourceReference(TextBlock.ForegroundProperty, on ? "Ink.Accent" : "Ink.Text2");
             label.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
-            fill.Margin = new Thickness(on ? 6 : 6);
         }
         ThemeNameLabel.Text = _theme.Name;
     }
