@@ -532,6 +532,8 @@
                                                    TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground"
+                                                            Value="{DynamicResource Ink.Text}"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                                                             <Setter Property="Foreground"
@@ -543,10 +545,11 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                         <TextBlock Text="{Binding PageCount}" FontSize="11"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource Ink.Text2}">
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground"
+                                                            Value="{DynamicResource Ink.Text2}"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                                                             <Setter Property="Foreground"
@@ -588,13 +591,14 @@
                                         <StackPanel>
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
                                                        FontSize="13" Margin="0,0,0,3"
+                                                       Foreground="{DynamicResource Ink.Text}"
                                                        TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding Excerpt}" FontSize="11.5"
-                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       Style="{StaticResource ListSecondaryText}"
                                                        TextWrapping="Wrap" LineHeight="17"
                                                        MaxHeight="34" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding Meta}" FontSize="11"
-                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       Style="{StaticResource ListSecondaryText}"
                                                        Margin="0,4,0,0"/>
                                         </StackPanel>
                                     </DataTemplate>
@@ -647,11 +651,12 @@
                                         <StackPanel>
                                             <TextBlock Text="{Binding ChapterTitle}" FontWeight="SemiBold"
                                                        FontSize="12" Margin="0,0,0,3"
+                                                       Foreground="{DynamicResource Ink.Text}"
                                                        TextTrimming="CharacterEllipsis"/>
                                             <controls:HighlightTextBlock SourceText="{Binding Excerpt}"
                                                                          Keyword="{Binding Keyword}"
                                                                          FontSize="12.5" LineHeight="19"
-                                                                         Foreground="{DynamicResource Ink.Text2}"
+                                                                         Style="{StaticResource ListSecondaryText}"
                                                                          TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </DataTemplate>

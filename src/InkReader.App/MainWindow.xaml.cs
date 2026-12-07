@@ -1057,7 +1057,7 @@ public partial class MainWindow : Window
             {
                 Id = b.Id,
                 Title = ch.Title,
-                Excerpt = b.Excerpt is { Length: > 0 } ex ? ex : "（无摘要）",
+                Excerpt = b.Excerpt is { Length: > 0 } ex ? CollapseSpaces(ex) : "（无摘要）",
                 Meta = $"{pct:0}% · {b.CreatedAt.LocalDateTime:MM-dd HH:mm}",
                 GlobalOffset = ch.CharOffset + b.CharOffset,
             };
@@ -1083,7 +1083,7 @@ public partial class MainWindow : Window
         string t = pages[Math.Clamp(_currentPage, 0, pages.Count - 1)].Text.Replace("\r", " ");
         // 页文本首行可能是被隐藏的章标题，摘要里不再重复
         string title = _ctx?.Index.Chapters[_currentChapter].Title.Trim() ?? string.Empty;
-        string flat = t.Replace("\n", " ").Trim();
+        string flat = CollapseSpaces(t.Replace("\n", " "));
         if (title.Length > 0 && flat.StartsWith(title, StringComparison.Ordinal))
             flat = flat[title.Length..].Trim();
         return flat.Length > 60 ? flat[..60] + "…" : flat;

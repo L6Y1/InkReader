@@ -645,6 +645,9 @@
     <!-- ═══════════ 抽屉列表 ═══════════ -->
     <Style TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>
+        <!-- 必须显式给：ListBox 主题默认样式把 Foreground 设为系统黑，
+             不覆盖会让条目文字在夜间主题下变成黑底黑字 -->
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
@@ -688,6 +691,19 @@
     <!-- 书签行：10/12 内边距 -->
     <Style x:Key="BmRow" TargetType="ListBoxItem" BasedOn="{StaticResource ListRowBase}">
         <Setter Property="Padding" Value="12,10"/>
+    </Style>
+
+    <!-- 列表内次要文字（摘要 / 时间）：默认 text-2；
+         行被选中时底色换成 accent-soft，此时小字对比度会掉到 3.6:1，
+         故选中态提亮到 text（≈6.8:1）。 -->
+    <Style x:Key="ListSecondaryText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                         Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 搜索命中行：9/12 内边距 -->

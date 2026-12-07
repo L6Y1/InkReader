@@ -108,6 +108,15 @@ public partial class MainWindow
             OpenDrawer(1);
             await Task.Delay(500);
             Snap(dir, "09-drawer-bookmarks.png");
+            if (BookmarkList.Items.Count > 1) BookmarkList.SelectedIndex = 1;   // 覆盖选中态（强调底）对比度
+            SetThemeForProbe("夜间");
+            await Task.Delay(350);
+            Snap(dir, "09b-drawer-bookmarks-night.png");
+            OpenDrawer(0);
+            await Task.Delay(450);
+            Snap(dir, "09c-drawer-toc-night.png");
+            CheckListContrast(dir);
+            SetThemeForProbe("纸白");
             CloseDrawer();
             await Task.Delay(400);
 
@@ -121,6 +130,27 @@ public partial class MainWindow
             File.WriteAllText(Path.Combine(dir, "probe-error.txt"), ex.ToString());
         }
     }
+
+    /// <summary>
+    /// 回归守卫：列表文字必须走当前主题的 text 令牌。
+    /// 曾经因为 ListBox 主题默认样式把 Foreground 设成系统黑，夜间主题出现黑底黑字。
+    /// </summary>
+    private void CheckListContrast(string dir)
+    {
+        var lines = new List<string>();
+        foreach (var (name, list) in new (string, System.Windows.Controls.ListBox)[]
+                 { ("目录", ChapterList), ("书签", BookmarkList), ("搜索", SearchList) })
+        {
+            string fg = Brush(list.Foreground);
+            string itemFg = list.ItemContainerGenerator.ContainerFromIndex(0) is System.Windows.Controls.ListBoxItem row
+                ? Brush(row.Foreground) : "n/a";
+            bool ok = list.Foreground is SolidColorBrush b && b.Color != Colors.Black;
+            lines.Add($"{name,-4} ListBox={fg} item={itemFg} theme.Text={Brush(_theme.ForegroundBrush)} ok={ok}");
+        }
+        File.WriteAllLines(Path.Combine(dir, "diag-contrast.txt"), lines);
+    }
+
+    private static string Brush(Brush? b) => b is SolidColorBrush s ? s.Color.ToString() : b?.ToString() ?? "null";
 
     private void SetThemeForProbe(string name)
     {
