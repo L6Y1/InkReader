@@ -1,11 +1,15 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- ============================================================
-         墨阅 UI v2 全局样式（设计规范 v2 §3）
-         所有颜色取 {DynamicResource Ink.*} 令牌，主题热切换零成本。
-         ============================================================ -->
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    mc:Ignorable="po">
+    <!-- =========================================================================
+         墨阅 InkReader · UI v2 全局样式
+         对应 docs/ui-v2/UI设计规范-v2.md §2 设计令牌 / §3 组件规范
+         所有颜色取自 {DynamicResource Ink.*}，主题切换由 ReaderThemes.ApplyToApp 注入。
+         ========================================================================= -->
 
-    <!-- 默认令牌（纸白）：真实主题在启动时由 ReaderThemes.ApplyToApp 注入 -->
+    <!-- ─────────── 默认令牌（纸白） ─────────── -->
     <SolidColorBrush x:Key="Ink.Bg" Color="#F7F5EF"/>
     <SolidColorBrush x:Key="Ink.Surface" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="Ink.Surface2" Color="#EFEBE0"/>
@@ -13,51 +17,74 @@
     <SolidColorBrush x:Key="Ink.Text" Color="#23211C"/>
     <SolidColorBrush x:Key="Ink.Text2" Color="#6E6A5E"/>
     <SolidColorBrush x:Key="Ink.Accent" Color="#C24E32"/>
-    <SolidColorBrush x:Key="Ink.AccentSoft" Color="#35C24E32"/>
+    <SolidColorBrush x:Key="Ink.AccentSoft" Color="#21C24E32"/>
     <SolidColorBrush x:Key="Ink.OnAccent" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="Ink.Scrim" Color="#52000000"/>
+    <SolidColorBrush x:Key="Ink.Scrim" Color="#521E190F"/>
     <SolidColorBrush x:Key="Ink.Danger" Color="#C24E32"/>
+    <SolidColorBrush x:Key="Ink.Seal" Color="#C24E32"/>
+    <SolidColorBrush x:Key="Ink.SealText" Color="#FFF6EC"/>
+    <SolidColorBrush x:Key="Ink.CoverText" Color="#F5F1E6"/>
+
     <FontFamily x:Key="Ink.DisplayFont">Source Han Serif SC, SimSun, STSong</FontFamily>
+    <FontFamily x:Key="Ink.ReadFont">LXGW WenKai, Kaiti, STKaiti, Source Han Serif SC, SimSun, serif</FontFamily>
+    <FontFamily x:Key="Ink.UiFont">Microsoft YaHei UI, PingFang SC</FontFamily>
+
+    <!-- shadow-1 / shadow-2：仅卡片悬浮与抽屉两层 -->
+    <DropShadowEffect x:Key="Ink.Shadow1" po:Freeze="True"
+                      BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.06"
+                      Color="#1E190F" RenderingBias="Performance"/>
+    <DropShadowEffect x:Key="Ink.Shadow2" po:Freeze="True"
+                      BlurRadius="32" ShadowDepth="12" Direction="270" Opacity="0.25"
+                      Color="#1E190F" RenderingBias="Performance"/>
 
     <BooleanToVisibilityConverter x:Key="Bool2Vis"/>
 
-    <!-- 焦点环：2px 强调色外扩 2px -->
+    <!-- 焦点环：2px 强调色，外扩 2px（§3.1） -->
     <Style x:Key="InkFocusVisual" TargetType="Control">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Rectangle Margin="-3" Stroke="{DynamicResource Ink.Accent}" StrokeThickness="1.5"
-                               RadiusX="5" RadiusY="5" SnapsToDevicePixels="True"/>
+                    <Rectangle Margin="-4" Stroke="{DynamicResource Ink.Accent}" StrokeThickness="2"
+                               RadiusX="6" RadiusY="6" SnapsToDevicePixels="True"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- ============ 按钮（§3.1：高 34 · 圆角 8 · 四变体） ============ -->
+    <!-- ═══════════ 按钮（§3.1） ═══════════ -->
+
+    <!-- 默认 Ghost：透明底，hover ·surface-2 -->
     <Style TargetType="Button">
         <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
         <Setter Property="Height" Value="34"/>
         <Setter Property="Padding" Value="16,0"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
         <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="8"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Margin="{TemplateBinding Padding}"
-                                          RecognizesAccessKey="True"/>
-                    </Border>
+                    <Grid>
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="BtnShift"/>
+                        </Grid.RenderTransform>
+                        <Border x:Name="Bd" CornerRadius="8"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.72"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45"/>
@@ -68,63 +95,132 @@
         </Setter>
     </Style>
 
-    <!-- Primary：每屏唯一主操作 -->
+    <!-- Primary：·accent 底 + 反白字，hover 提亮 8% 并上浮 1px -->
     <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{DynamicResource Ink.Accent}"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink.OnAccent}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Effect" Value="{DynamicResource Ink.Shadow1}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="BtnShift"/>
+                        </Grid.RenderTransform>
+                        <Border x:Name="Bd" CornerRadius="8"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                        <Border x:Name="Glow" CornerRadius="8" Background="#1CFFFFFF" Opacity="0"
+                                IsHitTestVisible="False"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Glow" Property="Opacity" Value="1"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnShift"
+                                                         Storyboard.TargetProperty="Y"
+                                                         To="-1" Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="BtnShift"
+                                                         Storyboard.TargetProperty="Y"
+                                                         To="0" Duration="0:0:0.15"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.9"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
-    <!-- Soft：选中态 / 次要强调 -->
+    <!-- Soft：·accent-soft 底 + ·accent 字 -->
     <Style x:Key="SoftButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Bd" CornerRadius="8"
+                                Background="{TemplateBinding Background}"/>
+                        <Border x:Name="Glow" CornerRadius="8" Background="{DynamicResource Ink.AccentSoft}"
+                                Opacity="0" IsHitTestVisible="False"/>
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Margin="{TemplateBinding Padding}"
+                                          RecognizesAccessKey="True"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Glow" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
-    <!-- Danger：移出书架等破坏性操作 -->
+    <!-- Danger：透明底 + 朱砂字，hover @12% 朱砂底 -->
     <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="#1FC24E32"/>
+                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
             </Trigger>
         </Style.Triggers>
     </Style>
 
-    <!-- IconButton：34×34 工具栏图标按钮 -->
+    <!-- IconButton：34×34，图标 18，颜色 ·text-2 → hover ·text + ·surface-2 底 -->
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Width" Value="34"/>
         <Setter Property="Height" Value="34"/>
         <Setter Property="Padding" Value="0"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
-        <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
-            </Trigger>
-            <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="True">
-                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
-                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-            </DataTrigger>
-        </Style.Triggers>
-    </Style>
-
-    <!-- 书籍卡片容器：透明按钮，点击整卡 -->
-    <Style x:Key="BookCardButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="Height" Value="NaN"/>   <!-- 基础样式固定 34，卡片需按内容自适应 -->
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="ToolTipService.InitialShowDelay" Value="420"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <ContentPresenter/>
+                    <Border x:Name="Bd" CornerRadius="8" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter Property="Opacity" Value="0.75"/>
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45"/>
+                            <Setter Property="Opacity" Value="0.4"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -132,17 +228,98 @@
         </Setter>
     </Style>
 
-    <!-- ============ 文本框（§3.1 规格：圆角 8 · 聚焦描强调色） ============ -->
+    <!-- IconToggle：朗读等可切换图标按钮，active = ·accent + ·accent-soft -->
+    <Style x:Key="IconToggle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="34"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd" CornerRadius="8" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 书籍卡片容器：透明按钮，hover 上浮 3px（封面阴影切换在 DataTemplate 内） -->
+    <Style x:Key="BookCardButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Height" Value="NaN"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform/>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                             To="-3" Duration="0:0:0.2">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut"/>
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                             To="0" Duration="0:0:0.2"/>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Opacity" Value="0.8"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ═══════════ 文本框 ═══════════ -->
     <Style TargetType="TextBox">
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource Ink.Text}"/>
         <Setter Property="SelectionBrush" Value="{DynamicResource Ink.AccentSoft}"/>
-        <Setter Property="SelectionOpacity" Value="0.6"/>
+        <Setter Property="SelectionOpacity" Value="0.7"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="FontSize" Value="13"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -151,11 +328,11 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="0,2"
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="0,1"
                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsFocused" Value="True">
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -167,38 +344,74 @@
         </Setter>
     </Style>
 
-    <!-- ============ 滑块（§3.5：细轨 4px · 圆头 thumb · 整条热区 22px） ============ -->
-    <Style x:Key="ProgRepeat" TargetType="RepeatButton">
+    <!-- 嵌在外层搜索框内的裸输入框 -->
+    <Style x:Key="BareTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
         <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ═══════════ 滑块（§3.5：细轨 4px · 圆头 thumb · 整条可点） ═══════════ -->
+    <Style x:Key="TransparentRepeat" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RepeatButton">
-                    <Border Background="{TemplateBinding Background}"/>
+                    <Border Background="Transparent"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="InkThumb" TargetType="Thumb">
+        <Setter Property="Width" Value="16"/>
+        <Setter Property="Height" Value="16"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Width="16" Height="16">
+                        <Ellipse Width="16" Height="16" Fill="Transparent"
+                                 Stroke="{DynamicResource Ink.Border}" StrokeThickness="1"/>
+                        <Ellipse Width="13" Height="13" Fill="{DynamicResource Ink.Accent}"
+                                 Stroke="{DynamicResource Ink.Surface}" StrokeThickness="2.5"/>
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
     <Style TargetType="Slider">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
         <Setter Property="Height" Value="22"/>
+        <Setter Property="IsMoveToPointEnabled" Value="True"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
-                    <Grid VerticalAlignment="Center">
-                        <Border Height="4" CornerRadius="2" Background="{DynamicResource Ink.Surface2}"/>
-                        <Track x:Name="PART_Track">
+                    <Grid Background="Transparent">
+                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                Background="{DynamicResource Ink.Surface2}"/>
+                        <Track x:Name="PART_Track"
+                               Maximum="{TemplateBinding Maximum}"
+                               Minimum="{TemplateBinding Minimum}"
+                               Value="{TemplateBinding Value}">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                              Command="Slider.DecreaseLarge"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                              Command="Slider.IncreaseLarge"/>
+                            </Track.IncreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb>
-                                    <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb">
-                                            <Ellipse Width="14" Height="14"
-                                                     Fill="{DynamicResource Ink.Accent}"
-                                                     Stroke="{DynamicResource Ink.Surface}"
-                                                     StrokeThickness="3"/>
-                                        </ControlTemplate>
-                                    </Thumb.Template>
-                                </Thumb>
+                                <Thumb Style="{StaticResource InkThumb}" VerticalAlignment="Center"/>
                             </Track.Thumb>
                         </Track>
                     </Grid>
@@ -207,31 +420,245 @@
         </Setter>
     </Style>
 
-    <!-- ============ 下拉框（轻量改色） ============ -->
-    <Style TargetType="ComboBox">
-        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
-        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-        <Setter Property="Padding" Value="10,4"/>
+    <!-- ═══════════ 进度条（书架卡片 4px 胶囊） ═══════════ -->
+    <Style TargetType="ProgressBar">
+        <Setter Property="Height" Value="4"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid>
+                        <Border x:Name="PART_Track" Height="4" CornerRadius="2"
+                                Background="{TemplateBinding Background}"/>
+                        <Border x:Name="PART_Indicator" Height="4" CornerRadius="2"
+                                HorizontalAlignment="Left"
+                                Background="{TemplateBinding Foreground}"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
-    <!-- ============ 抽屉列表（目录/书签/搜索共用） ============ -->
+    <!-- ═══════════ 下拉框 ═══════════ -->
+    <Style TargetType="ComboBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="10,7">
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ComboBox">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <Border x:Name="Bd" CornerRadius="8"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"/>
+                        <ContentPresenter Margin="10,0,30,0" VerticalAlignment="Center"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+                        <Path Data="{StaticResource Ico.ChevD}" Width="14" Height="14"
+                              HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
+                              Stroke="{DynamicResource Ink.Text2}" StrokeThickness="1.8"
+                              Fill="Transparent" Stretch="Uniform"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              IsHitTestVisible="False"/>
+                        <ToggleButton Focusable="False" ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border Background="Transparent"/>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+                        <Popup x:Name="PART_Popup" Placement="Bottom"
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               AllowsTransparency="True" PopupAnimation="Fade"
+                               Focusable="False" VerticalOffset="4">
+                            <Border MinWidth="{TemplateBinding ActualWidth}"
+                                    MaxHeight="260" CornerRadius="8"
+                                    Background="{DynamicResource Ink.Surface}"
+                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                                    Padding="4" Effect="{DynamicResource Ink.Shadow2}">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsPresenter/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ═══════════ 开关（40×22，对应原型 .toggle） ═══════════ -->
+    <Style x:Key="ToggleSwitch" TargetType="ToggleButton">
+        <Setter Property="Width" Value="40"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid Width="40" Height="22">
+                        <Border x:Name="Track" CornerRadius="11" Background="{DynamicResource Ink.Surface2}"/>
+                        <Border x:Name="Knob" Width="16" Height="16" CornerRadius="8"
+                                Background="{DynamicResource Ink.Surface}"
+                                HorizontalAlignment="Left" Margin="3,0,0,0"
+                                Effect="{DynamicResource Ink.Shadow1}">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="KnobShift"/>
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource Ink.Accent}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="KnobShift"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="18" Duration="0:0:0.15">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="KnobShift"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="0" Duration="0:0:0.15"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ═══════════ 抽屉分段控件（44px 头 · 段 32 高 · 圆角 7） ═══════════ -->
+    <Style x:Key="SegRadio" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" CornerRadius="7" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                            <Setter TargetName="Bd" Property="Effect" Value="{DynamicResource Ink.Shadow1}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 行距三档（紧凑 / 适中 / 宽松） -->
+    <Style x:Key="LhRadio" TargetType="RadioButton">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" CornerRadius="7" BorderThickness="1"
+                            Background="Transparent"
+                            BorderBrush="{DynamicResource Ink.Border}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ═══════════ 抽屉列表 ═══════════ -->
     <Style TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
     </Style>
 
-    <Style TargetType="ListBoxItem">
+    <Style x:Key="ListRowBase" TargetType="ListBoxItem">
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-        <Setter Property="Padding" Value="12,8"/>
+        <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" CornerRadius="7"
-                            Background="{TemplateBinding Background}"
+                    <Border x:Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter/>
                     </Border>
@@ -248,28 +675,161 @@
         </Setter>
     </Style>
 
-    <!-- ============ Segmented 分段控件（抽屉头部） ============ -->
-    <Style x:Key="SegRadio" TargetType="RadioButton">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-        <Setter Property="Height" Value="32"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+    <Style TargetType="ListBoxItem" BasedOn="{StaticResource ListRowBase}">
+        <Setter Property="Padding" Value="10,7"/>
+    </Style>
+
+    <!-- 目录行：38 高 · 左右 12 -->
+    <Style x:Key="TocRow" TargetType="ListBoxItem" BasedOn="{StaticResource ListRowBase}">
+        <Setter Property="Height" Value="38"/>
+        <Setter Property="Padding" Value="12,0"/>
+    </Style>
+
+    <!-- 书签行：10/12 内边距 -->
+    <Style x:Key="BmRow" TargetType="ListBoxItem" BasedOn="{StaticResource ListRowBase}">
+        <Setter Property="Padding" Value="12,10"/>
+    </Style>
+
+    <!-- 搜索命中行：9/12 内边距 -->
+    <Style x:Key="HitRow" TargetType="ListBoxItem" BasedOn="{StaticResource ListRowBase}">
+        <Setter Property="Padding" Value="12,9"/>
+    </Style>
+
+    <!-- ═══════════ 滚动条（8px · 圆头 · ·border） ═══════════ -->
+    <Style x:Key="ScrollThumb" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Bd" CornerRadius="7" Background="Transparent">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                <ControlTemplate TargetType="Thumb">
+                    <Border x:Name="Bd" CornerRadius="4" Background="{DynamicResource Ink.Border}"/>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
-                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Text2}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ScrollBar">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Width" Value="8"/>
+        <Setter Property="MinWidth" Value="8"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                    <Grid Background="Transparent" Margin="1,2">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True"
+                               Maximum="{TemplateBinding Maximum}"
+                               Minimum="{TemplateBinding Minimum}"
+                               Value="{TemplateBinding Value}"
+                               ViewportSize="{TemplateBinding ViewportSize}">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                              Command="ScrollBar.PageUpCommand"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                              Command="ScrollBar.PageDownCommand"/>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource ScrollThumb}" MinHeight="28"/>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Height" Value="8"/>
+                <Setter Property="MinHeight" Value="8"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ScrollBar">
+                            <Grid Background="Transparent" Margin="2,1">
+                                <Track x:Name="PART_Track"
+                                       Maximum="{TemplateBinding Maximum}"
+                                       Minimum="{TemplateBinding Minimum}"
+                                       Value="{TemplateBinding Value}"
+                                       ViewportSize="{TemplateBinding ViewportSize}">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                                      Command="ScrollBar.PageLeftCommand"/>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                                      Command="ScrollBar.PageRightCommand"/>
+                                    </Track.IncreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Style="{StaticResource ScrollThumb}" MinWidth="28"/>
+                                    </Track.Thumb>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- ═══════════ 右键菜单 / 提示 ═══════════ -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border CornerRadius="8" Padding="4" Margin="6,6,10,10"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            Effect="{DynamicResource Ink.Shadow2}">
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="12,7">
+                        <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ToolTip">
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Bg}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border CornerRadius="6" Padding="9,5"
+                            Background="{DynamicResource Ink.Text}"
+                            Effect="{DynamicResource Ink.Shadow1}">
+                        <ContentPresenter/>
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

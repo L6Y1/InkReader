@@ -4,73 +4,102 @@
         xmlns:controls="clr-namespace:InkReader.App.Controls"
         Title="墨阅 InkReader" Width="1180" Height="760" MinWidth="760" MinHeight="520"
         WindowStartupLocation="CenterScreen" AllowDrop="True"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
         Background="{DynamicResource Ink.Bg}"
-        FontFamily="Microsoft YaHei UI, PingFang SC"
+        FontFamily="{StaticResource Ink.UiFont}"
         Foreground="{DynamicResource Ink.Text}">
-    <Grid x:Name="RootGrid">
+    <Grid x:Name="RootGrid" Background="{DynamicResource Ink.Bg}">
 
-        <!-- ══════════════════ 书架视图 ══════════════════ -->
+        <!-- ══════════════════════════ 书架 ══════════════════════════ -->
         <DockPanel x:Name="ShelfPanel" LastChildFill="True">
 
-            <!-- 顶栏：印章品牌 ｜ 搜索 ｜ 主题 ｜ 导入 -->
+            <!-- 顶栏 60px：印章品牌 ｜ 搜索 ｜ 主题 ｜ 导入 -->
             <Border DockPanel.Dock="Top" Height="60"
                     Background="{DynamicResource Ink.Bg}"
                     BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
                 <Grid Margin="28,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="240"/><ColumnDefinition Width="18"/>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="8"/>
-                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="16"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- 朱色印章 · 恒不随主题 -->
-                    <Border Grid.Column="0" Width="34" Height="34" CornerRadius="8"
-                            Background="#C24E32" RenderTransformOrigin="0.5,0.5"
-                            VerticalAlignment="Center">
-                        <Border.RenderTransform>
-                            <RotateTransform Angle="-2"/>
-                        </Border.RenderTransform>
-                        <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}" FontSize="19"
-                                   FontWeight="Bold" Foreground="#FFF6EC"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                        <TextBlock Text="墨阅" FontFamily="{StaticResource Ink.DisplayFont}"
-                                   FontSize="20" FontWeight="Bold"/>
-                        <TextBlock Text="INKREADER" FontSize="10" Foreground="{DynamicResource Ink.Text2}"
-                                   Margin="1,-2,0,0"/>
+                    <!-- 朱色印章（恒朱砂，不随主题） -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="8"
+                                Background="{StaticResource Ink.Seal}"
+                                RenderTransformOrigin="0.5,0.5"
+                                Effect="{DynamicResource Ink.Shadow1}">
+                            <Border.RenderTransform>
+                                <RotateTransform Angle="-2"/>
+                            </Border.RenderTransform>
+                            <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
+                                       FontSize="19" FontWeight="Bold"
+                                       Foreground="{StaticResource Ink.SealText}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
+                                           FontSize="20" FontWeight="Bold"/>
+                                <TextBlock Text="阅" FontFamily="{StaticResource Ink.DisplayFont}"
+                                           FontSize="20" FontWeight="Bold" Margin="3,0,0,0"/>
+                            </StackPanel>
+                            <TextBlock Text="INKREADER" FontSize="11" Margin="0,-1,0,0"
+                                       Foreground="{DynamicResource Ink.Text2}"/>
+                        </StackPanel>
                     </StackPanel>
 
-                    <!-- 书架搜索 -->
-                    <Border Grid.Column="4" Height="34" CornerRadius="8"
+                    <!-- 书架搜索框（260×34） -->
+                    <Border Grid.Column="2" Width="260" Height="34" CornerRadius="8"
                             Background="{DynamicResource Ink.Surface}"
-                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-                        <Grid Margin="10,0">
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            VerticalAlignment="Center">
+                        <Grid Margin="12,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="15"/><ColumnDefinition Width="7"/><ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="15"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="15" Height="15"
-                                  Data="{StaticResource Ico.Search}" Stroke="{DynamicResource Ink.Text2}"/>
-                            <TextBox Grid.Column="2" x:Name="ShelfSearch" BorderThickness="0"
-                                     Background="Transparent" Padding="0" FontSize="13"
-                                     ToolTip="按书名过滤书架" TextChanged="OnShelfFilterChanged"/>
+                                  Data="{StaticResource Ico.Search}"
+                                  Stroke="{DynamicResource Ink.Text2}"/>
+                            <TextBox Grid.Column="2" x:Name="ShelfSearch" Style="{StaticResource BareTextBox}"
+                                     TextChanged="OnShelfFilterChanged" ToolTip="按书名过滤书架"/>
+                            <TextBlock Grid.Column="2" Text="搜索书架中的书籍…" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Ink.Text2}" FontSize="13"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ShelfSearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </Grid>
                     </Border>
 
-                    <TextBlock Grid.Column="6" x:Name="ThemeNameLabel" Text="纸白" FontSize="12"
-                               Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
-                    <Button Grid.Column="8" x:Name="ShelfThemeButton" Style="{StaticResource IconButton}"
-                            ToolTip="切换主题" Click="OnCycleTheme">
+                    <TextBlock Grid.Column="4" x:Name="ThemeNameLabel" Text="纸白" FontSize="12"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               VerticalAlignment="Center"/>
+                    <Button Grid.Column="6" x:Name="ShelfThemeButton" Style="{StaticResource IconButton}"
+                            ToolTip="切换主题（阅读器内同）" Click="OnCycleTheme">
                         <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Theme}"/>
                     </Button>
-                    <Button Grid.Column="10" x:Name="ImportButton" Style="{StaticResource PrimaryButton}"
+                    <Button Grid.Column="8" x:Name="ImportButton" Style="{StaticResource PrimaryButton}"
                             Click="OnOpenClick">
                         <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource IconPath}" Width="16" Height="16"
+                            <Path Style="{StaticResource IconPath}" Width="18" Height="18"
                                   Data="{StaticResource Ico.Import}"
                                   Stroke="{DynamicResource Ink.OnAccent}" Margin="0,0,6,0"/>
                             <TextBlock Text="导入 TXT…" VerticalAlignment="Center"/>
@@ -80,118 +109,166 @@
             </Border>
 
             <!-- 书架主体 -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="40,28,40,48">
-                    <!-- 继续阅读卡（有最近阅读时出现） -->
-                    <Border x:Name="ContinueCard" Visibility="Collapsed" CornerRadius="12"
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+                <StackPanel x:Name="ShelfBody" Margin="40,28,40,48">
+
+                    <!-- ── 继续阅读卡（视觉锚点，仅有最近阅读时出现） ── -->
+                    <Border x:Name="ContinueCard" Visibility="Collapsed"
+                            Width="{Binding ActualWidth, ElementName=ShelfBody}" MaxWidth="860"
+                            HorizontalAlignment="Left" Margin="0,0,0,32"
+                            CornerRadius="12" Padding="24,20"
                             Background="{DynamicResource Ink.Surface}"
                             BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                            Padding="24,20" MaxWidth="860" HorizontalAlignment="Left" Margin="0,0,0,32">
-                        <StackPanel Orientation="Horizontal">
-                            <Border x:Name="ContinueCover" Width="64" Height="92" CornerRadius="6"
-                                    VerticalAlignment="Top">
-                                <TextBlock x:Name="ContinueCoverTitle" Foreground="#F3EEE2"
-                                           FontFamily="{StaticResource Ink.DisplayFont}" FontSize="14"
-                                           FontWeight="SemiBold" LineHeight="18"
-                                           TextAlignment="Center" TextWrapping="Wrap"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           MaxWidth="44"/>
+                            Effect="{DynamicResource Ink.Shadow1}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" x:Name="ContinueCover" Width="64" Height="92"
+                                    CornerRadius="6" VerticalAlignment="Center">
+                                <controls:VerticalText x:Name="ContinueCoverTitle"
+                                           Foreground="#F3EEE2"
+                                           FontFamily="{StaticResource Ink.DisplayFont}"
+                                           FontSize="15" Pitch="17"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <StackPanel Margin="24,0" VerticalAlignment="Center" MinWidth="280">
+
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                 <Border CornerRadius="4" Background="{DynamicResource Ink.AccentSoft}"
                                         HorizontalAlignment="Left" Padding="8,2" Margin="0,0,0,6">
                                     <TextBlock Text="继续阅读" FontSize="11" FontWeight="SemiBold"
                                                Foreground="{DynamicResource Ink.Accent}"/>
                                 </Border>
                                 <TextBlock x:Name="ContinueTitle" FontFamily="{StaticResource Ink.DisplayFont}"
-                                           FontSize="19" FontWeight="Bold" Margin="0,0,0,4"/>
+                                           FontSize="19" FontWeight="Bold" Margin="0,0,0,4"
+                                           TextTrimming="CharacterEllipsis"/>
                                 <TextBlock x:Name="ContinueMeta" FontSize="12.5"
-                                           Foreground="{DynamicResource Ink.Text2}"/>
-                                <Grid Height="4" Background="{DynamicResource Ink.Surface2}"
-                                      Margin="0,12,0,6" MaxWidth="260">
-                                    <Border x:Name="ContinueBar" CornerRadius="2"
-                                            Background="{DynamicResource Ink.Accent}"
-                                            Width="0" HorizontalAlignment="Left"/>
-                                </Grid>
-                                <TextBlock x:Name="ContinuePct" FontSize="12"
-                                           Foreground="{DynamicResource Ink.Text2}"/>
+                                           Foreground="{DynamicResource Ink.Text2}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <controls:ProgressRing x:Name="ContinueRing" Diameter="34" Thickness="4"
+                                                           VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="ContinuePct" FontSize="12" Margin="12,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Ink.Text2}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
                             </StackPanel>
-                            <Button x:Name="ContinueButton" Style="{StaticResource PrimaryButton}"
+
+                            <Button Grid.Column="4" x:Name="ContinueButton" Style="{StaticResource PrimaryButton}"
                                     Height="40" Padding="26,0" FontSize="14.5"
-                                    VerticalAlignment="Center" Margin="16,0,0,0"
-                                    Click="OnContinueClick">
+                                    VerticalAlignment="Center" Click="OnContinueClick">
                                 <TextBlock Text="继续阅读"/>
                             </Button>
-                        </StackPanel>
+                        </Grid>
                     </Border>
 
-                    <!-- 书架分区头 -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                        <TextBlock Text="我的书架" FontFamily="{StaticResource Ink.DisplayFont}"
+                    <!-- ── 分区头 ── -->
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="我的书架"
+                                   FontFamily="{StaticResource Ink.DisplayFont}"
                                    FontSize="18" FontWeight="Bold"/>
-                        <TextBlock x:Name="ShelfCount" FontSize="12.5"
+                        <TextBlock Grid.Column="2" x:Name="ShelfCount" FontSize="12.5"
                                    Foreground="{DynamicResource Ink.Text2}"
-                                   VerticalAlignment="Bottom" Margin="10,0,0,3"/>
-                        <TextBlock Text="排序：最近阅读" FontSize="12"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                        <TextBlock Grid.Column="4" Text="排序：最近阅读 ▸" FontSize="12"
                                    Foreground="{DynamicResource Ink.Text2}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                   Margin="0,0,4,3" Visibility="Collapsed"/>
-                    </StackPanel>
+                                   VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                    </Grid>
 
-                    <!-- 书籍卡片网格 -->
-                    <ItemsControl x:Name="BookGrid">
+                    <!-- ── 书籍卡片网格：等价 CSS auto-fill minmax(150px,1fr) ── -->
+                    <ItemsControl x:Name="BookGrid" HorizontalAlignment="Left" MaxWidth="1180">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal"/>
+                                <controls:AutoFillPanel MinItemWidth="150"
+                                                        ColumnSpacing="24" RowSpacing="28"/>
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource BookCardButton}" Click="OnCardClick"
-                                        ToolTip="双击/单击打开阅读">
+                                        ToolTip="打开阅读">
                                     <Button.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="移出书架" Click="OnShelfRemove"/>
                                         </ContextMenu>
                                     </Button.ContextMenu>
-                                    <Grid Width="150" Margin="0,0,26,28">
+                                    <Grid>
                                         <StackPanel>
-                                            <Border Height="225" CornerRadius="8" ClipToBounds="True"
-                                                    Background="{Binding CoverBrush}">
-                                                <!-- 书脊 -->
-                                                <Rectangle Width="9" HorizontalAlignment="Left" Opacity="0.55">
-                                                    <Rectangle.Fill>
-                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                            <GradientStop Color="#55000000" Offset="0"/>
-                                                            <GradientStop Color="#28FFFFFF" Offset="0.55"/>
-                                                            <GradientStop Color="#26000000" Offset="1"/>
-                                                        </LinearGradientBrush>
-                                                    </Rectangle.Fill>
-                                                </Rectangle>
-                                            </Border>
-                                            <!-- 竖排书名（逐字换行实现 upright 竖排） -->
-                                            <TextBlock Text="{Binding VerticalTitle}" Foreground="#F5F1E6"
-                                                       FontFamily="{StaticResource Ink.DisplayFont}"
-                                                       FontSize="17" FontWeight="SemiBold" LineHeight="23"
-                                                       TextAlignment="Center" IsHitTestVisible="False"
-                                                       Margin="0,-208,18,0" HorizontalAlignment="Right"
-                                                       VerticalAlignment="Top" MaxWidth="30">
-                                                <TextBlock.CacheMode>
-                                                    <BitmapCache/>
-                                                </TextBlock.CacheMode>
-                                            </TextBlock>
-                                        </StackPanel>
-                                        <StackPanel Margin="2,235,2,0">
-                                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <Grid Height="4" Background="{DynamicResource Ink.Surface2}"
-                                                  Margin="0,7,0,6">
-                                                <Border CornerRadius="2" Background="{DynamicResource Ink.Accent}"
-                                                        Width="{Binding BarWidth}" HorizontalAlignment="Left"/>
-                                            </Grid>
-                                            <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
-                                                       Foreground="{DynamicResource Ink.Text2}"
-                                                       TextTrimming="CharacterEllipsis"/>
+                                            <!-- 2:3 封面：渐变 + 书脊 + 竖排书名 + 竖排字数 -->
+                                            <controls:AspectBox Ratio="1.5">
+                                                <Border CornerRadius="8" ClipToBounds="True"
+                                                        Background="{Binding CoverBrush}">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Effect"
+                                                                    Value="{DynamicResource Ink.Shadow1}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Value="True"
+                                                                             Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}">
+                                                                    <Setter Property="Effect"
+                                                                            Value="{DynamicResource Ink.Shadow2}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <Grid>
+                                                        <!-- 书脊 -->
+                                                        <Rectangle Width="9" HorizontalAlignment="Left">
+                                                            <Rectangle.Fill>
+                                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                    <GradientStop Color="#48000000" Offset="0"/>
+                                                                    <GradientStop Color="#1FFFFFFF" Offset="0.55"/>
+                                                                    <GradientStop Color="#1E000000" Offset="1"/>
+                                                                </LinearGradientBrush>
+                                                            </Rectangle.Fill>
+                                                        </Rectangle>
+                                                        <controls:VerticalText Text="{Binding VerticalTitle}"
+                                                                   Foreground="#F5F1E6"
+                                                                   FontFamily="{StaticResource Ink.DisplayFont}"
+                                                                   FontSize="17" FontWeight="SemiBold" Pitch="21"
+                                                                   MaxHeight="147"
+                                                                   HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                   Margin="0,20,22,0">
+                                                            <controls:VerticalText.Effect>
+                                                                <DropShadowEffect BlurRadius="2" ShadowDepth="1"
+                                                                                  Direction="270" Opacity="0.3"
+                                                                                  Color="Black" RenderingBias="Performance"/>
+                                                            </controls:VerticalText.Effect>
+                                                        </controls:VerticalText>
+                                                        <controls:VerticalText Text="{Binding CoverSubtitle}"
+                                                                   Foreground="#F5F1E6" Opacity="0.75"
+                                                                   FontSize="10.5" Pitch="12.5"
+                                                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                   Margin="0,0,22,12"/>
+                                                    </Grid>
+                                                </Border>
+                                            </controls:AspectBox>
+
+                                            <!-- 卡片信息 -->
+                                            <StackPanel Margin="2,10,2,0">
+                                                <TextBlock Text="{Binding Title}" FontSize="14"
+                                                           FontWeight="SemiBold" Margin="0,0,0,6"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <ProgressBar Value="{Binding Percent}" Maximum="100"
+                                                             Margin="0,0,0,5"/>
+                                                <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
+                                                           Foreground="{DynamicResource Ink.Text2}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
                                         </StackPanel>
                                     </Grid>
                                 </Button>
@@ -199,18 +276,29 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <!-- 空书架 / 无匹配 -->
+                    <!-- 空态 / 无匹配 -->
                     <StackPanel x:Name="ShelfEmpty" Visibility="Collapsed" Margin="0,64,0,0">
-                        <Path Style="{StaticResource IconPath}" Width="44" Height="44"
-                              Data="{StaticResource Ico.BookOpen}" Stroke="{DynamicResource Ink.Text2}"
-                              HorizontalAlignment="Center" Opacity="0.5"/>
-                        <TextBlock x:Name="ShelfEmptyText" Text="书架还是空的，导入一本 TXT 开始阅读"
-                                   FontSize="13" Foreground="{DynamicResource Ink.Text2}"
-                                   HorizontalAlignment="Center" Margin="0,16,0,20"/>
+                        <Border Width="48" Height="48" CornerRadius="10"
+                                Background="{StaticResource Ink.Seal}"
+                                HorizontalAlignment="Center" Opacity="0.92"
+                                RenderTransformOrigin="0.5,0.5"
+                                Effect="{DynamicResource Ink.Shadow1}">
+                            <Border.RenderTransform>
+                                <RotateTransform Angle="-2"/>
+                            </Border.RenderTransform>
+                            <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
+                                       FontSize="26" FontWeight="Bold"
+                                       Foreground="{StaticResource Ink.SealText}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock x:Name="ShelfEmptyText" FontSize="13"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   HorizontalAlignment="Center" Margin="0,16,0,20"
+                                   Text="书架还是空的，导入一本 TXT 开始阅读"/>
                         <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center"
                                 Click="OnOpenClick">
                             <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource IconPath}" Width="16" Height="16"
+                                <Path Style="{StaticResource IconPath}" Width="18" Height="18"
                                       Data="{StaticResource Ico.Import}"
                                       Stroke="{DynamicResource Ink.OnAccent}" Margin="0,0,6,0"/>
                                 <TextBlock Text="导入 TXT…" VerticalAlignment="Center"/>
@@ -221,31 +309,86 @@
             </ScrollViewer>
         </DockPanel>
 
-        <!-- ══════════════════ 阅读器视图 ══════════════════ -->
-        <Grid x:Name="ReaderPanel" Visibility="Collapsed">
+        <!-- ══════════════════════════ 阅读器 ══════════════════════════ -->
+        <Grid x:Name="ReaderPanel" Visibility="Collapsed" Background="{DynamicResource Ink.Bg}">
 
+            <!-- 版心 40em · 页边距 上 56 / 左右 24 / 下 84 -->
             <controls:PageView x:Name="Page" FontSize="19" LineSpacing="1.7"
-                               ParagraphIndentChars="2" PagePadding="48,48"/>
+                               ParagraphIndentChars="2" ParagraphGapEms="0.55"
+                               MaxContentEms="40" PagePadding="24,56,24,84">
+                <controls:PageView.RenderTransform>
+                    <TranslateTransform x:Name="PageShift"/>
+                </controls:PageView.RenderTransform>
+            </controls:PageView>
 
-            <!-- 翻页热区：左 30% 上一页 / 右 70% 下一页 -->
+            <!-- 翻页热区：左 30% / 右 70%，悬停浮出圆形箭头 -->
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="3*"/>
                     <ColumnDefinition Width="7*"/>
                 </Grid.ColumnDefinitions>
-                <Rectangle Grid.Column="0" Fill="Transparent" MouseLeftButtonUp="OnZonePrevPage"/>
-                <Rectangle Grid.Column="1" Fill="Transparent" MouseLeftButtonUp="OnZoneNextPage"/>
+
+                <Grid Grid.Column="0" Cursor="Hand" MouseLeftButtonUp="OnZonePrevPage">
+                    <Rectangle Fill="Transparent"/>
+                    <Border Width="44" Height="44" CornerRadius="22"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" Margin="36,0,0,0"
+                            Background="{DynamicResource Ink.Surface}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            Effect="{DynamicResource Ink.Shadow1}" IsHitTestVisible="False">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Opacity" Value="0"/>
+                                <Style.Triggers>
+                                    <DataTrigger Value="True"
+                                                 Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}">
+                                        <Setter Property="Opacity" Value="0.95"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Path Style="{StaticResource IconPath}" Width="20" Height="20"
+                              Data="{StaticResource Ico.ChevL}"
+                              Stroke="{DynamicResource Ink.Text2}"/>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Column="1" Cursor="Hand" MouseLeftButtonUp="OnZoneNextPage">
+                    <Rectangle Fill="Transparent"/>
+                    <Border Width="44" Height="44" CornerRadius="22"
+                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,36,0"
+                            Background="{DynamicResource Ink.Surface}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            Effect="{DynamicResource Ink.Shadow1}" IsHitTestVisible="False">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Opacity" Value="0"/>
+                                <Style.Triggers>
+                                    <DataTrigger Value="True"
+                                                 Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}">
+                                        <Setter Property="Opacity" Value="0.95"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Path Style="{StaticResource IconPath}" Width="20" Height="20"
+                              Data="{StaticResource Ico.ChevR}"
+                              Stroke="{DynamicResource Ink.Text2}"/>
+                    </Border>
+                </Grid>
             </Grid>
 
-            <!-- ── 顶栏（悬浮胶囊 · 自动隐藏） ── -->
+            <!-- ── 顶栏：居中悬浮胶囊 · 自动隐藏 ── -->
             <Border x:Name="ChromeTop" VerticalAlignment="Top" HorizontalAlignment="Center"
-                    Margin="0,14,0,0" CornerRadius="23"
+                    Margin="0,14,0,0" CornerRadius="23" Padding="10,0"
                     Background="{DynamicResource Ink.Surface}"
                     BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                    Padding="10,0" Opacity="0">
-                <StackPanel Orientation="Horizontal" Height="46" VerticalAlignment="Center">
+                    Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="ChromeTopShift"/>
+                </Border.RenderTransform>
+                <StackPanel Orientation="Horizontal" Height="46">
                     <Button x:Name="DrawerButton" Style="{StaticResource IconButton}"
-                            ToolTip="目录 (☰)" Click="OnToggleDrawer">
+                            ToolTip="目录 (Ctrl+D)" Click="OnToggleDrawer">
                         <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Menu}"/>
                     </Button>
                     <Button x:Name="BackButton" Style="{StaticResource IconButton}"
@@ -253,10 +396,9 @@
                         <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
                     </Button>
                     <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
-                    <TextBlock x:Name="ReaderTitle" FontSize="13"
-                               Foreground="{DynamicResource Ink.Text2}" MaxWidth="300"
-                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                               Padding="10,0"/>
+                    <TextBlock x:Name="ReaderTitle" FontSize="13" MaxWidth="280"
+                               VerticalAlignment="Center" Padding="10,0"
+                               TextTrimming="CharacterEllipsis"/>
                     <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
                     <Button x:Name="BookmarkButton" Style="{StaticResource IconButton}"
                             ToolTip="书签" Click="OnBookmarkTab">
@@ -270,127 +412,145 @@
                     <Button x:Name="FontMinusButton" Style="{StaticResource IconButton}"
                             ToolTip="减小字号 (-)" Click="OnFontDecrease">
                         <TextBlock Text="A−" FontFamily="{StaticResource Ink.DisplayFont}"
-                                   FontSize="13" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                   FontSize="13"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
                     <Button x:Name="FontPlusButton" Style="{StaticResource IconButton}"
                             ToolTip="增大字号 (+)" Click="OnFontIncrease">
                         <TextBlock Text="A+" FontFamily="{StaticResource Ink.DisplayFont}"
-                                   FontSize="16" FontWeight="Bold"
+                                   FontSize="17" FontWeight="Bold"
                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Button>
-                    <Button x:Name="ReaderThemeButton" Style="{StaticResource IconButton}"
-                            ToolTip="切换主题" Click="OnCycleTheme">
-                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Theme}"/>
-                    </Button>
-                    <Button x:Name="TtsButton" Style="{StaticResource IconButton}"
-                            ToolTip="朗读当前页" Click="OnTtsToggle">
+                    <ToggleButton x:Name="TtsButton" Style="{StaticResource IconToggle}"
+                                  ToolTip="朗读当前页" Click="OnTtsToggle">
                         <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Speaker}"/>
-                    </Button>
+                    </ToggleButton>
                     <Button x:Name="SettingsButton" Style="{StaticResource IconButton}"
                             ToolTip="设置" Click="OnSettingsTab">
                         <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Settings}"/>
                     </Button>
                 </StackPanel>
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.22" Color="#1E190F"/>
-                </Border.Effect>
             </Border>
 
-            <!-- ── 底栏（通栏 · 自动隐藏） ── -->
-            <Border x:Name="ChromeBottom" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                    Margin="0,0,0,14" Opacity="0">
-                <Border CornerRadius="12" Background="{DynamicResource Ink.Surface}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                        Padding="20,10" MinWidth="640" MaxWidth="920">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="BottomChapter" FontSize="12.5" FontWeight="SemiBold"
-                                   MaxWidth="200" TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" Margin="0,0,18,0"/>
-                        <Slider x:Name="ProgressSlider" Width="380" Minimum="0" Maximum="100"
-                                TickFrequency="0.1" VerticalAlignment="Center"
-                                PreviewMouseUp="OnProgressDragCompleted"
-                                ToolTip="拖动跳转全书位置"/>
-                        <TextBlock x:Name="PageInfo" FontSize="12.5"
-                                   Foreground="{DynamicResource Ink.Text2}"
-                                   VerticalAlignment="Center" Margin="18,0,0,0"/>
-                    </StackPanel>
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.22" Color="#1E190F"/>
-                    </Border.Effect>
-                </Border>
+            <!-- ── 底栏：通栏细条 · 自动隐藏 ── -->
+            <Border x:Name="ChromeBottom" VerticalAlignment="Bottom"
+                    Margin="24,0,24,14" MaxWidth="900" MinWidth="640"
+                    CornerRadius="12" Padding="20,10"
+                    Background="{DynamicResource Ink.Surface}"
+                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                    Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="ChromeBottomShift"/>
+                </Border.RenderTransform>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="BottomChapter" FontSize="12.5" FontWeight="SemiBold"
+                               MaxWidth="220" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" Margin="0,0,18,0"/>
+                    <Slider Grid.Column="1" x:Name="ProgressSlider" Minimum="0" Maximum="100"
+                            TickFrequency="0.1" VerticalAlignment="Center"
+                            PreviewMouseUp="OnProgressDragCompleted"
+                            ToolTip="拖动跳转全书位置"/>
+                    <TextBlock Grid.Column="2" x:Name="PageInfo" FontSize="12.5"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               VerticalAlignment="Center" Margin="18,0,0,0"/>
+                </Grid>
             </Border>
 
-            <!-- ── 抽屉遮罩 + 覆盖浮层 ── -->
-            <Rectangle x:Name="Scrim" Fill="{DynamicResource Ink.Scrim}" Visibility="Collapsed"
-                       Opacity="0" MouseLeftButtonUp="OnCloseDrawer"/>
+            <!-- ── 遮罩 + 抽屉（覆盖式浮层，宽 322，250ms 推入） ── -->
+            <Rectangle x:Name="Scrim" Fill="{DynamicResource Ink.Scrim}"
+                       Visibility="Collapsed" Opacity="0" MouseLeftButtonUp="OnCloseDrawer"/>
+
             <Border x:Name="DrawerPanel" Width="322" HorizontalAlignment="Left"
                     Background="{DynamicResource Ink.Surface}"
-                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,1,0">
+                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,1,0"
+                    Effect="{DynamicResource Ink.Shadow2}">
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="DrawerTransform" X="-330"/>
                 </Border.RenderTransform>
+
                 <DockPanel>
-                    <!-- 分段控件头 -->
-                    <Border DockPanel.Dock="Top" CornerRadius="9"
-                            Background="{DynamicResource Ink.Surface2}" Padding="3"
-                            Margin="14,14,14,8">
+                    <!-- 分段控件头（44px） -->
+                    <Border DockPanel.Dock="Top" Margin="18,16,18,10"
+                            CornerRadius="9" Background="{DynamicResource Ink.Surface2}" Padding="3">
                         <UniformGrid Rows="1">
                             <RadioButton x:Name="SegToc" Style="{StaticResource SegRadio}"
-                                         GroupName="DrawerSeg" IsChecked="True"
-                                         Checked="OnSegChecked">
+                                         GroupName="DrawerSeg" IsChecked="True" Checked="OnSegChecked">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                          Data="{StaticResource Ico.Toc}" Margin="0,0,5,0"/>
-                                    <TextBlock Text="目录" FontSize="13"/>
+                                          Data="{StaticResource Ico.Toc}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="目录"/>
                                 </StackPanel>
                             </RadioButton>
                             <RadioButton x:Name="SegBm" Style="{StaticResource SegRadio}"
                                          GroupName="DrawerSeg" Checked="OnSegChecked">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                          Data="{StaticResource Ico.Bookmark}" Margin="0,0,5,0"/>
-                                    <TextBlock Text="书签" FontSize="13"/>
+                                          Data="{StaticResource Ico.Bookmark}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="书签"/>
                                 </StackPanel>
                             </RadioButton>
                             <RadioButton x:Name="SegSearch" Style="{StaticResource SegRadio}"
                                          GroupName="DrawerSeg" Checked="OnSegChecked">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                          Data="{StaticResource Ico.Search}" Margin="0,0,5,0"/>
-                                    <TextBlock Text="搜索" FontSize="13"/>
+                                          Data="{StaticResource Ico.Search}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="搜索"/>
                                 </StackPanel>
                             </RadioButton>
                             <RadioButton x:Name="SegSet" Style="{StaticResource SegRadio}"
                                          GroupName="DrawerSeg" Checked="OnSegChecked">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                          Data="{StaticResource Ico.Settings}" Margin="0,0,5,0"/>
-                                    <TextBlock Text="设置" FontSize="13"/>
+                                          Data="{StaticResource Ico.Settings}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="设置"/>
                                 </StackPanel>
                             </RadioButton>
                         </UniformGrid>
                     </Border>
 
-                    <!-- 目录 -->
-                    <DockPanel x:Name="PanelToc" Margin="6,2,10,8">
-                        <ListBox x:Name="ChapterList" SelectionChanged="OnChapterSelected"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="12,8,12,16">
+                        <!-- 目录 -->
+                        <Grid x:Name="PanelToc">
+                        <ListBox x:Name="ChapterList" Margin="0"
+                                 ItemContainerStyle="{StaticResource TocRow}"
+                                 SelectionChanged="OnChapterSelected">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Height="36">
+                                    <Grid>
                                         <Rectangle Width="3" RadiusX="2" RadiusY="2"
                                                    Fill="{DynamicResource Ink.Accent}"
                                                    HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                                                   Margin="0,9,0,9"
+                                                   Margin="-12,9,0,9"
                                                    Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                        <TextBlock Text="{Binding Title}" FontSize="13.5" Margin="12,0,0,0"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                        <TextBlock Text="{Binding Title}" FontSize="13.5"
+                                                   VerticalAlignment="Center" Margin="0,0,44,0"
+                                                   TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                                            <Setter Property="Foreground"
+                                                                    Value="{DynamicResource Ink.Accent}"/>
                                                             <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding PageCount}" FontSize="11"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Ink.Text2}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{DynamicResource Ink.Accent}"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -400,145 +560,219 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                    </DockPanel>
-
-                    <!-- 书签 -->
-                    <DockPanel x:Name="PanelBm" Margin="6,2,10,8" Visibility="Collapsed">
-                        <Button DockPanel.Dock="Top" x:Name="AddBookmarkButton"
-                                Style="{StaticResource SoftButton}" Margin="4,4,4,10"
-                                Click="OnAddBookmark">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                      Data="{StaticResource Ico.Bookmark}" Margin="0,0,6,0"/>
-                                <TextBlock Text="添加当前位置" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                        <TextBlock x:Name="BookmarkEmpty" DockPanel.Dock="Top" Text="暂无书签"
-                                   FontSize="12.5" Foreground="{DynamicResource Ink.Text2}"
-                                   HorizontalAlignment="Center" Margin="0,24,0,0"/>
-                        <ListBox x:Name="BookmarkList" MouseDoubleClick="OnBookmarkJump"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                            <ListBox.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="删除书签" Click="OnBookmarkRemove"/>
-                                </ContextMenu>
-                            </ListBox.ContextMenu>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Margin="2,4">
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
-                                                   Foreground="{DynamicResource Ink.Text2}"
-                                                   TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </DockPanel>
-
-                    <!-- 搜索 -->
-                    <DockPanel x:Name="PanelSearch" Margin="6,2,10,8" Visibility="Collapsed">
-                        <Grid DockPanel.Dock="Top" Margin="4,4,4,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/><ColumnDefinition Width="8"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Height="32" CornerRadius="8"
-                                    Background="{DynamicResource Ink.Surface}"
-                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-                                <Grid Margin="10,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="15"/><ColumnDefinition Width="7"/><ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="15" Height="15"
-                                          Data="{StaticResource Ico.Search}" Stroke="{DynamicResource Ink.Text2}"/>
-                                    <TextBox Grid.Column="2" x:Name="SearchBox" BorderThickness="0"
-                                             Background="Transparent" Padding="0" FontSize="13"
-                                             KeyDown="OnSearchKeyDown" ToolTip="全文搜索"/>
-                                </Grid>
-                            </Border>
                         </Grid>
-                        <TextBlock x:Name="SearchStatus" DockPanel.Dock="Top" FontSize="11.5"
-                                   Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,6"/>
-                        <ListBox x:Name="SearchList" MouseDoubleClick="OnSearchResultJump">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Margin="2,5">
-                                        <TextBlock Text="{Binding ChapterTitle}" FontWeight="SemiBold"
-                                                   FontSize="12"/>
-                                        <TextBlock Text="{Binding Excerpt}" FontSize="12"
+
+                        <!-- 书签 -->
+                        <DockPanel x:Name="PanelBm" Visibility="Collapsed">
+                            <Button DockPanel.Dock="Top" x:Name="AddBookmarkButton"
+                                    Style="{StaticResource SoftButton}" Margin="0,0,0,10"
+                                    Click="OnAddBookmark">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource IconPath}" Width="15" Height="15"
+                                          Data="{StaticResource Ico.Bookmark}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="添加当前位置" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="BookmarkEmpty" DockPanel.Dock="Top" Text="暂无书签"
+                                       FontSize="12.5" Foreground="{DynamicResource Ink.Text2}"
+                                       HorizontalAlignment="Center" Margin="0,28,0,0"/>
+                            <ListBox x:Name="BookmarkList" MouseDoubleClick="OnBookmarkJump"
+                                     ItemContainerStyle="{StaticResource BmRow}">
+                                <ListBox.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="删除书签" Click="OnBookmarkRemove"/>
+                                    </ContextMenu>
+                                </ListBox.ContextMenu>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
+                                                       FontSize="13" Margin="0,0,0,3"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Excerpt}" FontSize="11.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       TextWrapping="Wrap" LineHeight="17"
+                                                       MaxHeight="34" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Meta}" FontSize="11"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+
+                        <!-- 搜索 -->
+                        <DockPanel x:Name="PanelSearch" Visibility="Collapsed">
+                            <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+                                <Border Height="32" CornerRadius="8"
+                                        Background="{DynamicResource Ink.Surface}"
+                                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                                    <Grid Margin="12,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="15"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                              Width="15" Height="15" Data="{StaticResource Ico.Search}"
+                                              Stroke="{DynamicResource Ink.Text2}"/>
+                                        <TextBox Grid.Column="2" x:Name="SearchBox"
+                                                 Style="{StaticResource BareTextBox}"
+                                                 KeyDown="OnSearchKeyDown" ToolTip="全文搜索"/>
+                                        <TextBlock Grid.Column="2" Text="全文搜索，如：灯" IsHitTestVisible="False"
+                                                   Foreground="{DynamicResource Ink.Text2}" FontSize="13"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <TextBlock x:Name="SearchStatus" DockPanel.Dock="Top" FontSize="11.5"
+                                       Foreground="{DynamicResource Ink.Text2}" Margin="12,0,12,8"
+                                       Text="输入关键词回车搜索；搜索过程流式呈现"/>
+                            <ListBox x:Name="SearchList" MouseDoubleClick="OnSearchResultJump"
+                                     ItemContainerStyle="{StaticResource HitRow}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding ChapterTitle}" FontWeight="SemiBold"
+                                                       FontSize="12" Margin="0,0,0,3"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <controls:HighlightTextBlock SourceText="{Binding Excerpt}"
+                                                                         Keyword="{Binding Keyword}"
+                                                                         FontSize="12.5" LineHeight="19"
+                                                                         Foreground="{DynamicResource Ink.Text2}"
+                                                                         TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+
+                        <!-- 设置 -->
+                        <ScrollViewer x:Name="PanelSet" Visibility="Collapsed" Margin="0"
+                                      VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="6,0,6,0">
+
+                                <StackPanel Margin="0,0,0,18">
+                                    <TextBlock Text="阅读主题" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+                                    <UniformGrid x:Name="ThemePanel" Columns="4" Margin="6,0,0,0"/>
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,18">
+                                    <TextBlock Text="排版" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+
+                                    <Grid Margin="6,0,6,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="38"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="字号" FontSize="12.5"
                                                    Foreground="{DynamicResource Ink.Text2}"
-                                                   TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </DockPanel>
+                                                   VerticalAlignment="Center"/>
+                                        <Slider Grid.Column="1" x:Name="FontSizeSlider"
+                                                Minimum="14" Maximum="26" TickFrequency="1"
+                                                IsSnapToTickEnabled="True"
+                                                ValueChanged="OnFontSizeChanged"/>
+                                        <TextBlock Grid.Column="2" x:Name="FontSizeLabel"
+                                                   FontSize="12" TextAlignment="Right"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Ink.Accent}"/>
+                                    </Grid>
 
-                    <!-- 设置 -->
-                    <ScrollViewer x:Name="PanelSet" Margin="6,2,10,8" Visibility="Collapsed"
-                                  VerticalScrollBarVisibility="Auto">
-                        <StackPanel Margin="6">
-                            <TextBlock Text="阅读主题" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text2}" Margin="0,4,0,8"/>
-                            <WrapPanel x:Name="ThemePanel"/>
+                                    <Grid Margin="6,0,6,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="行距" FontSize="12.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Column="1" x:Name="LineSpacingSeg" Rows="1">
+                                            <RadioButton x:Name="LhCompact" Style="{StaticResource LhRadio}"
+                                                         GroupName="Lh" Content="紧凑" Tag="1.4"
+                                                         Checked="OnLineSpacingChecked" Margin="0,0,3,0"/>
+                                            <RadioButton x:Name="LhNormal" Style="{StaticResource LhRadio}"
+                                                         GroupName="Lh" Content="适中" Tag="1.7"
+                                                         IsChecked="True" Checked="OnLineSpacingChecked"
+                                                         Margin="3,0"/>
+                                            <RadioButton x:Name="LhLoose" Style="{StaticResource LhRadio}"
+                                                         GroupName="Lh" Content="宽松" Tag="2"
+                                                         Checked="OnLineSpacingChecked" Margin="3,0,0,0"/>
+                                        </UniformGrid>
+                                    </Grid>
 
-                            <TextBlock Text="字号" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text2}" Margin="0,14,0,4"/>
-                            <StackPanel Orientation="Horizontal">
-                                <Slider x:Name="FontSizeSlider" Width="170" Minimum="12" Maximum="36"
-                                        TickFrequency="1" IsSnapToTickEnabled="True"
-                                        ValueChanged="OnFontSizeChanged"/>
-                                <TextBlock x:Name="FontSizeLabel" Width="36" Margin="8,0,0,0"
-                                           VerticalAlignment="Center" FontSize="12"
-                                           Foreground="{DynamicResource Ink.Accent}"/>
+                                    <Grid Margin="6,0,6,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="段首缩进" FontSize="12.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   VerticalAlignment="Center"/>
+                                        <ToggleButton Grid.Column="1" x:Name="IndentToggle"
+                                                      Style="{StaticResource ToggleSwitch}"
+                                                      HorizontalAlignment="Left" Margin="0,0,0,0"
+                                                      IsChecked="True" ToolTip="段首缩进 2 字符"
+                                                      Checked="OnIndentToggled" Unchecked="OnIndentToggled"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,18">
+                                    <TextBlock Text="字体" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+                                    <ComboBox x:Name="FontCombo" Margin="6,0,6,0"
+                                              SelectionChanged="OnFontChanged">
+                                        <ComboBoxItem Content="LXGW WenKai"/>
+                                        <ComboBoxItem Content="KaiTi"/>
+                                        <ComboBoxItem Content="SimSun"/>
+                                        <ComboBoxItem Content="Microsoft YaHei UI"/>
+                                        <ComboBoxItem Content="DengXian"/>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,0,10">
+                                    <TextBlock Text="朗读" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+                                    <Grid Margin="6,0,6,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="38"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="语速" FontSize="12.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   VerticalAlignment="Center"/>
+                                        <Slider Grid.Column="1" x:Name="TtsRateSlider"
+                                                Minimum="-10" Maximum="10" TickFrequency="1"
+                                                IsSnapToTickEnabled="True"
+                                                ValueChanged="OnTtsRateChanged"/>
+                                        <TextBlock Grid.Column="2" x:Name="TtsRateLabel"
+                                                   FontSize="12" TextAlignment="Right"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Ink.Accent}"/>
+                                    </Grid>
+                                    <Button x:Name="TtsPauseButton" Content="暂停 / 继续"
+                                            Style="{StaticResource SoftButton}"
+                                            Margin="6,0,6,0" HorizontalAlignment="Stretch"
+                                            IsEnabled="False" Click="OnTtsPauseToggle"/>
+                                </StackPanel>
                             </StackPanel>
-
-                            <TextBlock Text="行距" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text2}" Margin="0,14,0,4"/>
-                            <StackPanel Orientation="Horizontal">
-                                <Slider x:Name="LineSpacingSlider" Width="170" Minimum="1.2" Maximum="2.2"
-                                        TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                        ValueChanged="OnLineSpacingChanged"/>
-                                <TextBlock x:Name="LineSpacingLabel" Width="36" Margin="8,0,0,0"
-                                           VerticalAlignment="Center" FontSize="12"
-                                           Foreground="{DynamicResource Ink.Accent}"/>
-                            </StackPanel>
-
-                            <TextBlock Text="段首缩进" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text2}" Margin="0,14,0,4"/>
-                            <ComboBox x:Name="IndentCombo" Width="120" HorizontalAlignment="Left"
-                                      SelectionChanged="OnIndentChanged">
-                                <ComboBoxItem Content="无"/>
-                                <ComboBoxItem Content="2 字符"/>
-                            </ComboBox>
-
-                            <TextBlock Text="字体" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text2}" Margin="0,14,0,4"/>
-                            <ComboBox x:Name="FontCombo" Width="200" HorizontalAlignment="Left"
-                                      IsEditable="True" SelectionChanged="OnFontChanged">
-                                <ComboBoxItem Content="LXGW WenKai"/>
-                                <ComboBoxItem Content="KaiTi"/>
-                                <ComboBoxItem Content="SimSun"/>
-                                <ComboBoxItem Content="Microsoft YaHei UI"/>
-                                <ComboBoxItem Content="DengXian"/>
-                            </ComboBox>
-
-                            <TextBlock Text="朗读语速" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text2}" Margin="0,14,0,4"/>
-                            <StackPanel Orientation="Horizontal">
-                                <Slider x:Name="TtsRateSlider" Width="170" Minimum="-10" Maximum="10"
-                                        TickFrequency="1" IsSnapToTickEnabled="True"
-                                        ValueChanged="OnTtsRateChanged"/>
-                                <TextBlock x:Name="TtsRateLabel" Width="36" Margin="8,0,0,0"
-                                           VerticalAlignment="Center" FontSize="12"
-                                           Foreground="{DynamicResource Ink.Accent}"/>
-                            </StackPanel>
-                            <Button x:Name="TtsPauseButton" Content="暂停 / 继续"
-                                    HorizontalAlignment="Left" Margin="0,10,0,0"
-                                    IsEnabled="False" Click="OnTtsPauseToggle"/>
-                        </StackPanel>
-                    </ScrollViewer>
+                        </ScrollViewer>
+                    </Grid>
                 </DockPanel>
             </Border>
 
@@ -547,10 +781,14 @@
                     VerticalAlignment="Bottom" HorizontalAlignment="Center"
                     Margin="0,0,0,88" CornerRadius="9"
                     Background="{DynamicResource Ink.Text}"
-                    Padding="20,9">
+                    Padding="20,9" MaxWidth="360"
+                    Effect="{DynamicResource Ink.Shadow2}">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="ToastShift" Y="16"/>
+                </Border.RenderTransform>
                 <TextBlock x:Name="ToastText" FontSize="13"
-                           Foreground="{DynamicResource Ink.Bg}" MaxWidth="560"
-                           TextWrapping="Wrap"/>
+                           Foreground="{DynamicResource Ink.Bg}"
+                           TextWrapping="Wrap" TextAlignment="Center"/>
             </Border>
         </Grid>
     </Grid>

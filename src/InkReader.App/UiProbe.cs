@@ -1,0 +1,148 @@
+﻿#if DEBUG
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace InkReader.App;
+
+/// <summary>
+/// 仅调试版：把关键界面状态自渲染成 PNG，用于与 docs/ui-v2 原型逐像素比对。
+/// 由环境变量 INKREADER_PROBE=&lt;输出目录&gt; 触发，发布版本不包含。
+/// </summary>
+public partial class MainWindow
+{
+    internal async Task ProbeAsync(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            SetThemeForProbe("纸白");
+            await Task.Delay(700);
+            Snap(dir, "01-shelf-light.png");
+
+            SetThemeForProbe("夜间");
+            await Task.Delay(350);
+            Snap(dir, "02-shelf-night.png");
+            SetThemeForProbe("纸白");
+            await Task.Delay(250);
+
+            // 合成 8 本书，检查网格列宽 / 间距 / 卡片比例（与原型书架子网格比对）
+            var demo = new[]
+            {
+                ("长夜行舟", "沈孤鸿", 62), ("山河故人", "顾青衫", 31), ("拾遗录", "温不器", 88),
+                ("雾中楼台", "白鹭洲", 5), ("剑与秤", "陆停云", 47), ("春山旧事", "苏篆", 100),
+                ("纸上江湖", "丁一舟", 12), ("南巷书店", "陈晚灯", 74),
+            };
+            var fakes = new List<ShelfItemVm>();
+            for (int i = 0; i < demo.Length; i++)
+            {
+                var rec = new Data.Models.BookRecord(i + 100, demo[i].Item1 + ".txt", demo[i].Item1,
+                    1024 * 1024, 3_600_000 + i * 120_000, "UTF-8",
+                    DateTimeOffset.Now, DateTimeOffset.Now.AddHours(-i), null);
+                double pct = demo[i].Item3;
+                var vm = new ShelfItemVm
+                {
+                    Title = rec.Title,
+                    Subtitle = $"{pct:0}% · 最近今天 12:{i:10}",
+                    VerticalTitle = rec.Title,
+                    CoverSubtitle = WordCountShort(rec.TotalChars),
+                    CoverBrush = CreateShelfVm(rec).CoverBrush,
+                    Percent = pct,
+                    Book = rec,
+                };
+                fakes.Add(vm);
+            }
+            BookGrid.ItemsSource = fakes;
+            ShelfCount.Text = $"· {fakes.Count} 本";
+            await Task.Delay(400);
+            Snap(dir, "00-shelf-grid.png");
+            await RefreshShelfAsync();
+
+            var book = _shelfBooks.FirstOrDefault();
+            if (book == null) return;
+
+            await OpenBookAsync(book.FilePath);
+            FontSizeSlider.Value = 19;   // 与原型默认字号（19）对齐后再比对
+            LhNormal.IsChecked = true;   // 与原型默认行距（1.7）对齐
+            if (_ctx != null && _ctx.Index.Chapters.Count > 3)
+                await LoadChapterAsync(3, firstPage: true);   // 取一章正文，检查满页排版
+            await Task.Delay(700);
+            Snap(dir, "03-reader-light.png");
+            File.WriteAllText(Path.Combine(dir, "diag.txt"),
+                $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
+                $"pager.LineHeight={_pager?.LineHeight} pages={(_chapterPages.TryGetValue(_currentChapter, out var ps) ? ps.Count : -1)}\n" +
+                $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentChars} gapEms={Page.ParagraphGapEms}\n" +
+                $"view={Page.DebugMetrics} firstLine=\"{(Page.PageLines is { Count: > 0 } l ? l[0].Text : "")}\"\n" +
+                $"win={ActualWidth}x{ActualHeight} shelfBody={ShelfBody.ActualWidth} contCard={ContinueCard.ActualWidth} width={ContinueCard.Width} max={ContinueCard.MaxWidth}");
+
+            OpenDrawer(0);
+            await Task.Delay(550);
+            Snap(dir, "04-drawer-toc.png");
+
+            OpenDrawer(2);
+            await Task.Delay(450);
+            SearchBox.Text = "灯";
+            RunSearch();
+            await Task.Delay(1600);
+            Snap(dir, "05-drawer-search.png");
+
+            OpenDrawer(3);
+            await Task.Delay(450);
+            Snap(dir, "06-drawer-settings.png");
+
+            SetThemeForProbe("夜间");
+            await Task.Delay(350);
+            Snap(dir, "07-drawer-settings-night.png");
+            CloseDrawer();
+            await Task.Delay(500);
+            Snap(dir, "08-reader-night.png");
+
+            SetThemeForProbe("纸白");
+            await Task.Delay(300);
+            CloseDrawer();
+
+            // 书签面板
+            OnAddBookmark(this, new RoutedEventArgs());
+            await Task.Delay(400);
+            OpenDrawer(1);
+            await Task.Delay(500);
+            Snap(dir, "09-drawer-bookmarks.png");
+            CloseDrawer();
+            await Task.Delay(400);
+
+            // 回到书架：检查继续阅读卡（浅色）
+            OnBackToShelf(this, new RoutedEventArgs());
+            await Task.Delay(700);
+            Snap(dir, "10-shelf-continue.png");
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(Path.Combine(dir, "probe-error.txt"), ex.ToString());
+        }
+    }
+
+    private void SetThemeForProbe(string name)
+    {
+        _theme = Themes.ReaderThemes.Find(name);
+        SyncThemePanel();
+        ApplyTheme();
+    }
+
+    private void Snap(string dir, string file)
+    {
+        UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int w = (int)Math.Ceiling(RootGrid.ActualWidth * dpi.DpiScaleX);
+        int h = (int)Math.Ceiling(RootGrid.ActualHeight * dpi.DpiScaleY);
+        if (w <= 0 || h <= 0) return;
+
+        var bmp = new RenderTargetBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+        bmp.Render(RootGrid);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(Path.Combine(dir, file));
+        encoder.Save(fs);
+    }
+}
+#endif

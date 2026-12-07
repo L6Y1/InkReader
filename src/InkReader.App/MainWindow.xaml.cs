@@ -2,6 +2,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -21,22 +22,24 @@ namespace InkReader.App;
 
 // ---- 视图模型 ----
 
-/// <summary>目录条目视图模型（IsCurrent 驱动抽屉高亮）。</summary>
+/// <summary>目录条目视图模型（IsCurrent 驱动抽屉高亮，PageCount 为估算页数）。</summary>
 public sealed class ChapterItemVm
 {
     public int Index { get; init; }
     public required string Title { get; init; }
     public bool IsCurrent { get; set; }
+    public string PageCount { get; set; } = string.Empty;
 }
 
-/// <summary>书架卡片视图模型：2:3 渐变封面（书籍 id 哈希取色）+ 竖排书名。</summary>
+/// <summary>书架卡片视图模型：2:3 渐变封面（书籍 id 哈希取色）+ 竖排书名与字数。</summary>
 public sealed class ShelfItemVm
 {
     public required string Title { get; init; }
     public required string Subtitle { get; init; }
     public required string VerticalTitle { get; init; }
+    public required string CoverSubtitle { get; init; }
     public required Brush CoverBrush { get; init; }
-    public double BarWidth { get; init; }
+    public double Percent { get; init; }
     public required BookRecord Book { get; init; }
 }
 
@@ -45,27 +48,29 @@ public sealed class BookmarkVm
 {
     public required long Id { get; init; }
     public required string Title { get; init; }
-    public required string Subtitle { get; init; }
+    public required string Excerpt { get; init; }
+    public required string Meta { get; init; }
     public required long GlobalOffset { get; init; }
 }
 
-/// <summary>搜索结果视图模型。</summary>
+/// <summary>搜索结果视图模型（Keyword 供摘要高亮）。</summary>
 public sealed class SearchResultVm
 {
     public required string ChapterTitle { get; init; }
     public required string Excerpt { get; init; }
+    public required string Keyword { get; init; }
     public required long GlobalOffset { get; init; }
     public required int KeywordLength { get; init; }
 }
 
 /// <summary>
 /// 主窗口（UI v2「墨·纸·印」）：令牌化主题 + 卡片书架 + 自动隐藏 chrome + 抽屉浮层。
-/// 功能逻辑继承 M3/M4：断点续读 / 全文搜索 / 书签 / TTS / 章节索引缓存。
+/// 视觉严格对齐 docs/ui-v2/prototype/index.html。
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const double MinFontSize = 12;
-    private const double MaxFontSize = 36;
+    private const double MinFontSize = 14;
+    private const double MaxFontSize = 26;
 
     private const string KeyTheme = "reader.theme";
     private const string KeyFontSize = "reader.font_size";
@@ -90,6 +95,8 @@ public partial class MainWindow : Window
     private int _currentPage;
     private bool _suppressChapterSelection;
     private bool _loadingSettings = true;
+
+    private double _lineSpacing = 1.7;
 
     private ReaderTheme _theme = ReaderThemes.Paper;
 
@@ -120,6 +127,9 @@ public partial class MainWindow : Window
     // 书架原始数据（过滤用）
     private List<BookRecord> _shelfBooks = [];
 
+    // 主题色卡（名称 / 外框 / 色块 / 文字）
+    private readonly List<(string Name, Border Chip, Border Fill, TextBlock Label)> _swatches = [];
+
     public MainWindow()
     {
         InitializeComponent();
@@ -143,7 +153,8 @@ public partial class MainWindow : Window
 
         Loaded += OnLoaded;
         Closed += OnClosed;
-        SizeChanged += (_, _) => InvalidatePager();
+        SizeChanged += (_, _) => InvalidatePagerIfResized();
+        Page.SizeChanged += (_, _) => InvalidatePagerIfResized();
         PreviewKeyDown += OnPreviewKeyDown;
         Drop += OnFileDrop;
         MouseMove += OnRootMouseMove;
@@ -163,13 +174,15 @@ public partial class MainWindow : Window
         FontSizeSlider.Value = fontSize is > 0 ? Math.Clamp(fontSize.Value, MinFontSize, MaxFontSize) : 19;
 
         double? spacing = await _library.GetSettingAsync<double>(KeyLineSpacing);
-        LineSpacingSlider.Value = spacing is > 0 ? Math.Clamp(spacing.Value, 1.2, 2.2) : 1.7;
+        _lineSpacing = spacing is > 0 ? Math.Clamp(spacing.Value, 1.2, 2.2) : 1.7;
+        SyncLineSpacingSeg();
 
         int? indent = await _library.GetSettingAsync<int>(KeyIndent);
-        IndentCombo.SelectedIndex = indent == 0 ? 0 : 1;
+        IndentToggle.IsChecked = indent != 0;
 
         int? rate = await _library.GetSettingAsync<int>(KeyTtsRate);
         TtsRateSlider.Value = Math.Clamp(rate ?? 0, -10, 10);
+        TtsRateLabel.Text = $"{TtsRateSlider.Value:0}";   // 初值不触发 ValueChanged
 
         string? themeName = await _library.GetSettingAsync<string>(KeyTheme);
         themeName = themeName switch
@@ -185,6 +198,11 @@ public partial class MainWindow : Window
         _loadingSettings = false;
         ApplyTypesetting();
         await RefreshShelfAsync();
+
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 } probeDir)
+            _ = ProbeAsync(probeDir);
+#endif
     }
 
     private async void OnClosed(object? sender, EventArgs e)
@@ -233,20 +251,66 @@ public partial class MainWindow : Window
         (Color.FromRgb(0x5C, 0x66, 0x70), Color.FromRgb(0x3A, 0x42, 0x49)), // 烟灰
     ];
 
+    private static LinearGradientBrush CoverBrushFor(long id)
+    {
+        var (top, bottom) = CoverPalette[Math.Abs(id.GetHashCode()) % CoverPalette.Length];
+        return new LinearGradientBrush(top, bottom, 158)
+        {
+            StartPoint = new Point(0.2, 0),
+            EndPoint = new Point(0.8, 1),
+        };
+    }
+
+    /// <summary>竖排文本：逐字换行（配合 LineHeight 实现 letter-spacing 的竖排节奏）。</summary>
+    private static string Vertical(string text, int maxChars, bool ellipsis = false)
+    {
+        if (text.Length <= maxChars) return string.Join("\n", text);
+        string head = string.Join("\n", text.Take(maxChars));
+        return ellipsis ? head + "\n…" : head;
+    }
+
+    /// <summary>封面备用署名：字数（窄版封面只放 3 字，避免与竖排书名挤在一起）。</summary>
+    private static string WordCountShort(long chars)
+        => chars >= 10000 ? $"{chars / 10000:0}万" : $"{chars / 1000.0:0.#}千";
+
+    /// <summary>书架展示名：去掉 .txt 扩展名。</summary>
+    private static string DisplayTitle(string title)
+        => title.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? title[..^4] : title;
+
+    private static string WordCount(long chars)
+        => chars >= 10000 ? $"{chars / 10000.0:0.#}万字" : $"{chars}字";
+
+    /// <summary>摘要里的连续空白（换行 + 全角缩进）压成单个空格，避免行中出现大缺口。</summary>
+    private static string CollapseSpaces(string text)
+        => System.Text.RegularExpressions.Regex.Replace(text ?? string.Empty, @"[ \t\u3000\u00A0]{2,}", " ").Trim();
+
+    /// <summary>「今天 12:10 / 昨天 / 3 天前 / 12-07」——原型卡片副信息的时间写法。</summary>
+    private static string RecentLabel(DateTimeOffset at)
+    {
+        var local = at.LocalDateTime;
+        int days = (DateTime.Now.Date - local.Date).Days;
+        return days switch
+        {
+            <= 0 => $"今天 {local:HH:mm}",
+            1 => $"昨天 {local:HH:mm}",
+            < 7 => $"{days} 天前",
+            _ => local.ToString("MM-dd"),
+        };
+    }
+
     private static ShelfItemVm CreateShelfVm(BookRecord b)
     {
-        var (top, bottom) = CoverPalette[Math.Abs(b.Id.GetHashCode()) % CoverPalette.Length];
-        var brush = new LinearGradientBrush(top, bottom, 158) { StartPoint = new Point(0.2, 0), EndPoint = new Point(0.8, 1) };
         double pct = b.Progress?.Percent ?? 0;
         return new ShelfItemVm
         {
-            Title = b.Title,
+            Title = DisplayTitle(b.Title),
             Subtitle = b.Progress is { } p
-                ? $"{p.Percent:0}% · 最近 {b.LastReadAt!.Value.LocalDateTime:MM-dd HH:mm}"
+                ? $"{p.Percent:0}% · {RecentLabel(b.LastReadAt!.Value)}"
                 : "未读",
-            VerticalTitle = string.Join("\n", b.Title.Take(8)),
-            CoverBrush = brush,
-            BarWidth = 146 * Math.Clamp(pct, 0, 100) / 100.0,
+            VerticalTitle = DisplayTitle(b.Title),
+            CoverSubtitle = WordCountShort(b.TotalChars),
+            CoverBrush = CoverBrushFor(b.Id),
+            Percent = Math.Clamp(pct, 0, 100),
             Book = b,
         };
     }
@@ -258,15 +322,15 @@ public partial class MainWindow : Window
 
         ContinueCard.Visibility = Visibility.Visible;
         ContinueCard.Tag = recent;
-        var (top, bottom) = CoverPalette[Math.Abs(recent.Id.GetHashCode()) % CoverPalette.Length];
-        ContinueCover.Background = new LinearGradientBrush(top, bottom, 160)
-            { StartPoint = new Point(0.2, 0), EndPoint = new Point(0.8, 1) };
-        ContinueCoverTitle.Text = string.Join("\n", recent.Title.Take(5));
-        ContinueTitle.Text = recent.Title;
+        ContinueCover.Background = CoverBrushFor(recent.Id);
+        ContinueCoverTitle.Text = DisplayTitle(recent.Title);
+
         var p = recent.Progress!;
-        ContinueMeta.Text = $"上次读到 {p.Percent:0.0}% · {recent.LastReadAt!.Value.LocalDateTime:MM-dd HH:mm}";
-        ContinueBar.Width = 260 * Math.Clamp(p.Percent, 0, 100) / 100.0;
-        ContinuePct.Text = $"全书 {p.Percent:0}%";
+        ContinueTitle.Text = DisplayTitle(recent.Title);
+        ContinueMeta.Text = $"上次读到 {RecentLabel(recent.LastReadAt!.Value)}";
+        ContinueRing.Value = Math.Clamp(p.Percent, 0, 100);
+        ContinueRing.Text = $"{p.Percent:0}%";
+        ContinuePct.Text = $"全书 {p.Percent:0}% · {WordCount(recent.TotalChars)}";
     }
 
     private async void OnCardClick(object sender, RoutedEventArgs e)
@@ -282,53 +346,90 @@ public partial class MainWindow : Window
 
     // ---- 主题与排版 ----
 
+    /// <summary>主题色卡：44px 色块（上 --bg / 下 --accent 双段渐变）+ 名称，覆盖于 6px 内嵌边。</summary>
     private void BuildThemePanel()
     {
         ThemePanel.Children.Clear();
+        _swatches.Clear();
+
         foreach (var t in ReaderThemes.All)
         {
+            var fill = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(6),
+                Background = ThemeChipBrush(t),
+            };
             var chip = new Border
             {
-                Width = 56, Height = 44, CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(t.Background),
-                BorderBrush = new SolidColorBrush(t.Border), BorderThickness = new Thickness(2),
-                Tag = t.Name,
+                Height = 44,
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(2),
+                BorderBrush = new SolidColorBrush(t.Border),
                 Cursor = Cursors.Hand,
-                Margin = new Thickness(0, 0, 10, 8),
+                Background = Brushes.Transparent,
+                Child = fill,
             };
-            var strip = new Border
+            var label = new TextBlock
             {
-                Height = 8, CornerRadius = new CornerRadius(0, 0, 6, 6),
-                Background = new SolidColorBrush(t.Accent),
-                VerticalAlignment = VerticalAlignment.Bottom,
+                Text = t.Name,
+                FontSize = 11.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 5, 0, 0),
+                Foreground = new SolidColorBrush(t.Text2),
             };
-            chip.Child = strip;
+            var cell = new StackPanel { Margin = new Thickness(0, 0, 10, 0), Tag = t.Name };
+            cell.Children.Add(chip);
+            cell.Children.Add(label);
+
             chip.MouseLeftButtonUp += (_, _) =>
             {
-                if (_loadingSettings || (string?)chip.Tag == _theme.Name) return;
-                _theme = ReaderThemes.Find((string)chip.Tag);
+                if (_loadingSettings || (string)cell.Tag == _theme.Name) return;
+                _theme = ReaderThemes.Find((string)cell.Tag);
                 SyncThemePanel();
                 ApplyTheme();
                 _ = _library.SaveSettingAsync(KeyTheme, _theme.Name);
                 ShowToast($"主题：{_theme.Name}");
             };
-            ThemePanel.Children.Add(chip);
+
+            _swatches.Add((t.Name, chip, fill, label));
+            ThemePanel.Children.Add(cell);
         }
+    }
+
+    /// <summary>色块 = 上下两段硬切渐变（62% 底色 / 38% 强调色）。</summary>
+    private static LinearGradientBrush ThemeChipBrush(ReaderTheme t)
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1),
+            MappingMode = BrushMappingMode.RelativeToBoundingBox,
+        };
+        brush.GradientStops.Add(new GradientStop(t.Background, 0));
+        brush.GradientStops.Add(new GradientStop(t.Background, 0.62));
+        brush.GradientStops.Add(new GradientStop(t.Accent, 0.62));
+        brush.GradientStops.Add(new GradientStop(t.Accent, 1));
+        return brush;
     }
 
     private void SyncThemePanel()
     {
-        foreach (var child in ThemePanel.Children.OfType<Border>())
+        foreach (var (name, chip, fill, label) in _swatches)
         {
-            bool on = Equals(child.Tag, _theme.Name);
-            child.BorderBrush = on ? _theme.AccentBrush : new SolidColorBrush(_theme.Border);
+            bool on = name == _theme.Name;
+            var theme = ReaderThemes.Find(name);
+            chip.BorderBrush = on ? _theme.AccentBrush : new SolidColorBrush(theme.Border);
+            label.Foreground = on ? _theme.AccentBrush : new SolidColorBrush(theme.Text2);
+            label.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+            fill.Margin = new Thickness(on ? 6 : 6);
         }
         ThemeNameLabel.Text = _theme.Name;
     }
 
     private void OnCycleTheme(object sender, RoutedEventArgs e)
     {
-        int idx = Array.IndexOf(ReaderThemes.All.ToArray(), _theme);
+        int idx = ReaderThemes.All.ToList().IndexOf(_theme);
         _theme = ReaderThemes.All[(idx + 1) % ReaderThemes.All.Count];
         SyncThemePanel();
         ApplyTheme();
@@ -343,40 +444,56 @@ public partial class MainWindow : Window
         Page.Background = _theme.BackgroundBrush;
         Page.Foreground = _theme.ForegroundBrush;
         Page.HighlightBrush = _theme.AccentSoftBrush;
+        ContinueRing.TrackBrush = _theme.Surface2Brush;
+        ContinueRing.FillBrush = _theme.AccentBrush;
+        ContinueRing.HoleBrush = _theme.SurfaceBrush;
+        UpdateReaderTitle();
     }
 
     private void OnFontSizeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (FontSizeLabel == null) return; // XAML 加载期 Maximum 调整会提前触发
+        if (FontSizeLabel == null) return; // XAML 加载期会提前触发
         FontSizeLabel.Text = $"{e.NewValue:0}";
         if (_loadingSettings) return;
         ApplyTypesetting();
         _ = _library.SaveSettingAsync(KeyFontSize, e.NewValue);
     }
 
-    private void OnLineSpacingChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void OnLineSpacingChecked(object sender, RoutedEventArgs e)
     {
-        if (LineSpacingLabel == null) return;
-        LineSpacingLabel.Text = $"{e.NewValue:0.00}";
-        if (_loadingSettings) return;
+        if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
+        if (!double.TryParse(tag, out double value)) return;
+        _lineSpacing = value;
         ApplyTypesetting();
-        _ = _library.SaveSettingAsync(KeyLineSpacing, e.NewValue);
+        _ = _library.SaveSettingAsync(KeyLineSpacing, value);
     }
 
-    private void OnIndentChanged(object sender, SelectionChangedEventArgs e)
+    private void SyncLineSpacingSeg()
+    {
+        var target = new[] { (LhCompact, 1.4), (LhNormal, 1.7), (LhLoose, 2.0) }
+            .OrderBy(p => Math.Abs(p.Item2 - _lineSpacing))
+            .First();
+        _lineSpacing = target.Item2;   // 旧版本 1.2/2.2 等自由值吸附到三档
+        target.Item1.IsChecked = true;
+    }
+
+    private void OnIndentToggled(object sender, RoutedEventArgs e)
     {
         if (_loadingSettings) return;
         ApplyTypesetting();
-        _ = _library.SaveSettingAsync(KeyIndent, IndentCombo.SelectedIndex == 0 ? 0 : 2);
+        _ = _library.SaveSettingAsync(KeyIndent, IndentToggle.IsChecked == true ? 2 : 0);
     }
 
     private void OnFontChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingSettings) return;
         ApplyTypesetting();
-        string name = FontCombo.Text.Trim();
+        string name = SelectedFontName();
         if (name.Length > 0) _ = _library.SaveSettingAsync(KeyFontFamily, name);
     }
+
+    private string SelectedFontName()
+        => (FontCombo.SelectedItem as ComboBoxItem)?.Content as string ?? string.Empty;
 
     private void OnTtsRateChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -392,15 +509,15 @@ public partial class MainWindow : Window
         {
             if (Equals(item.Content, value)) { combo.SelectedItem = item; return; }
         }
-        combo.Text = value; // 自定义字体名
     }
 
     private void ApplyTypesetting()
     {
+        if (Page == null) return;
         Page.FontSize = FontSizeSlider.Value;
-        Page.LineSpacing = LineSpacingSlider.Value;
-        Page.ParagraphIndentChars = IndentCombo.SelectedIndex == 0 ? 0 : 2;
-        string fontName = FontCombo.Text.Trim();
+        Page.LineSpacing = _lineSpacing;
+        Page.ParagraphIndentChars = IndentToggle.IsChecked == true ? 2 : 0;
+        string fontName = SelectedFontName();
         if (fontName.Length > 0) Page.FontFamily = new FontFamily(fontName);
         InvalidatePager();
     }
@@ -424,7 +541,7 @@ public partial class MainWindow : Window
         {
             await _library.RemoveFromShelfAsync(vm.Book.Id);
             await RefreshShelfAsync();
-            ShowToast($"已将《{vm.Book.Title}》移出书架");
+            ShowToast($"已将《{DisplayTitle(vm.Book.Title)}》移出书架");
         }
     }
 
@@ -482,7 +599,7 @@ public partial class MainWindow : Window
 
         _chapterItems.Clear();
         foreach (var c in _ctx.Index.Chapters)
-            _chapterItems.Add(new ChapterItemVm { Index = c.Index, Title = $"{c.Index + 1}. {c.Title}" });
+            _chapterItems.Add(new ChapterItemVm { Index = c.Index, Title = c.Title });
         ChapterList.ItemsSource = _chapterItems;
 
         await LoadBookmarksAsync();
@@ -490,6 +607,11 @@ public partial class MainWindow : Window
         Title = $"{Path.GetFileName(path)} - 墨阅 InkReader";
         ShelfPanel.Visibility = Visibility.Collapsed;
         ReaderPanel.Visibility = Visibility.Visible;
+        UpdateReaderTitle();
+
+        // 阅读器刚从 Collapsed 转为可见时 PageView 尚无实际高度，
+        // 必须先完成一次布局，否则分页器会按 1px 高度切页（每页一行）。
+        Page.UpdateLayout();
 
         // 恢复上次进度（文件若被修改，FindChapterByCharOffset 会自动夹取到合法章节）
         var saved = await _library.LoadProgressAsync(_bookId);
@@ -511,10 +633,35 @@ public partial class MainWindow : Window
         ShowChrome();
     }
 
+    /// <summary>顶栏标题：书名（次要色）· 章节（正文色加粗），对应原型 rtitle + b。</summary>
+    private void UpdateReaderTitle()
+    {
+        if (ReaderTitle == null) return;
+        ReaderTitle.Inlines.Clear();
+        if (_ctx == null)
+        {
+            ReaderTitle.Text = string.Empty;
+            return;
+        }
+        var bookRun = new Run(_bookFileName + " · ");
+        bookRun.SetResourceReference(TextElement.ForegroundProperty, "Ink.Text2");
+        var chapterRun = new Run(_ctx.Index.Chapters[_currentChapter].Title)
+        {
+            FontWeight = FontWeights.SemiBold,
+        };
+        chapterRun.SetResourceReference(TextElement.ForegroundProperty, "Ink.Text");
+        ReaderTitle.Inlines.Add(bookRun);
+        ReaderTitle.Inlines.Add(chapterRun);
+    }
+
     // ---- 分页器与页缓存 ----
 
     private WpfTextPager EnsurePager()
     {
+        // 兜底：窗口未完成布局时强制测量一次
+        if (Page.ActualHeight < Page.PagePadding.Top + Page.PagePadding.Bottom + 40)
+            Page.UpdateLayout();
+
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double width = Math.Max(1, Page.ContentWidth);
         double height = Math.Max(1, Page.ActualHeight - Page.PagePadding.Top - Page.PagePadding.Bottom);
@@ -525,8 +672,16 @@ public partial class MainWindow : Window
             Page.LineSpacing != _lastLineSpacing || Page.FontFamily != _lastFontFamily ||
             Page.ParagraphIndentChars != _lastIndent)
         {
+            // 首页为章标题预留空间：标题行高 + 1.6em 留白，与 PageView.OnRender 同口径
+            var displayTypeface = new Typeface(Page.DisplayFontFamily,
+                FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+            double firstPageReserve =
+                TextLayoutEngine.SampleLineHeight(displayTypeface, Page.FontSize * 1.25, dpi)
+                + Page.FontSize * 1.6;
+
             _pager = new WpfTextPager(Page.FontFamily, Page.FontSize, Page.LineSpacing,
-                width, height, dpi, Page.ParagraphIndentChars);
+                width, height, dpi, Page.ParagraphIndentChars,
+                Page.FontSize * Page.ParagraphGapEms, firstPageReserve);
             _lastPagerWidth = width;
             _lastPagerHeight = height;
             _lastPagerDpi = dpi;
@@ -536,6 +691,16 @@ public partial class MainWindow : Window
             _chapterPages.Clear();
         }
         return _pager;
+    }
+
+    /// <summary>仅在版心尺寸真的变化时重排（可见性切换、动画等不应触发）。</summary>
+    private void InvalidatePagerIfResized()
+    {
+        if (_ctx == null || _pager == null) return;
+        double w = Math.Max(1, Page.ContentWidth);
+        double h = Math.Max(1, Page.ActualHeight - Page.PagePadding.Top - Page.PagePadding.Bottom);
+        if (Math.Abs(w - _lastPagerWidth) < 0.5 && Math.Abs(h - _lastPagerHeight) < 0.5) return;
+        InvalidatePager();
     }
 
     private void InvalidatePager()
@@ -581,8 +746,9 @@ public partial class MainWindow : Window
         if (!_chapterPages.TryGetValue(index, out var pages))
         {
             string text = await _ctx.LoadChapterTextAsync(index);
-            pages = EnsurePager().Paginate(text, index);
+            pages = EnsurePager().Paginate(text, index, _ctx.Index.Chapters[index].Title);
             _chapterPages[index] = pages;
+            UpdateChapterPageEstimates(text.Length, pages.Count);
         }
 
         if (firstPage) _currentPage = 0;
@@ -596,7 +762,23 @@ public partial class MainWindow : Window
             ChapterList.ScrollIntoView(ChapterList.Items[index]);
         _suppressChapterSelection = false;
 
+        UpdateReaderTitle();
         RenderPage();
+    }
+
+    /// <summary>用已分页章节的实际「每页字符数」估算其余章节页数（目录右侧 11px 数字）。</summary>
+    private void UpdateChapterPageEstimates(int chapterChars, int pageCount)
+    {
+        if (_ctx == null || pageCount <= 0 || chapterChars <= 0) return;
+        double charsPerPage = chapterChars / (double)pageCount;
+        if (charsPerPage <= 0) return;
+
+        foreach (var item in _chapterItems)
+        {
+            int est = Math.Max(1, (int)Math.Ceiling(_ctx.Index.Chapters[item.Index].CharLength / charsPerPage));
+            item.PageCount = $"{est} 页";
+        }
+        ChapterList.Items.Refresh();
     }
 
     private void RenderPage()
@@ -637,12 +819,22 @@ public partial class MainWindow : Window
         double pct = _ctx.Index.TotalChars > 0 ? global * 100.0 / _ctx.Index.TotalChars : 0;
 
         // chrome 信息
-        ReaderTitle.Text = $"{_bookFileName} · {ch.Title}";
         BottomChapter.Text = ch.Title;
-        PageInfo.Text = $"{_currentPage + 1}/{pages.Count} 页 · {pct:0.0}%";
+        PageInfo.Text = $"{_currentPage + 1} / {pages.Count} · {pct:0}%";
         ProgressSlider.Value = pct;
 
+        PlayPageFlip();
         ScheduleProgressSave();
+    }
+
+    /// <summary>翻页动效：250ms 位移 14px + 淡入（原型 .page-flip）。</summary>
+    private void PlayPageFlip()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var slide = new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250));
+        PageShift.BeginAnimation(TranslateTransform.XProperty, slide);
+        Page.BeginAnimation(OpacityProperty, fade);
     }
 
     // ---- 进度保存（防抖） ----
@@ -727,7 +919,7 @@ public partial class MainWindow : Window
     {
         if (ReaderPanel.Visibility != Visibility.Visible) return;
         Point p = e.GetPosition(ReaderPanel);
-        if (p.Y < 70 || p.Y > ReaderPanel.ActualHeight - 66 || _drawerOpen)
+        if (p.Y < 64 || p.Y > ReaderPanel.ActualHeight - 56 || _drawerOpen)
             ShowChrome();
     }
 
@@ -752,7 +944,6 @@ public partial class MainWindow : Window
         _chromeVisible = false;
         ReaderPanel.Cursor = Cursors.None;
         FadeChrome(0);
-        // 淡出期间仍接受命中，动画结束后由 Opacity=0 配合 HitTest 关闭
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         t.Tick += (_, _) =>
         {
@@ -762,11 +953,18 @@ public partial class MainWindow : Window
         t.Start();
     }
 
+    /// <summary>200ms 透明度 + 顶栏上浮 12px / 底栏下沉 10px（原型 chrome 动效）。</summary>
     private void FadeChrome(double to)
     {
-        var anim = new DoubleAnimation(to, TimeSpan.FromMilliseconds(200)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
-        ChromeTop.BeginAnimation(OpacityProperty, anim);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(to, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+        ChromeTop.BeginAnimation(OpacityProperty, fade);
         ChromeBottom.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(200)));
+
+        ChromeTopShift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(to == 0 ? -12 : 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease });
+        ChromeBottomShift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(to == 0 ? 10 : 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease });
     }
 
     // ---- 抽屉（覆盖浮层，250ms 推入） ----
@@ -819,7 +1017,7 @@ public partial class MainWindow : Window
     private void OnSegChecked(object sender, RoutedEventArgs e)
     {
         // XAML 加载期 IsChecked 赋值即触发 Checked，此时后续命名控件可能尚未实例化；
-        // 且面板初始 Visibility 已在 XAML 中显式声明，加载期事件可直接忽略。
+        // 面板初始 Visibility 已在 XAML 中显式声明，加载期事件可直接忽略。
         if (PanelToc is null) return;
         PanelToc.Visibility = SegToc.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelBm.Visibility = SegBm.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -852,7 +1050,8 @@ public partial class MainWindow : Window
             {
                 Id = b.Id,
                 Title = ch.Title,
-                Subtitle = $"{pct:0.0}% · {(b.Excerpt is { } ex ? ex : "")}",
+                Excerpt = b.Excerpt is { Length: > 0 } ex ? ex : "（无摘要）",
+                Meta = $"{pct:0}% · {b.CreatedAt.LocalDateTime:MM-dd HH:mm}",
                 GlobalOffset = ch.CharOffset + b.CharOffset,
             };
         }).ToList();
@@ -874,8 +1073,12 @@ public partial class MainWindow : Window
     private string CurrentPagePlainText()
     {
         if (!_chapterPages.TryGetValue(_currentChapter, out var pages) || pages.Count == 0) return string.Empty;
-        string t = pages[Math.Clamp(_currentPage, 0, pages.Count - 1)].Text;
-        string flat = t.Replace("\r", " ").Replace("\n", " ").Trim();
+        string t = pages[Math.Clamp(_currentPage, 0, pages.Count - 1)].Text.Replace("\r", " ");
+        // 页文本首行可能是被隐藏的章标题，摘要里不再重复
+        string title = _ctx?.Index.Chapters[_currentChapter].Title.Trim() ?? string.Empty;
+        string flat = t.Replace("\n", " ").Trim();
+        if (title.Length > 0 && flat.StartsWith(title, StringComparison.Ordinal))
+            flat = flat[title.Length..].Trim();
         return flat.Length > 60 ? flat[..60] + "…" : flat;
     }
 
@@ -914,6 +1117,7 @@ public partial class MainWindow : Window
 
         var book = _ctx;
         var chapters = book.Index.Chapters;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             await Task.Run(async () =>
@@ -924,8 +1128,9 @@ public partial class MainWindow : Window
                 {
                     batch.Add(new SearchResultVm
                     {
-                        ChapterTitle = $"{hit.ChapterIndex + 1}. {chapters[hit.ChapterIndex].Title}",
-                        Excerpt = hit.Excerpt,
+                        ChapterTitle = chapters[hit.ChapterIndex].Title,
+                        Excerpt = CollapseSpaces(hit.Excerpt),
+                        Keyword = kw,
                         GlobalOffset = hit.GlobalCharOffset,
                         KeywordLength = kw.Length,
                     });
@@ -936,7 +1141,7 @@ public partial class MainWindow : Window
                         await Dispatcher.InvokeAsync(() =>
                         {
                             foreach (var r in toAdd) results.Add(r);
-                            SearchStatus.Text = $"已找到 {results.Count} 条…";
+                            SearchStatus.Text = $"已找到 {results.Count} 处…";
                         });
                     }
                 }
@@ -951,7 +1156,7 @@ public partial class MainWindow : Window
             }, cts.Token);
 
             if (!cts.IsCancellationRequested)
-                SearchStatus.Text = $"共 {results.Count} 条结果";
+                SearchStatus.Text = $"「{kw}」共 {results.Count} 处 · 流式搜索完成用时 {sw.Elapsed.TotalSeconds:0.0}s";
         }
         catch (OperationCanceledException) { /* 被新搜索取代 */ }
         catch (Exception ex)
@@ -972,10 +1177,11 @@ public partial class MainWindow : Window
     private async void OnTtsToggle(object sender, RoutedEventArgs e)
     {
         if (_ttsActive) { StopTts(); return; }
-        if (_ctx == null) return;
+        if (_ctx == null) { TtsButton.IsChecked = false; return; }
 
         _ttsActive = true;
         _ttsCts = new CancellationTokenSource();
+        TtsButton.IsChecked = true;
         UpdateTtsButtons();
         ShowToast("朗读开始");
         try
@@ -986,6 +1192,7 @@ public partial class MainWindow : Window
         finally
         {
             _ttsActive = false;
+            TtsButton.IsChecked = false;
             UpdateTtsButtons();
         }
     }
@@ -1041,6 +1248,7 @@ public partial class MainWindow : Window
         _ttsActive = false;
         _ttsCts?.Cancel();
         _tts.StopAll();
+        TtsButton.IsChecked = false;
         UpdateTtsButtons();
     }
 
@@ -1058,21 +1266,21 @@ public partial class MainWindow : Window
         if (Toast.Visibility != Visibility.Visible)
         {
             Toast.Visibility = Visibility.Visible;
-            FadeToast(1, null);
+            ToastShift.Y = 16;
         }
-        else
-        {
-            FadeToast(1, null);
-        }
+        FadeToast(1, null);
         _toastTimer.Stop();
         _toastTimer.Start();
     }
 
     private void FadeToast(double to, Action? done)
     {
-        var anim = new DoubleAnimation(to, TimeSpan.FromMilliseconds(200));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var anim = new DoubleAnimation(to, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease };
         if (done != null) anim.Completed += (_, _) => done();
         Toast.BeginAnimation(OpacityProperty, anim);
+        ToastShift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(to == 0 ? 16 : 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease });
     }
 
     // ---- 键盘 ----

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using InkReader.Core.Paging;
 
@@ -20,6 +20,10 @@ public sealed class WpfTextPager : ITextPager
     private readonly double _maxWidth;
     private readonly double _contentHeight;
     private readonly double _lineHeight;
+    private readonly double _paragraphGap;
+
+    /// <summary>首页为章标题预留的高度（标题 + 1.6em 留白），由渲染端同口径计算。</summary>
+    private readonly double _firstPageReserve;
 
     public double FontSize => _fontSize;
     public double LineSpacing { get; }
@@ -30,7 +34,7 @@ public sealed class WpfTextPager : ITextPager
 
     public WpfTextPager(FontFamily fontFamily, double fontSize, double lineSpacing,
         double maxTextWidth, double contentHeight, double pixelsPerDip,
-        int paragraphIndentChars = 2)
+        int paragraphIndentChars = 2, double paragraphGap = 0, double firstPageReserve = 0)
     {
         _typeface = new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         _fontSize = fontSize;
@@ -39,12 +43,20 @@ public sealed class WpfTextPager : ITextPager
         _maxWidth = maxTextWidth;
         _contentHeight = contentHeight;
         ParagraphIndentChars = paragraphIndentChars;
-        _lineHeight = TextLayoutEngine.SampleLineHeight(_typeface, fontSize, pixelsPerDip) * lineSpacing;
+        _paragraphGap = Math.Max(0, paragraphGap);
+        _firstPageReserve = Math.Max(0, firstPageReserve);
+        // 与 CSS line-height 对齐：行高 = 字号 × 倍数（非字体自然行高再乘倍数）
+        _lineHeight = fontSize * lineSpacing;
     }
 
     public double IndentWidth => ParagraphIndentChars * _fontSize;
 
+    /// <summary>ITextPager 实现（不跳过章标题重复行）。</summary>
     public IReadOnlyList<PageSlice> Paginate(string chapterText, int chapterIndex)
+        => Paginate(chapterText, chapterIndex, null);
+
+    /// <summary>分页；<paramref name="skipLeadingTitle"/> 命中正文首行时跳过该行（避免标题重复）。</summary>
+    public IReadOnlyList<PageSlice> Paginate(string chapterText, int chapterIndex, string? skipLeadingTitle)
     {
         if (chapterText.Length == 0)
             return new PageSlice[] { new(chapterIndex, 0, 0, string.Empty) };
@@ -59,6 +71,7 @@ public sealed class WpfTextPager : ITextPager
         bool curStartsMidPara = false; // 当前页首是否段中续接
 
         int offset = 0;
+        bool firstContent = true;
         while (offset < chapterText.Length)
         {
             int nl = chapterText.IndexOf('\n', offset);
@@ -67,13 +80,35 @@ public sealed class WpfTextPager : ITextPager
             if (paragraph.Length > 0 && paragraph[^1] == '\r') paragraph = paragraph[..^1];
             int paragraphStart = offset;
 
+            // 正文首行重复章标题时不再重复渲染（标题已由页首标题承担）
+            if (firstContent && skipLeadingTitle is { Length: > 0 } &&
+                paragraph.Trim() == skipLeadingTitle.Trim())
+            {
+                firstContent = false;
+                offset += paragraph.Length + (hasNewline ? 1 : 0);
+                continue;
+            }
+
+            firstContent = false;
+
+            // 空行不占版面：段间距统一由 paragraphGap 表达，避免「空行 + 段间距」双层留白
+            if (paragraph.Trim().Length == 0)
+            {
+                offset += paragraph.Length + (hasNewline ? 1 : 0);
+                continue;
+            }
+
             var lines = TextLayoutEngine.WrapParagraphMapped(paragraph, _typeface,
                 _fontSize, _pixelsPerDip, _maxWidth, IndentWidth);
 
             int lineOffset = offset;
-            foreach (var line in lines)
+            for (int li = 0; li < lines.Count; li++)
             {
-                if (used > 0 && used + _lineHeight > _contentHeight)
+                var line = lines[li];
+                // 首页顶部有章标题，可用高度相应减少（与 PageView 的绘制口径一致）
+                double pageHeight = Math.Max(_lineHeight,
+                    pageIndex == 0 ? _contentHeight - _firstPageReserve : _contentHeight);
+                if (used > 0 && used + _lineHeight > pageHeight)
                 {
                     // 页满：在当前行之前切页
                     pages.Add(new PageSlice(chapterIndex, pageIndex++, pageStart,
@@ -84,9 +119,12 @@ public sealed class WpfTextPager : ITextPager
                     curStartsMidPara = lineOffset != paragraphStart;
                 }
                 used += _lineHeight;
+                bool paragraphEnd = li == lines.Count - 1 && hasNewline;
                 // 源坐标转为页内下标
-                pageLines.Add(new VisualLine(line.Text, lineOffset - pageStart, line.Indent));
+                pageLines.Add(new VisualLine(line.Text, lineOffset - pageStart, line.Indent, paragraphEnd));
                 lineOffset += line.Text.Length;
+                // 段间距：与 PageView 的绘制规则保持一致，页边界因此也一致
+                if (paragraphEnd) used += _paragraphGap;
             }
             if (hasNewline) lineOffset++; // 换行符计入字符偏移
             offset = lineOffset;

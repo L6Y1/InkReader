@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using InkReader.App.Text;
@@ -15,6 +15,7 @@ public sealed class PageView : Control
 {
     private Typeface? _typeface;
     private double _lineHeight;
+    private double _paragraphGap;
 
     static PageView()
     {
@@ -89,6 +90,17 @@ public sealed class PageView : Control
     {
         get => (int)GetValue(ParagraphIndentCharsProperty);
         set => SetValue(ParagraphIndentCharsProperty, value);
+    }
+
+    /// <summary>段间距（em）：段末行之后追加的空白，与分页器使用同一数值。</summary>
+    public static readonly DependencyProperty ParagraphGapEmsProperty = DependencyProperty.Register(
+        nameof(ParagraphGapEms), typeof(double), typeof(PageView),
+        new FrameworkPropertyMetadata(0.55d, FrameworkPropertyMetadataOptions.AffectsRender, OnLayoutInvalidated));
+
+    public double ParagraphGapEms
+    {
+        get => (double)GetValue(ParagraphGapEmsProperty);
+        set => SetValue(ParagraphGapEmsProperty, value);
     }
 
     public static readonly DependencyProperty PagePaddingProperty = DependencyProperty.Register(
@@ -233,8 +245,9 @@ public sealed class PageView : Control
             double x = padL + line.Indent;
             DrawHighlight(dc, line, x, y, dpi);
             var ft = TextLayoutEngine.Create(line.Text, _typeface!, FontSize, dpi, brush);
-            dc.DrawText(ft, new Point(x, y));
+            dc.DrawText(ft, new Point(x, y + Math.Max(0, (_lineHeight - ft.Height) / 2)));
             y += _lineHeight;
+            if (line.ParagraphEnd) y += _paragraphGap;
         }
     }
 
@@ -281,20 +294,28 @@ public sealed class PageView : Control
             string paragraph = hasNewline ? text[offset..nl] : text[offset..];
             if (paragraph.Length > 0 && paragraph[^1] == '\r') paragraph = paragraph[..^1];
 
+            if (paragraph.Trim().Length == 0)
+            {
+                offset += paragraph.Length + (hasNewline ? 1 : 0);
+                continue;
+            }
+
             // 与分页器一致的缩进规则：跨页续接的首段不缩进
             double indent = paragraphIndex == 0 && PageStartsMidParagraph ? 0 : indentW;
             var lines = TextLayoutEngine.WrapParagraphMapped(paragraph, _typeface!,
                 FontSize, dpi, maxW, indent);
 
-            foreach (var line in lines)
+            for (int li = 0; li < lines.Count; li++)
             {
+                var line = lines[li];
                 if (y + _lineHeight > padT + maxH) { overflow = true; break; }
                 double x = padL + line.Indent;
                 var mapped = new VisualLine(line.Text, offset + line.SourceStart, line.Indent);
                 DrawHighlight(dc, mapped, x, y, dpi);
                 var ft = TextLayoutEngine.Create(line.Text, _typeface!, FontSize, dpi, brush);
-                dc.DrawText(ft, new Point(x, y));
+                dc.DrawText(ft, new Point(x, y + Math.Max(0, (_lineHeight - ft.Height) / 2)));
                 y += _lineHeight;
+                if (li == lines.Count - 1 && hasNewline) y += _paragraphGap;
             }
 
             offset += paragraph.Length + (hasNewline ? 1 : 0);
@@ -302,11 +323,17 @@ public sealed class PageView : Control
         }
     }
 
+    /// <summary>诊断用：当前行高与段间距。</summary>
+    internal (double LineHeight, double ParagraphGap)? DebugMetrics
+        => _typeface == null ? null : (_lineHeight, _paragraphGap);
+
     private void EnsureLayout()
     {
         if (_typeface != null) return;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         _typeface = new Typeface(FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        _lineHeight = TextLayoutEngine.SampleLineHeight(_typeface, FontSize, dpi) * LineSpacing;
+        // CSS line-height 语义：行高 = 字号 × 倍数
+        _lineHeight = FontSize * LineSpacing;
+        _paragraphGap = FontSize * ParagraphGapEms;
     }
 }

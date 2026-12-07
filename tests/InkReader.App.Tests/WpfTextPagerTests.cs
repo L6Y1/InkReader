@@ -1,4 +1,4 @@
-using System.Windows.Media;
+﻿using System.Windows.Media;
 using InkReader.App.Text;
 using InkReader.Core.Paging;
 
@@ -57,7 +57,8 @@ public class WpfTextPagerTests
 
         var typeface = new Typeface(TestFont, System.Windows.FontStyles.Normal,
             System.Windows.FontWeights.Normal, System.Windows.FontStretches.Normal);
-        double lineHeight = TextLayoutEngine.SampleLineHeight(typeface, 18, PixelsPerDip) * 1.45;
+        // 行高语义与 CSS line-height 对齐：字号 × 倍数（段间距默认 0，此处不计）
+        double lineHeight = 18 * 1.45;
 
         foreach (var page in pages)
         {
