@@ -1,0 +1,20 @@
+# 仓库统一换行策略：文本自动识别，源码在检出时使用 CRLF（Windows 项目）
+* text=auto
+
+*.cs      text eol=crlf
+*.xaml    text eol=crlf
+*.csproj  text eol=crlf
+*.slnx    text eol=crlf
+*.iss     text eol=crlf
+*.bat     text eol=crlf
+*.md      text eol=lf
+*.json    text eol=lf
+*.html    text eol=lf
+
+# 二进制
+*.png binary
+*.jpg binary
+*.ttf binary
+*.zip binary
+*.exe binary
+*.db binary

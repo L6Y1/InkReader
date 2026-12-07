@@ -1,0 +1,35 @@
+# ===== .NET 构建产物 =====
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+
+# ===== 发布与打包产物（体积大，不入库）=====
+artifacts/
+installer/*.exe
+installer/Output/
+
+# ===== 测试与覆盖率 =====
+TestResults/
+*.trx
+*.coverage
+coverage*.json
+coverage*.xml
+
+# ===== 工具临时输出 =====
+tools/**/bin/
+tools/**/obj/
+
+# ===== WorkBuddy 会话/记忆数据（本地工作产物）=====
+.workbuddy/
+
+# ===== 系统与编辑器 =====
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log

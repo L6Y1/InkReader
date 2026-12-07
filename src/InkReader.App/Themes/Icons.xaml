@@ -1,0 +1,41 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- ============================================================
+         墨阅线性图标库（UI 设计规范 v2 §3.2）
+         24 网格 · 1.8px 描边 · 圆角线帽
+         用法：<Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Search}"/>
+         ============================================================ -->
+
+    <Geometry x:Key="Ico.Menu">M4 6h16M4 12h16M4 18h10</Geometry>
+    <Geometry x:Key="Ico.Back">M19 12H5M11 6l-6 6 6 6</Geometry>
+    <Geometry x:Key="Ico.ChevL">M14 6l-6 6 6 6</Geometry>
+    <Geometry x:Key="Ico.ChevR">M10 6l6 6-6 6</Geometry>
+    <Geometry x:Key="Ico.ChevD">M6 9l6 6 6-6</Geometry>
+    <Geometry x:Key="Ico.Search">M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M20 20l-3.5-3.5</Geometry>
+    <Geometry x:Key="Ico.Bookmark">M7 4h10v16l-5-3.6L7 20z</Geometry>
+    <Geometry x:Key="Ico.Theme">M20.5 14.5A8.5 8.5 0 1 1 9.8 3.8a7 7 0 1 0 10.7 10.7z</Geometry>
+    <Geometry x:Key="Ico.Speaker">M11 5L6.5 9H3v6h3.5L11 19zM15 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11</Geometry>
+    <Geometry x:Key="Ico.Settings">M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1</Geometry>
+    <Geometry x:Key="Ico.Toc">M5 5h14M5 10h14M5 15h9M5 20h9</Geometry>
+    <Geometry x:Key="Ico.Import">M12 5v10M7 10l5 5 5-5M4 19h16</Geometry>
+    <Geometry x:Key="Ico.Close">M6 6l12 12M18 6L6 18</Geometry>
+    <Geometry x:Key="Ico.Pause">M9 5v14M15 5v14</Geometry>
+    <Geometry x:Key="Ico.Play">M8 5l11 7-11 7z</Geometry>
+    <Geometry x:Key="Ico.Plus">M12 5v14M5 12h14</Geometry>
+    <Geometry x:Key="Ico.Delete">M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6</Geometry>
+    <Geometry x:Key="Ico.BookOpen">M2 5c3-1.5 6-1.5 8 0v14c-2-1.5-5-1.5-8 0zM22 5c-3-1.5-6-1.5-8 0v14c2-1.5 5-1.5 8 0z</Geometry>
+
+    <!-- 图标 Path 通用样式：描边随所在按钮/容器的 Foreground -->
+    <Style x:Key="IconPath" TargetType="Path">
+        <Setter Property="Width" Value="18"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="Fill" Value="Transparent"/>
+        <Setter Property="StrokeThickness" Value="1.8"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+        <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=FrameworkElement}}"/>
+    </Style>
+
+</ResourceDictionary>
