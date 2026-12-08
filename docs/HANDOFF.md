@@ -37,6 +37,8 @@ tools/               辅助工具
 | `172b34c` | `67b0aec` | 修复设置面板主题色卡「夜间」始终显示为选中态 |
 | `e79da9e` | `377fb42` | 修复夜间主题下目录与书签文本黑底黑字、对比度过低 |
 | `8f3a66e` | `15085fe` | 阅读页九宫格点击区，动作可自定义 |
+| `530a20f` | — | docs: 新增 HANDOFF.md 项目交接说明 |
+| `a369008` | — | 边栏显隐改为指针驱动，修复自动隐藏失效与热区误触发 |
 
 ## 3. 设计真源
 
@@ -91,7 +93,15 @@ tools/               辅助工具
 | 下 | 上一页 | 无动作 | 下一页 |
 
 - 编辑器：设置 → 点击区，3×3 按钮，点一下轮转 `上一页 → 下一页 → 上下边栏 → 添加书签 → 无动作`；已绑定格 accent-soft 底 + 强调色，空置格 surface 底 + 次要文字；附「恢复默认」。
-- 行为细节：`ToggleChromeByTap()` 打开即 `_chromePinned = true` 停住，再点收起；点翻页格时若 pinned 自动 `HideChrome(force: true)`；添加书签与顶栏共用 `AddBookmarkAtCurrentAsync()`。
+- 行为细节：`ToggleChromeByTap()` 唤出即 `_chromePinned = true` 锁定，**只有再次点击该格才收起**；翻页格**不碰**边栏状态（旧实现在翻页时 `HideChrome(force:true)`，顺手清掉了 `_chromePinned`，锁定只能用一次）；添加书签与顶栏共用 `AddBookmarkAtCurrentAsync()`。
+
+### 5.4 边栏（chrome）显隐
+
+- 模型是**指针位置驱动**，不是「显示后倒计时」：指针进唤出范围就露出，离开后 320ms 收起。相关：`OnRootMouseMove` / `OnRootMouseLeave` / `InChromeTrigger` / `ShowChrome` / `HideChrome`。
+- **唤出范围** = 顶/底 `10px` 贴边整宽带（保留「甩到窗口边缘」手势）+ 顶栏/底栏胶囊包围盒外扩 `24 / 12`。包围盒用 `TranslatePoint` + `Rect.Contains` 取真实视觉位置，**不是**按整页宽判定（旧实现 `p.Y < 64 || p.Y > H-56` 会让页面左右空白也弹边栏）。
+- **两个延时**：`ChromeHideDelay = 320ms`（指针离开），`ChromeWakeGrace = 2400ms`（键盘、开书、关抽屉、拖进度条松手等指针不在范围内的程序化唤出）。觉得收得太快就改这两个常量。
+- **锁定语义**：`_chromePinned` 只由点击区中心格和 `T` 键改写。`HideChrome` 不再清它，收不收由调用方决定。
+- **两个拖拽陷阱**：按住左键途中既不排收起、也不在 `MouseLeave` 里收起——否则拖底栏进度条时指针必然离开包围盒，会连正在操作的滑块带整条底栏一起收掉。`MouseLeave` 还要再判「指针是否真在版面内」，挡掉 ToolTip 弹层与鼠标捕获造成的误报。
 
 ## 6. 验证手段
 
@@ -109,7 +119,8 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
   - `diag.txt` —— 版心尺寸、行高、卡片宽度。
   - `diag-foreground.txt` —— 列表实际生效的 Foreground 及其取值来源。
   - `diag-contrast.txt` —— 三个抽屉列表前景色必须等于当前主题 `text` 的回归守卫。
-  - `diag-tapzones.txt` —— 九宫格结构、映射、正中格开合边栏、左右列翻页、持久化往返。
+  - `diag-tapzones.txt` —— 九宫格结构、映射、正中格开合边栏、左右列翻页、持久化往返，以及**锁定语义**（`pin+flip` 翻页后 pinned/visible 仍为 True、`pin released` 再点收起）。
+  - `diag-chrome.txt` —— 边栏唤出范围的几何守卫：左/右空白必须 `False`、胶囊中心与顶/底边缘带必须 `True`、页面正中必须 `False`，逐条打 `OK` / `FAIL`。
 - 视觉回归：用 Pillow `ImageChops.difference(a, b).getbbox()`，`None` 表示逐像素一致。
 
 ## 7. 踩坑清单（改代码前请读）
@@ -122,16 +133,23 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 6. **XAML 注释里不能出现 `--`**，会破坏 XML（项目里用 `·` 替代）。
 7. **属性本地值会压过触发器**。目录页数原先把 `Foreground` 写成属性本地值，导致 `IsCurrent` 触发器失效；改为样式基值才生效。
 8. **文本次要色在小字/选中底上的对比度**：夜间 `text-2` 在 `surface` 上 4.85:1（达标），但压在 `accent-soft` 选中底上只有 3.65:1，故 `ListSecondaryText` 在选中态提亮到 `text`（≈6.8:1）。
+9. **计时器要在 early return 之前判断该不该重启**。`ShowChrome` 曾经写成「先 `_chromeTimer.Stop()`，再 `if (已可见) return`，末尾才 `Start()`」——鼠标进热区后再动一下就把计时器永久停掉，自动隐藏彻底失效。凡是「进方法先 Stop、中途 return、末尾 Start」的结构都要先走一遍所有 return 路径。
+10. **不要给面板设 `Cursor`**。光标按视觉树自下向上解析：给 `ReaderPanel` 设 `Cursors.None` 想「沉浸式隐藏光标」，一来被九宫格 cell 的 `Hand` 盖掉（写了也没用），二来会**向下泄漏**——抽屉空白区、遮罩这些没自己光标的子元素全变成隐形光标。已删除该赋值，光标只由各控件自己决定；真要全局隐藏得用 `Mouse.OverrideCursor`。
+11. **鼠标捕获与 ToolTip 弹层会让 `Window.MouseLeave` 误报**。拖 Slider 时指针飘出窗口、或 ToolTip 单独一个 HWND，都会触发 `MouseLeave`。判断「真的离开了」要同时满足：左键没按下、且 `Mouse.GetPosition` 落在版面矩形之外。
+12. **`TranslatePoint` 量到的是含 `RenderTransform` 的位置**。边栏隐藏时 `ChromeTopShift` 有 -12px 位移，此时量出的原点是 y=2 而非 XAML 里的 14。`InChromeHull` 复用它，所以隐藏态与可见态之间天然有 12px 滞回——是好事（防抖），但别误以为是坐标系算错。探针 `DumpChromeTrigger` 里先 `ShowChrome()` + 等 300ms 动画落定再量。
 
 ## 8. 已知取舍与待办
 
 - 封面右下角展示字数而非作者名；页码与目录页数是估算值；超长书名顶栏截断（`MaxWidth 280`）。
 - 九宫格鼠标指针统一手型（原来左右热区本就覆盖整页宽度，统一才不在空置格闪烁）；键盘可用（格子是 Button，可 Tab 聚焦、回车触发）。
+- **阅读态不再隐藏光标**：原想用 `ReaderPanel.Cursor = Cursors.None` 做沉浸式隐藏，但九宫格 cell 自带 `Hand` 会盖掉它，且该赋值会下漏到抽屉。现已移除，光标恒为手型（见 §7 第 10 条）。
+- 边栏唤出范围是固定的 `10px` 贴边带 + 包围盒外扩 `24/12`，暂未开放设置项。若用户嫌鼠标划过就弹，可加「工具栏自动隐藏 / 唤醒延迟」两个开关。
 - 上/下中格默认无动作，符合“只给中间格开合边栏”的原始需求；要整列开合边栏，在设置里改这两格即可。
 - `artifacts/`（走查截图）与 `.workbuddy/`（工作日志）被 `.gitignore` 排除，仓库内没有图片。
 - 可选项：补 `CHANGELOG.md`；把关键对比图挪进 `docs/` 纳入版本管理。
 
 ## 9. 备注
 
-- 走查探针每次运行都会给测试书加一条书签并推进阅读进度，因此书架卡片与书签抽屉的截图在多次运行之间会因时间文字、滚动条位置而不同——这类差异不是回归。
+- 走查探针每次运行都会给测试书加一条书签并推进阅读进度，因此书架卡片与书签抽屉的截图在多次运行之间会因时间文字、滚动条位置而不同——这类差异不是回归。已用同一构建连跑两次验证过：`01-shelf-light.png` 两次也差，差异集中在继续阅读卡区域。
+- 但**探针自身不能改变阅读位置**，否则后续所有阅读页截图都会漂。往 `DumpTapZonesAsync` 里加翻页类断言时，必须把页码翻回去（现有的 `pin+flip` 已经这样做）。
 - 提交信息惯例：按「现象 / 根因（含诊断证据）/ 改动 / 验证」四段写，带具体对比度或测试数字。
