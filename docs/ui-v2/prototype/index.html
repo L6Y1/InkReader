@@ -206,18 +206,30 @@ input{font-family:inherit}
   position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
   padding:56px 24px 84px;z-index:1;
 }
-.page-inner{width:100%;max-width:40em;display:flex;flex-direction:column;min-height:0}
+.page-inner{width:100%;max-width:40em;height:100%;display:flex;flex-direction:column;min-height:0}
 #chapterTitle{
   font-family:var(--font-disp);font-size:calc(var(--read-size,19px)*1.25);font-weight:700;
   margin-bottom:1.6em;letter-spacing:1px;
 }
 #pageText{
   font-family:var(--font-read);font-size:var(--read-size,19px);line-height:var(--read-lh,1.7);
-  text-align:justify;flex:1;
+  text-align:justify;flex:1;overflow:hidden;
 }
 #pageText p{margin-bottom:.55em}
 #pageText p.indent{text-indent:2em}
 #pageText .hl{background:var(--accent-soft);border-radius:3px;padding:0 1px}
+
+/* ---- 页眉页脚（常驻书页质感，chrome 浮现时淡出；竖向恒定占比 5 / 90 / 5） ---- */
+.phead,.pfoot{
+  display:flex;align-items:center;gap:12px;
+  font-family:var(--font-ui);font-size:var(--ph-size,11.5px);color:var(--text2);
+  letter-spacing:.5px;transition:opacity .2s var(--ease);flex:none;
+}
+.phead{flex:0 0 5%;justify-content:flex-start;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.body-zone{flex:0 0 90%;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.pfoot{flex:0 0 5%;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border)}
+#reader.chrome-on .phead,#reader.chrome-on .pfoot{opacity:0}
+.seg-mini button{height:28px;font-size:11.5px;padding:0 4px;white-space:nowrap}
 .page-flip{animation:flip .25s var(--ease)}
 @keyframes flip{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
 
@@ -237,16 +249,20 @@ input{font-family:inherit}
   overflow:hidden;text-overflow:ellipsis;padding:0 10px;
 }
 .chrome-pill .rtitle b{color:var(--text);font-weight:600}
-.chrome-bottom{bottom:0;padding:10px 24px 14px}
+.chrome-bottom{bottom:14px;display:flex;justify-content:center}
 .chrome-bottom.hidden{transform:translateY(10px)}
-.chrome-bottom-bar{
-  display:flex;align-items:center;gap:18px;max-width:900px;margin:0 auto;
+.chrome-bottom-pill{
+  display:flex;align-items:center;
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:10px 20px;box-shadow:var(--shadow2);font-size:12.5px;color:var(--text2);
+  padding:10px 20px;box-shadow:var(--shadow2);
 }
-.chrome-bottom-bar .chap{flex:none;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);font-weight:600}
+.chrome-bottom-pill .pageno-slot{
+  flex:none;width:120px;margin-left:18px;text-align:center;
+  font-size:12.5px;color:var(--text2);font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
 input[type=range].prog{
-  -webkit-appearance:none;appearance:none;flex:1;height:22px;background:none;cursor:pointer;
+  -webkit-appearance:none;appearance:none;width:min(412px,46vw);height:22px;background:none;cursor:pointer;
 }
 input[type=range].prog::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--surface2)}
 input[type=range].prog::-webkit-slider-thumb{
@@ -255,7 +271,6 @@ input[type=range].prog::-webkit-slider-thumb{
 }
 input[type=range].prog::-moz-range-track{height:4px;border-radius:2px;background:var(--surface2)}
 input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--surface)}
-.pageno{flex:none;font-variant-numeric:tabular-nums}
 
 /* ---- 抽屉 ---- */
 .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20;opacity:0;pointer-events:none;transition:opacity .25s}
@@ -321,7 +336,7 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .sw span{font-size:11.5px;color:var(--text2)}
 .sw.on span{color:var(--accent);font-weight:600}
 .set-row{display:flex;align-items:center;gap:12px;padding:0 6px;margin-bottom:10px;font-size:13px}
-.set-row label{flex:none;width:56px;color:var(--text2);font-size:12.5px}
+.set-row label{flex:none;width:66px;color:var(--text2);font-size:12.5px}
 .set-row input[type=range]{flex:1}
 .set-row .val{font-size:12px;color:var(--accent);width:38px;text-align:right;font-variant-numeric:tabular-nums}
 .lh-seg{display:flex;gap:6px;flex:1}
@@ -412,8 +427,12 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 
     <div class="page-col">
       <div class="page-inner">
-        <h2 id="chapterTitle"></h2>
-        <div id="pageText"></div>
+        <div class="phead" id="phead"></div>
+        <div class="body-zone">
+          <h2 id="chapterTitle"></h2>
+          <div id="pageText"></div>
+        </div>
+        <div class="pfoot" id="pfoot"></div>
       </div>
     </div>
 
@@ -436,12 +455,11 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
       </div>
     </div>
 
-    <!-- 底栏 -->
+    <!-- 底栏：贴内容悬浮胶囊（框只包住 滑块 + 定宽页码槽，居中、无多余留白） -->
     <div class="chrome chrome-bottom" id="chromeBottom">
-      <div class="chrome-bottom-bar">
-        <span class="chap" id="bottomChapter">第二十四章 山雨欲来</span>
-        <input type="range" class="prog" id="prog" min="0" max="100" value="62">
-        <span class="pageno" id="pageNo">3 / 42 · 62%</span>
+      <div class="chrome-bottom-pill">
+        <input type="range" class="prog" id="prog" min="0" max="100" value="62" title="拖动跳转全书位置">
+        <span class="pageno-slot" id="pageNo">3 / 42 · 62%</span>
       </div>
     </div>
 
@@ -499,6 +517,31 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
             </div>
             <div class="set-row"><label>段首缩进</label>
               <button class="toggle on" id="indentToggle" aria-label="段首缩进"></button>
+            </div>
+          </div>
+          <div class="set-group">
+            <h4>页眉页脚</h4>
+            <div class="set-row"><label>页眉</label>
+              <div class="lh-seg seg-mini" id="phSeg">
+                <button data-v="chapter" class="on">章节名</button>
+                <button data-v="bookchapter">书名·章节</button>
+                <button data-v="none">隐藏</button>
+              </div>
+            </div>
+            <div class="set-row"><label>页脚</label>
+              <div class="lh-seg seg-mini" id="pfSeg">
+                <button data-v="full" class="on">页码·进度</button>
+                <button data-v="page">仅页码</button>
+                <button data-v="progress">仅进度</button>
+                <button data-v="none">隐藏</button>
+              </div>
+            </div>
+            <div class="set-row"><label>页眉脚字号</label>
+              <div class="lh-seg seg-mini" id="phSizeSeg">
+                <button data-v="10">10</button>
+                <button data-v="11" class="on">11</button>
+                <button data-v="12">12</button>
+              </div>
             </div>
           </div>
         </div>
@@ -597,7 +640,6 @@ function openReader(book){
   S.reader = true;
   $('shelf').hidden = true; $('reader').hidden = false;
   $('topChapter').textContent = CHAPTERS[CUR_CHAP];
-  $('bottomChapter').textContent = CHAPTERS[CUR_CHAP];
   renderPage(0); renderToc(); renderBm(); renderHits('灯');
   showChrome(); toast(`正在阅读《${book.t}》`);
 }
@@ -609,6 +651,34 @@ function backToShelf(){
 $('continueBtn').onclick = ()=>openReader(BOOKS[0]);
 $('importBtn').onclick = ()=>toast('原型演示：此处唤起系统文件选择框');
 
+/* ================= 页眉页脚（内容可配置） ================= */
+const PH = { head:'chapter', foot:'full', size:11 };
+function renderPhf(){
+  const chap = CHAPTERS[CUR_CHAP];
+  const heads = { chapter: chap, bookchapter: `长夜行舟 · ${chap}`, none: '' };
+  $('phead').textContent = heads[PH.head];
+  $('phead').style.display = PH.head === 'none' ? 'none' : 'flex';
+  const pg = `${PAGE_START + S.page} / ${PAGE_TOTAL}`;
+  const foots = {
+    full: `<span>本章 ${pg} 页</span><span>全书 62%</span>`,
+    page: `<span>本章 ${pg} 页</span>`,
+    progress: `<span>全书 62%</span>`,
+    none: ''
+  };
+  $('pfoot').innerHTML = foots[PH.foot];
+  $('pfoot').style.display = PH.foot === 'none' ? 'none' : 'flex';
+  document.documentElement.style.setProperty('--ph-size', PH.size + 'px');
+}
+function segWire(id, key){
+  $(id).addEventListener('click', e=>{
+    const b = e.target.closest('button'); if(!b) return;
+    PH[key] = b.dataset.v;
+    $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+    renderPhf();
+  });
+}
+segWire('phSeg','head'); segWire('pfSeg','foot'); segWire('phSizeSeg','size');
+
 /* ================= 翻页 ================= */
 function renderPage(i){
   S.page = Math.max(0, Math.min(PAGES.length-1, i));
@@ -618,6 +688,7 @@ function renderPage(i){
   const no = PAGE_START + S.page;
   $('pageNo').textContent = `${no} / ${PAGE_TOTAL} · 62%`;
   $('prog').value = 62;
+  renderPhf();
   const c = $('pageText'); c.classList.remove('page-flip'); void c.offsetWidth; c.classList.add('page-flip');
 }
 function nextPage(){ if(S.page < PAGES.length-1) renderPage(S.page+1); else toast('已是本章最后一页（原型仅演示 3 页）'); }
@@ -631,6 +702,7 @@ let chromeTimer = null;
 function showChrome(){
   $('chromeTop').classList.remove('hidden');
   $('chromeBottom').classList.remove('hidden');
+  $('reader').classList.add('chrome-on');
   $('reader').classList.remove('hidecursor');
   clearTimeout(chromeTimer);
   if(!S.chromePinned) chromeTimer = setTimeout(hideChrome, 2800);
@@ -640,6 +712,7 @@ function hideChrome(){
   if(drawerOpen) return;
   $('chromeTop').classList.add('hidden');
   $('chromeBottom').classList.add('hidden');
+  $('reader').classList.remove('chrome-on');
   $('reader').classList.add('hidecursor');
 }
 $('reader').addEventListener('mousemove', e=>{
@@ -768,6 +841,7 @@ document.addEventListener('keydown', e=>{
 renderShelf(); renderSwatches(); setTheme(0, true);
 document.documentElement.style.setProperty('--read-size','19px');
 document.documentElement.style.setProperty('--read-lh','1.7');
+renderPhf();
 </script>
 </body>
 </html>
