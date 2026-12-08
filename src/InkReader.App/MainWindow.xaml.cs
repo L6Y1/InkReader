@@ -1219,7 +1219,6 @@ public partial class MainWindow : Window
         if (!_chromeVisible)
         {
             _chromeVisible = true;
-            ReaderPanel.Cursor = Cursors.Arrow;
             ChromeTop.IsHitTestVisible = true;
             ChromeBottom.IsHitTestVisible = true;
             FadeChrome(1);
@@ -1238,7 +1237,9 @@ public partial class MainWindow : Window
         if (!force && (_chromePinned || _drawerOpen)) return;
 
         _chromeVisible = false;
-        ReaderPanel.Cursor = Cursors.None;
+        // 不设 ReaderPanel.Cursor：光标按视觉树向上解析，面板级赋值会被所有没有自己
+        // 光标的子元素继承（抽屉空白区、遮罩都会变成隐形光标）。九宫格各格自带 Hand，
+        // 阅读区的光标只由它们决定。
         FadeChrome(0);
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         t.Tick += (_, _) =>
