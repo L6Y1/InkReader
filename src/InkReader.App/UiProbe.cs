@@ -73,6 +73,8 @@ public partial class MainWindow
             Snap(dir, "03-reader-light.png");
             await DumpTapZonesAsync(dir);
             await Task.Delay(300);
+            await DumpChromeTrigger(dir);
+            await Task.Delay(30);
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={_pager?.LineHeight} pages={(_chapterPages.TryGetValue(_currentChapter, out var ps) ? ps.Count : -1)}\n" +
@@ -206,6 +208,29 @@ public partial class MainWindow
             lines.Add($"prev tap: ch{_currentChapter}p{_currentPage} (expect ch{chapter}p{page})");
         }
 
+        // 锁定语义：正中格唤出（锁定）后翻页，边栏不得被收起、锁定不得被清掉
+        if (TapZoneGrid.Children.Count > 4 && TapZoneGrid.Children[4] is Grid pinCell
+            && TapZoneGrid.Children[2] is Grid flipCell)
+        {
+            OnTapZoneUp(pinCell, null!);          // 唤出并锁定
+            bool pinnedBefore = _chromePinned;
+            bool visibleBefore = _chromeVisible;
+            OnTapZoneUp(flipCell, null!);         // 翻一页
+            await Task.Delay(250);
+            lines.Add($"pin+flip: pinned {pinnedBefore}->{_chromePinned}, visible {visibleBefore}->{_chromeVisible}"
+                      + " (expect True->True, True->True)");
+            OnTapZoneUp(pinCell, null!);          // 再次点击正中格收起
+            await Task.Delay(250);
+            lines.Add($"pin released: pinned={_chromePinned} visible={_chromeVisible} (expect False False)");
+
+            // 翻回原页：探针不应改变阅读位置，否则后续截图会漂移
+            if (TapZoneGrid.Children[0] is Grid backCell)
+            {
+                OnTapZoneUp(backCell, null!);
+                await Task.Delay(250);
+            }
+        }
+
         // 持久化往返：改一格动作 → 从库里读回 → 恢复默认（避免污染本机配置）
         await SetTapZoneAsync(_tapZones.Next(4));   // chrome → bookmark
         string[]? saved = await _library.GetSettingAsync<string[]>(KeyTapZones);
@@ -236,6 +261,52 @@ public partial class MainWindow
         encoder.Frames.Add(BitmapFrame.Create(bmp));
         using var fs = File.Create(Path.Combine(dir, file));
         encoder.Save(fs);
+    }
+
+    /// <summary>
+    /// chrome 唤出范围的几何回归守卫。P1 的原始缺陷是「整页宽 × 64px」判定，
+    /// 页面左右空白处也会弹出边栏；这里固定验算左侧/右侧空白不再命中。
+    /// </summary>
+    private async Task DumpChromeTrigger(string dir)
+    {
+        ShowChrome();   // 让胶囊回到未位移状态，量到的是真实视觉位置
+        await Task.Delay(300);   // 等 250ms 上浮动画落定，否则量到中途的 Y
+
+        var lines = new List<string>
+        {
+            $"panel  = {ReaderPanel.ActualWidth:0}x{ReaderPanel.ActualHeight:0}",
+        };
+
+        foreach ((string name, FrameworkElement bar) in new (string, FrameworkElement)[]
+                 { ("top", ChromeTop), ("bottom", ChromeBottom) })
+        {
+            Point o = bar.TranslatePoint(new Point(0, 0), ReaderPanel);
+            lines.Add($"{name,-6} = x{o.X:0} y{o.Y:0} w{bar.ActualWidth:0} h{bar.ActualHeight:0}");
+        }
+
+        Point top = ChromeTop.TranslatePoint(new Point(0, 0), ReaderPanel);
+        double cx = top.X + ChromeTop.ActualWidth / 2;
+        double cy = top.Y + ChromeTop.ActualHeight / 2;
+        double w = ReaderPanel.ActualWidth, h = ReaderPanel.ActualHeight;
+
+        (string Name, double X, double Y, bool Expect)[] cases =
+        [
+            ("左侧空白",     20,      30,     false),   // 旧实现此处 y<64 会误弹出
+            ("右侧空白",     w - 20,  30,     false),
+            ("顶栏胶囊中心", cx,      cy,     true),
+            ("顶部边缘带",   cx,      4,      true),
+            ("底部边缘带",   cx,      h - 4,  true),
+            ("页面正中",     cx,      h / 2,  false),
+        ];
+
+        foreach (var c in cases)
+        {
+            bool actual = InChromeTrigger(new Point(c.X, c.Y));
+            lines.Add($"{c.Name}: ({c.X:0},{c.Y:0}) -> {actual} (expect {c.Expect}) "
+                      + $"{(actual == c.Expect ? "OK" : "FAIL")}");
+        }
+
+        File.WriteAllLines(Path.Combine(dir, "diag-chrome.txt"), lines);
     }
 }
 #endif

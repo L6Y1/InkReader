@@ -117,10 +117,21 @@ public partial class MainWindow : Window
     private bool _ttsActive;
     private CancellationTokenSource? _ttsCts;
 
-    // ---- chrome 自动隐藏 ----
-    private readonly DispatcherTimer _chromeTimer;
-    private bool _chromePinned;
+    // ---- chrome 显隐：指针位置驱动 + 点击区锁定 ----
+    private readonly DispatcherTimer _chromeHideDelay;
+    private bool _chromePinned;   // 点击区或 T 键锁定：指针移开不收起，只能再次点击 / 再按 T 收起
     private bool _chromeVisible;
+
+    /// <summary>指针离开唤出范围后延迟多久收起（留一点容错，斜穿角落时不闪断）。</summary>
+    private static readonly TimeSpan ChromeHideDelay = TimeSpan.FromMilliseconds(320);
+
+    /// <summary>非指针路径（键盘、开书、关抽屉）唤出后的停留时长，避免刚出现就消失。</summary>
+    private static readonly TimeSpan ChromeWakeGrace = TimeSpan.FromMilliseconds(2400);
+
+    // 唤出范围 = 顶/底贴边整宽带（甩到窗口边缘最省力）+ 胶囊包围盒外扩一圈容错
+    private const double ChromeEdgeBand = 10;
+    private const double ChromeHullPadX = 24;
+    private const double ChromeHullPadY = 12;
 
     // ---- 抽屉 ----
     private bool _drawerOpen;
@@ -149,8 +160,8 @@ public partial class MainWindow : Window
             await FlushProgressAsync();
         };
 
-        _chromeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2800) };
-        _chromeTimer.Tick += (_, _) => HideChrome();
+        _chromeHideDelay = new DispatcherTimer { Interval = ChromeHideDelay };
+        _chromeHideDelay.Tick += (_, _) => { _chromeHideDelay.Stop(); HideChrome(); };
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
         _toastTimer.Tick += (_, _) =>
@@ -166,6 +177,7 @@ public partial class MainWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         Drop += OnFileDrop;
         MouseMove += OnRootMouseMove;
+        MouseLeave += OnRootMouseLeave;
 
         BuildTapZones();       // 阅读页九宫格热区（按默认映射先建一份）
         BuildTapZonePanel();   // 设置面板里的九宫格编辑器
@@ -630,13 +642,12 @@ public partial class MainWindow : Window
 
         switch (_tapZones[index])
         {
+            // 翻页不碰边栏状态：点击区唤出的边栏只能靠再次点击中心格收起。
+            // 旧实现在这里 HideChrome(force) 顺手把 _chromePinned 清掉，「锁定」变成一次性。
             case TapAction.PrevPage:
-                // 已经用点击区把边栏打开并停住时，翻页即视为回到阅读态
-                if (_chromePinned) HideChrome(force: true);
                 await PrevPageAsync();
                 break;
             case TapAction.NextPage:
-                if (_chromePinned) HideChrome(force: true);
                 await NextPageAsync();
                 break;
             case TapAction.ToggleChrome:
@@ -851,7 +862,7 @@ public partial class MainWindow : Window
 
         ShowToast(fromCache ? "章节索引缓存命中，秒开" : "索引完成");
         _chromePinned = false;
-        ShowChrome();
+        ShowChrome(grace: ChromeWakeGrace);
     }
 
     /// <summary>顶栏标题：书名（次要色）· 章节（正文色加粗），对应原型 rtitle + b。</summary>
@@ -1128,38 +1139,104 @@ public partial class MainWindow : Window
         long target = Math.Clamp((long)(_ctx.Index.TotalChars * pct / 100.0), 0, _ctx.Index.TotalChars - 1);
         _pendingHighlight = null;
         await RepaginateAsync(target);
-        ShowChrome();
+        ShowChrome(grace: ChromeWakeGrace);   // 松手后让底栏停留片刻，便于确认落点
     }
 
-    // ---- chrome 自动隐藏（§3.5） ----
+    // ---- chrome 显隐（§3.5）：指针进唤出范围就露出、离开就收起；点击区唤出的则锁定 ----
 
     private void OnRootMouseMove(object sender, MouseEventArgs e)
     {
         if (ReaderPanel.Visibility != Visibility.Visible) return;
-        Point p = e.GetPosition(ReaderPanel);
-        if (p.Y < 64 || p.Y > ReaderPanel.ActualHeight - 56 || _drawerOpen)
+
+        if (InChromeTrigger(e.GetPosition(ReaderPanel)))
+        {
+            _chromeHideDelay.Stop();
             ShowChrome();
+        }
+        else if (_chromeVisible && !_chromePinned && !_drawerOpen
+                 && Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            // 按住左键途中不排收起：拖进度条时指针必然离开底栏包围盒，
+            // 否则一拖就把正在操作的滑块连同整条底栏收掉了
+            _chromeHideDelay.Interval = ChromeHideDelay;
+            _chromeHideDelay.Start();
+        }
     }
 
-    private void ShowChrome()
+    /// <summary>指针整只移出窗口后不再有 MouseMove，这里兜底收起。</summary>
+    private void OnRootMouseLeave(object sender, MouseEventArgs e)
     {
-        _chromeTimer.Stop();
-        if (_chromeVisible && ReaderPanel.Cursor != Cursors.None) return;
+        if (ReaderPanel.Visibility != Visibility.Visible || _chromePinned || _drawerOpen) return;
+        // 按住左键途中（拖进度条、按住按钮）不收起，否则鼠标一飘出窗口拖拽就断
+        if (Mouse.LeftButton == MouseButtonState.Pressed) return;
 
-        _chromeVisible = true;
-        ReaderPanel.Cursor = Cursors.Arrow;
-        ChromeTop.IsHitTestVisible = true;
-        ChromeBottom.IsHitTestVisible = true;
-        FadeChrome(1);
+        // 鼠标捕获或 ToolTip 弹层会让窗口误报 MouseLeave，指针实际仍在版面内时不动
+        Point p = Mouse.GetPosition(ReaderPanel);
+        if (p.X >= 0 && p.Y >= 0 && p.X <= ReaderPanel.ActualWidth && p.Y <= ReaderPanel.ActualHeight) return;
 
-        if (!_chromePinned && !_drawerOpen)
-            _chromeTimer.Start();
+        _chromeHideDelay.Stop();
+        HideChrome();
+    }
+
+    /// <summary>
+    /// 唤出范围 = 顶/底贴边整宽带 + 顶栏/底栏胶囊的包围盒（外扩一圈）。
+    /// 旧实现按「整页宽 × 64px」判定，隔着页面左右空白也会弹出边栏，属于误触发。
+    /// </summary>
+    private bool InChromeTrigger(Point p)
+    {
+        double w = ReaderPanel.ActualWidth, h = ReaderPanel.ActualHeight;
+        if (w <= 0 || h <= 0) return false;
+        if (p.Y <= ChromeEdgeBand || p.Y >= h - ChromeEdgeBand) return true;
+        return InChromeHull(ChromeTop, p) || InChromeHull(ChromeBottom, p);
+    }
+
+    private bool InChromeHull(FrameworkElement bar, Point p)
+    {
+        if (bar.ActualWidth <= 0 || bar.ActualHeight <= 0) return false;
+        Point origin = bar.TranslatePoint(new Point(0, 0), ReaderPanel);
+        return new Rect(
+            origin.X - ChromeHullPadX,
+            origin.Y - ChromeHullPadY,
+            bar.ActualWidth + ChromeHullPadX * 2,
+            bar.ActualHeight + ChromeHullPadY * 2).Contains(p);
+    }
+
+    /// <summary>指针此刻是否停在唤出范围内（决定程序化唤出后要不要排收起）。</summary>
+    private bool PointerInChromeTrigger()
+    {
+        if (ReaderPanel.Visibility != Visibility.Visible || !ReaderPanel.IsMouseOver) return false;
+        return InChromeTrigger(Mouse.GetPosition(ReaderPanel));
+    }
+
+    /// <summary>
+    /// 显示上下边栏。<paramref name="grace"/> 是指针不在唤出范围内时的停留时长：
+    /// 键盘、开书等非指针路径给长一些，指针路径走 <see cref="ChromeHideDelay"/>。
+    /// </summary>
+    private void ShowChrome(TimeSpan? grace = null)
+    {
+        _chromeHideDelay.Stop();
+
+        if (!_chromeVisible)
+        {
+            _chromeVisible = true;
+            ReaderPanel.Cursor = Cursors.Arrow;
+            ChromeTop.IsHitTestVisible = true;
+            ChromeBottom.IsHitTestVisible = true;
+            FadeChrome(1);
+        }
+
+        // 锁定中或抽屉展开时不自动收起；指针仍在唤出范围内时由 MouseMove 继续续命
+        if (_chromePinned || _drawerOpen || PointerInChromeTrigger()) return;
+
+        _chromeHideDelay.Interval = grace ?? ChromeHideDelay;
+        _chromeHideDelay.Start();
     }
 
     private void HideChrome(bool force = false)
     {
+        _chromeHideDelay.Stop();
         if (!force && (_chromePinned || _drawerOpen)) return;
-        _chromePinned = false;
+
         _chromeVisible = false;
         ReaderPanel.Cursor = Cursors.None;
         FadeChrome(0);
@@ -1172,19 +1249,20 @@ public partial class MainWindow : Window
         t.Start();
     }
 
-    /// <summary>点击区里的「开合上下边栏」：打开后停住不再自动隐匿，再点一次收起。</summary>
+    /// <summary>
+    /// 点击区里的「开合上下边栏」：唤出即锁定，此后指针移开也不会收起；
+    /// 只有再次点击该格才收起。
+    /// </summary>
     private void ToggleChromeByTap()
     {
-        if (_chromeVisible)
+        if (_chromePinned)
         {
             _chromePinned = false;
             HideChrome(force: true);
+            return;
         }
-        else
-        {
-            _chromePinned = true;
-            ShowChrome();
-        }
+        _chromePinned = true;
+        ShowChrome();
     }
 
     /// <summary>200ms 透明度 + 顶栏上浮 12px / 底栏下沉 10px（原型 chrome 动效）。</summary>
@@ -1234,7 +1312,7 @@ public partial class MainWindow : Window
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(230) };
         t.Tick += (_, _) => { t.Stop(); if (!_drawerOpen) Scrim.Visibility = Visibility.Collapsed; };
         t.Start();
-        if (!_chromePinned) _chromeTimer.Start();
+        ShowChrome(grace: ChromeWakeGrace);   // 关抽屉回到阅读态，边栏多留一会儿再收
     }
 
     private void SetSeg(int tabIndex)
@@ -1533,10 +1611,13 @@ public partial class MainWindow : Window
                 or Key.Add or Key.Subtract or Key.OemPlus or Key.OemMinus;
             if (!isPageKey)
             {
-                ShowChrome();
+                ShowChrome(grace: ChromeWakeGrace);
                 if (e.Key == Key.T && Keyboard.Modifiers == ModifierKeys.None)
                 {
                     _chromePinned = !_chromePinned;
+                    // 解除锁定后计时器不会自动接上（上一句 ShowChrome 时 pinned 还是 true），这里补排一次
+                    if (_chromePinned) ShowChrome();
+                    else if (!PointerInChromeTrigger()) ShowChrome(grace: ChromeWakeGrace);
                     ShowToast(_chromePinned ? "工具栏已锁定" : "工具栏恢复自动隐藏");
                     e.Handled = true;
                     return;
