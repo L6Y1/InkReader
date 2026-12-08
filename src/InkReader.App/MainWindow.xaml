@@ -312,14 +312,59 @@
         <!-- ══════════════════════════ 阅读器 ══════════════════════════ -->
         <Grid x:Name="ReaderPanel" Visibility="Collapsed" Background="{DynamicResource Ink.Bg}">
 
-            <!-- 版心 40em · 页边距 上 56 / 左右 24 / 下 84 -->
-            <controls:PageView x:Name="Page" FontSize="19" LineSpacing="1.7"
-                               ParagraphIndentChars="2" ParagraphGapEms="0.55"
-                               MaxContentEms="40" PagePadding="24,56,24,84">
-                <controls:PageView.RenderTransform>
-                    <TranslateTransform x:Name="PageShift"/>
-                </controls:PageView.RenderTransform>
-            </controls:PageView>
+            <!-- 版心 40em · 页边距 上 56 / 左右 24 / 下 84。
+                 外层三行 = 页眉 5% / 正文 90% / 页脚 5%（UI 规范 v2 §3.7：竖向恒定占比，
+                 窗口缩放时三部分比例不变）。页边距由外层 Margin 承担，PageView 自身
+                 PagePadding 归零——正文区高度天然就是 90%，分页器不用再改口径。 -->
+            <Grid x:Name="PageHost" Margin="24,56,24,84">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="5*"/>
+                    <RowDefinition Height="90*"/>
+                    <RowDefinition Height="5*"/>
+                </Grid.RowDefinitions>
+
+                <!-- 页眉：文字贴版心左缘、垂直居中；下缘 1px 发丝线 + 10px 内边距。
+                     宽度由代码同步成版心宽（UpdateRunningBands），保证发丝线与正文等宽。 -->
+                <Border x:Name="RunningHead" Grid.Row="0" HorizontalAlignment="Center"
+                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1"
+                        Padding="0,0,0,10">
+                    <controls:SpacedTextBlock x:Name="RunningHeadText" VerticalAlignment="Center"
+                                              Foreground="{DynamicResource Ink.Text2}"
+                                              FontFamily="{StaticResource Ink.UiFont}"
+                                              FontSize="11" LetterSpacing="0.5"/>
+                </Border>
+
+                <controls:PageView x:Name="Page" Grid.Row="1" FontSize="19" LineSpacing="1.7"
+                                   ParagraphIndentChars="2" ParagraphGapEms="0.55"
+                                   MaxContentEms="40" PagePadding="0">
+                    <controls:PageView.RenderTransform>
+                        <TranslateTransform x:Name="PageShift"/>
+                    </controls:PageView.RenderTransform>
+                </controls:PageView>
+
+                <!-- 页脚：左「本章 N / M 页」右「全书 P%」两端对齐；上缘发丝线 + 10px 内边距。
+                     两列各占一半：超长时各自截断，不会互相压住。 -->
+                <Border x:Name="RunningFoot" Grid.Row="2" HorizontalAlignment="Center"
+                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0"
+                        Padding="0,10,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <controls:SpacedTextBlock x:Name="RunningFootLeft" Grid.Column="0"
+                                                  VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                  Foreground="{DynamicResource Ink.Text2}"
+                                                  FontFamily="{StaticResource Ink.UiFont}"
+                                                  FontSize="11" LetterSpacing="0.5"/>
+                        <controls:SpacedTextBlock x:Name="RunningFootRight" Grid.Column="1"
+                                                  VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                  Foreground="{DynamicResource Ink.Text2}"
+                                                  FontFamily="{StaticResource Ink.UiFont}"
+                                                  FontSize="11" LetterSpacing="0.5"/>
+                    </Grid>
+                </Border>
+            </Grid>
 
             <!-- 点击区：九宫格热区，动作由用户在「设置 · 点击区」里配置。
                  默认左列上一页 / 右列下一页 / 正中格开合上下边栏；
@@ -642,7 +687,7 @@
 
                                     <Grid Margin="6,0,6,10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="66"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="38"/>
                                         </Grid.ColumnDefinitions>
@@ -661,7 +706,7 @@
 
                                     <Grid Margin="6,0,6,10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="66"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="行距" FontSize="12.5"
@@ -683,7 +728,7 @@
 
                                     <Grid Margin="6,0,6,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="66"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="段首缩进" FontSize="12.5"
@@ -694,6 +739,89 @@
                                                       HorizontalAlignment="Left" Margin="0,0,0,0"
                                                       IsChecked="True" ToolTip="段首缩进 2 字符"
                                                       Checked="OnIndentToggled" Unchecked="OnIndentToggled"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 页眉页脚（running head / foot）：内容与字号可配，竖向占比恒为 5 / 90 / 5 -->
+                                <StackPanel Margin="0,0,0,18">
+                                    <TextBlock Text="页眉页脚" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+
+                                    <Grid Margin="6,0,6,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="66"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="页眉" FontSize="12.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Column="1" x:Name="HeadSeg" Rows="1">
+                                            <RadioButton x:Name="HeadChapter" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhHead" Content="章节名" Tag="chapter"
+                                                         Checked="OnRunningHeadChecked" Margin="0,0,3,0"/>
+                                            <RadioButton x:Name="HeadBookChapter" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhHead" Content="书名·章节" Tag="bookchapter"
+                                                         Checked="OnRunningHeadChecked" Margin="3,0"/>
+                                            <RadioButton x:Name="HeadNone" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhHead" Content="隐藏" Tag="none"
+                                                         Checked="OnRunningHeadChecked" Margin="3,0,0,0"/>
+                                        </UniformGrid>
+                                    </Grid>
+
+                                    <Grid Margin="6,0,6,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="66"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="页脚" FontSize="12.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   VerticalAlignment="Center"/>
+                                        <!-- 四段按内容定宽 + 末尾弹性空列：原型是 flex:1（等分），
+                                             但「页码·进度」比等分宽约 12px，等分会压字，
+                                             故这里按内容排布，宁可右侧留白也不截断。 -->
+                                        <Grid Grid.Column="1" x:Name="FootSeg">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <RadioButton Grid.Column="0" x:Name="FootFull" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhFoot" Content="页码·进度" Tag="full"
+                                                         Checked="OnRunningFootChecked" Margin="0,0,3,0"/>
+                                            <RadioButton Grid.Column="1" x:Name="FootPage" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhFoot" Content="仅页码" Tag="page"
+                                                         Checked="OnRunningFootChecked" Margin="3,0"/>
+                                            <RadioButton Grid.Column="2" x:Name="FootProgress" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhFoot" Content="仅进度" Tag="progress"
+                                                         Checked="OnRunningFootChecked" Margin="3,0"/>
+                                            <RadioButton Grid.Column="3" x:Name="FootNone" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhFoot" Content="隐藏" Tag="none"
+                                                         Checked="OnRunningFootChecked" Margin="3,0,0,0"/>
+                                        </Grid>
+                                    </Grid>
+
+                                    <Grid Margin="6,0,6,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="66"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="页眉脚字号" FontSize="12.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   VerticalAlignment="Center"/>
+                                        <UniformGrid Grid.Column="1" x:Name="PhSizeSeg" Rows="1">
+                                            <RadioButton x:Name="PhSize10" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhSize" Content="10" Tag="10"
+                                                         Checked="OnRunningSizeChecked" Margin="0,0,3,0"/>
+                                            <RadioButton x:Name="PhSize11" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhSize" Content="11" Tag="11"
+                                                         IsChecked="True" Checked="OnRunningSizeChecked"
+                                                         Margin="3,0"/>
+                                            <RadioButton x:Name="PhSize12" Style="{StaticResource MiniSegRadio}"
+                                                         GroupName="PhSize" Content="12" Tag="12"
+                                                         Checked="OnRunningSizeChecked" Margin="3,0,0,0"/>
+                                        </UniformGrid>
                                     </Grid>
                                 </StackPanel>
 
@@ -715,7 +843,7 @@
                                                Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
                                     <Grid Margin="6,0,6,10">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62"/>
+                                            <ColumnDefinition Width="66"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="38"/>
                                         </Grid.ColumnDefinitions>

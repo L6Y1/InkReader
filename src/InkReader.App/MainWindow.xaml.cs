@@ -83,6 +83,11 @@ public partial class MainWindow : Window
     private const string KeyTtsRate = "reader.tts_rate";
     private const string KeyTapZones = "reader.tap_zones";
 
+    // 页眉页脚（UI 规范 v2 §3.7）
+    private const string KeyPageHeader = "page.header";
+    private const string KeyPageFooter = "page.footer";
+    private const string KeyPageHfFontSize = "page.hfFontSize";
+
     private readonly LibraryService _library = LibraryService.OpenDefault();
     private readonly TtsService _tts = new();
 
@@ -155,6 +160,9 @@ public partial class MainWindow : Window
     private TapZoneMap _tapZones = TapZoneMap.Default;
     private readonly List<(Button Cell, PathShape Icon, TextBlock Label)> _tapCells = [];
 
+    // ---- 页眉页脚（running head / foot） ----
+    private RunningHeadFoot _running = RunningHeadFoot.Default;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -179,7 +187,11 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closed += OnClosed;
         SizeChanged += (_, _) => InvalidatePagerIfResized();
-        Page.SizeChanged += (_, _) => InvalidatePagerIfResized();
+        Page.SizeChanged += (_, _) =>
+        {
+            InvalidatePagerIfResized();
+            UpdateRunningBands();   // 版心宽度变了，页眉页脚发丝线要跟着等宽
+        };
         ReaderPanel.SizeChanged += (_, _) => UpdateBottomBarMetrics();
         PreviewKeyDown += OnPreviewKeyDown;
         Drop += OnFileDrop;
@@ -229,6 +241,13 @@ public partial class MainWindow : Window
         _tapZones = TapZoneMap.FromStorage(zones);
         BuildTapZones();
         RefreshTapZonePanel();
+
+        string? head = await _library.GetSettingAsync<string>(KeyPageHeader);
+        string? foot = await _library.GetSettingAsync<string>(KeyPageFooter);
+        double? hfSize = await _library.GetSettingAsync<double>(KeyPageHfFontSize);
+        _running = RunningHeadFoot.FromStorage(head, foot, hfSize);
+        SyncRunningPanel();
+        ApplyRunning();
 
         _loadingSettings = false;
         ApplyTypesetting();
@@ -666,6 +685,125 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---- 页眉页脚（UI 规范 v2 §3.7：竖向恒定占比 5 / 90 / 5，chrome 浮现时淡出） ----
+
+    /// <summary>把当前设置落到控件：字号、显隐、文本与几何。</summary>
+    private void ApplyRunning()
+    {
+        if (Page == null || RunningHead == null) return;
+
+        RunningHeadText.FontSize = _running.FontSize;
+        RunningFootLeft.FontSize = _running.FontSize;
+        RunningFootRight.FontSize = _running.FontSize;
+
+        // 隐藏时只收起内容，行高仍由 5* / 90* / 5* 决定 —— 正文区高度不变，不触发重排
+        RunningHead.Visibility = _running.HeadVisible ? Visibility.Visible : Visibility.Collapsed;
+        RunningFoot.Visibility = _running.FootVisible ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateRunningTexts();
+        UpdateRunningBands();
+    }
+
+    /// <summary>页眉页脚文本：页码随翻页实时更新，进度与底栏滑块同源。</summary>
+    private void UpdateRunningTexts()
+    {
+        if (RunningHeadText == null) return;
+        if (_ctx == null)
+        {
+            RunningHeadText.Text = string.Empty;
+            RunningFootLeft.Text = string.Empty;
+            RunningFootRight.Text = string.Empty;
+            return;
+        }
+
+        string chapter = _ctx.Index.Chapters[_currentChapter].Title;
+        RunningHeadText.Text = _running.Head switch
+        {
+            RunningHeadMode.Chapter => chapter,
+            RunningHeadMode.BookAndChapter => $"{_bookFileName} · {chapter}",
+            _ => string.Empty,
+        };
+
+        if (_running.FootShowsPage &&
+            _chapterPages.TryGetValue(_currentChapter, out var pages) && pages.Count > 0)
+        {
+            int n = Math.Clamp(_currentPage, 0, pages.Count - 1) + 1;
+            RunningFootLeft.Text = $"本章 {n} / {pages.Count} 页";
+        }
+        else
+        {
+            RunningFootLeft.Text = string.Empty;
+        }
+
+        RunningFootRight.Text = _running.FootShowsProgress
+            ? $"全书 {ProgressSlider.Value:0}%"
+            : string.Empty;
+    }
+
+    /// <summary>页眉页脚宽度 = 版心宽：发丝线必须与正文等宽（原型 .page-inner 限 40em）。</summary>
+    private void UpdateRunningBands()
+    {
+        if (Page == null || RunningHead == null) return;
+        double w = Page.ContentWidth;
+        if (w <= 1) return;   // 版心尚未布局（ReaderPanel 仍 Collapsed），等 SizeChanged 再同步
+        RunningHead.Width = w;
+        RunningFoot.Width = w;
+    }
+
+    /// <summary>设置面板选中态跟随当前设置（加载期在 _loadingSettings 保护下调用）。</summary>
+    private void SyncRunningPanel()
+    {
+        if (HeadChapter == null) return;
+
+        HeadChapter.IsChecked = _running.Head == RunningHeadMode.Chapter;
+        HeadBookChapter.IsChecked = _running.Head == RunningHeadMode.BookAndChapter;
+        HeadNone.IsChecked = _running.Head == RunningHeadMode.Hidden;
+
+        FootFull.IsChecked = _running.Foot == RunningFootMode.PageAndProgress;
+        FootPage.IsChecked = _running.Foot == RunningFootMode.PageOnly;
+        FootProgress.IsChecked = _running.Foot == RunningFootMode.ProgressOnly;
+        FootNone.IsChecked = _running.Foot == RunningFootMode.Hidden;
+
+        PhSize10.IsChecked = Math.Abs(_running.FontSize - 10) < 0.01;
+        PhSize11.IsChecked = Math.Abs(_running.FontSize - 11) < 0.01;
+        PhSize12.IsChecked = Math.Abs(_running.FontSize - 12) < 0.01;
+    }
+
+    private async void OnRunningHeadChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
+        if (!RunningHeadFoot.TryParseHead(tag, out var mode)) return;
+        await SetRunningAsync(_running.WithHead(mode));
+    }
+
+    private async void OnRunningFootChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
+        if (!RunningHeadFoot.TryParseFoot(tag, out var mode)) return;
+        await SetRunningAsync(_running.WithFoot(mode));
+    }
+
+    private async void OnRunningSizeChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
+        if (!double.TryParse(tag, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double size)) return;
+        await SetRunningAsync(_running.WithFontSize(size));
+    }
+
+    private async Task SetRunningAsync(RunningHeadFoot next)
+    {
+        if (next.Head == _running.Head && next.Foot == _running.Foot &&
+            Math.Abs(next.FontSize - _running.FontSize) < 0.01) return;
+
+        _running = next;
+        ApplyRunning();
+
+        await _library.SaveSettingAsync(KeyPageHeader, RunningHeadFoot.ToId(_running.Head));
+        await _library.SaveSettingAsync(KeyPageFooter, RunningHeadFoot.ToId(_running.Foot));
+        await _library.SaveSettingAsync(KeyPageHfFontSize, _running.FontSize);
+    }
+
     private void OnCycleTheme(object sender, RoutedEventArgs e)
     {
         int idx = ReaderThemes.All.ToList().IndexOf(_theme);
@@ -759,6 +897,7 @@ public partial class MainWindow : Window
         string fontName = SelectedFontName();
         if (fontName.Length > 0) Page.FontFamily = new FontFamily(fontName);
         InvalidatePager();
+        UpdateRunningBands();   // 字号变了，版心宽度（40em）跟着变，页眉页脚发丝线要重算
     }
 
     private void OnFontIncrease(object sender, RoutedEventArgs e)
@@ -1061,6 +1200,10 @@ public partial class MainWindow : Window
         PageInfo.Text = $"{_currentPage + 1} / {pages.Count} · {pct:0}%";
         ProgressSlider.Value = pct;
 
+        // 页眉页脚：页码实时更新，进度与底栏滑块同源
+        UpdateRunningTexts();
+        UpdateRunningBands();
+
         PlayPageFlip();
         ScheduleProgressSave();
     }
@@ -1300,6 +1443,13 @@ public partial class MainWindow : Window
             new DoubleAnimation(to == 0 ? -12 : 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease });
         ChromeBottomShift.BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(to == 0 ? 10 : 0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease });
+
+        // 页眉页脚与 chrome 互补：chrome 浮现时淡出、隐去时恢复（原型 #reader.chrome-on）
+        double running = to == 0 ? 1 : 0;
+        RunningHead.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(running, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        RunningFoot.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(running, TimeSpan.FromMilliseconds(200)));
     }
 
     // ---- 抽屉（覆盖浮层，250ms 推入） ----

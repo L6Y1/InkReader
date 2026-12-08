@@ -77,6 +77,7 @@ public partial class MainWindow
             await DumpChromeTrigger(dir);
             await Task.Delay(30);
             DumpBottomBar(dir);
+            await DumpRunningBands(dir);
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={_pager?.LineHeight} pages={(_chapterPages.TryGetValue(_currentChapter, out var ps) ? ps.Count : -1)}\n" +
@@ -443,6 +444,118 @@ public partial class MainWindow
         lines.Add($"restored: page=\"{PageInfo.Text}\" value={ProgressSlider.Value:0.0}");
 
         File.WriteAllLines(Path.Combine(dir, "diag-bottom.txt"), lines);
+    }
+
+    /// <summary>
+    /// 页眉页脚守卫（UI 规范 v2 §3.7）。六条硬约束：
+    /// ① 竖向恒定占比 页眉 5% / 正文 90% / 页脚 5%；
+    /// ② 带宽 = 版心宽（发丝线与正文等宽），发丝线 1px 且只在朝向正文的一侧；
+    /// ③ chrome 浮现时淡出、隐去时恢复；
+    /// ④ 页码随翻页实时更新，进度与底栏滑块同源；翻页后必须翻回原页（探针不得改变阅读位置）；
+    /// ⑤ 隐藏页眉/页脚只收内容、不改正文高度（不触发重排）；
+    /// ⑥ 字号三档生效并持久化；结束时恢复默认，避免污染本机配置。
+    /// </summary>
+    private async Task DumpRunningBands(string dir)
+    {
+        var lines = new List<string>();
+        UpdateLayout();
+
+        // ① 竖向占比
+        double hostH = PageHost.ActualHeight;
+        double hp = RunningHead.ActualHeight / hostH;
+        double bp = Page.ActualHeight / hostH;
+        double fp = RunningFoot.ActualHeight / hostH;
+        bool ratioOk = Math.Abs(hp - 0.05) < 0.012 && Math.Abs(bp - 0.90) < 0.012 && Math.Abs(fp - 0.05) < 0.012;
+        lines.Add($"① 占比: host={hostH:0} head={hp:P1} body={bp:P1} foot={fp:P1} {(ratioOk ? "OK" : "FAIL")}");
+
+        // ② 带宽与发丝线
+        double cw = Page.ContentWidth;
+        bool widthOk = Math.Abs(RunningHead.ActualWidth - cw) < 1 && Math.Abs(RunningFoot.ActualWidth - cw) < 1;
+        bool lineOk = RunningHead.BorderThickness.Bottom == 1 && RunningHead.BorderThickness.Top == 0
+                      && RunningFoot.BorderThickness.Top == 1 && RunningFoot.BorderThickness.Bottom == 0;
+        lines.Add($"② 带宽: head={RunningHead.ActualWidth:0} foot={RunningFoot.ActualWidth:0} 版心={cw:0} "
+                  + $"{(widthOk ? "OK" : "FAIL")}  发丝线: {(lineOk ? "OK" : "FAIL")}");
+
+        // ③ chrome 联动（200ms 淡入淡出，等 350ms 落定再量）。
+        //    量「浮现」那一侧必须先锁定 chrome：否则 320ms 后它会自动收起，
+        //    页眉页脚正在淡回，量到的就是中途值（曾误报 FAIL）。
+        HideChrome(force: true);
+        await Task.Delay(350);
+        double headHidden = RunningHead.Opacity, footHidden = RunningFoot.Opacity;
+        Snap(dir, "12-running-bands.png");   // chrome 隐去时的常驻形态，供人眼确认
+        _chromePinned = true;
+        ShowChrome();
+        await Task.Delay(350);
+        double headShown = RunningHead.Opacity;
+        bool chromeStillUp = _chromeVisible;
+        _chromePinned = false;
+        bool fadeOk = Math.Abs(headHidden - 1) < 0.05 && Math.Abs(footHidden - 1) < 0.05
+                      && Math.Abs(headShown) < 0.05 && chromeStillUp;
+        lines.Add($"③ chrome 联动: 隐去 head={headHidden:0.00} foot={footHidden:0.00} (expect 1)  "
+                  + $"浮现 head={headShown:0.00} (expect 0) chrome 仍在={chromeStillUp}  {(fadeOk ? "OK" : "FAIL")}");
+
+        // ④ 文本、进度同源、翻页更新（翻完必须翻回原页）
+        string headText = RunningHeadText.Text;
+        string leftBefore = RunningFootLeft.Text;
+        string rightText = RunningFootRight.Text;
+        string expectRight = $"全书 {ProgressSlider.Value:0}%";
+        int chapter = _currentChapter, page = _currentPage;
+        await NextPageAsync();
+        await Task.Delay(200);
+        string leftAfter = RunningFootLeft.Text;
+        await PrevPageAsync();
+        await Task.Delay(200);
+        bool pageRestored = _currentChapter == chapter && _currentPage == page;
+        lines.Add($"④ 文本: 页眉=\"{headText}\" 页脚左=\"{leftBefore}\" 页脚右=\"{rightText}\"");
+        lines.Add($"   进度同源: {(rightText == expectRight ? "OK" : "FAIL")} (expect \"{expectRight}\")");
+        lines.Add($"   翻页更新: \"{leftBefore}\" -> \"{leftAfter}\" {(leftAfter != leftBefore ? "OK" : "FAIL")}  "
+                  + $"翻回原页: {(pageRestored ? "OK" : "FAIL")}");
+
+        // ④b 不得误截断、左右不得重叠
+        var mHead = RunningHeadText.DebugMetrics;
+        var mLeft = RunningFootLeft.DebugMetrics;
+        var mRight = RunningFootRight.DebugMetrics;
+        bool noTrim = mHead is { Trimmed: false } && mLeft is { Trimmed: false } && mRight is { Trimmed: false };
+        bool noOverlap = RunningFootLeft.ActualWidth == 0 || RunningFootRight.ActualWidth == 0
+                         || RunningFootLeft.ActualWidth + RunningFootRight.ActualWidth <= RunningFoot.ActualWidth + 0.5;
+        lines.Add($"④b 截断/重叠: head={(mHead?.Trimmed ?? false ? "TRIM" : "none")} "
+                  + $"left={(mLeft?.Trimmed ?? false ? "TRIM" : "none")} right={(mRight?.Trimmed ?? false ? "TRIM" : "none")} "
+                  + $"{(noTrim ? "OK" : "FAIL")}  左右不重叠: {(noOverlap ? "OK" : "FAIL")}");
+        lines.Add($"    实际绘制: 页眉=\"{mHead?.Shown}\" 左=\"{mLeft?.Shown}\" 右=\"{mRight?.Shown}\"");
+
+        // ⑤ 隐藏只收内容、正文高度不变（不触发重排）
+        double bodyBefore = Page.ActualHeight;
+        await SetRunningAsync(_running.WithHead(RunningHeadMode.Hidden).WithFoot(RunningFootMode.Hidden));
+        UpdateLayout();
+        double bodyAfter = Page.ActualHeight;
+        bool hideOk = RunningHead.Visibility == Visibility.Collapsed
+                      && RunningFoot.Visibility == Visibility.Collapsed
+                      && Math.Abs(bodyAfter - bodyBefore) < 0.5;
+        lines.Add($"⑤ 隐藏: head={RunningHead.Visibility} foot={RunningFoot.Visibility} "
+                  + $"正文高 {bodyBefore:0}->{bodyAfter:0} {(hideOk ? "OK" : "FAIL")}");
+
+        // ⑥ 字号三档 + 持久化往返
+        var sizes = new List<string>();
+        foreach (double size in new[] { 10d, 11d, 12d })
+        {
+            await SetRunningAsync(_running.WithFontSize(size));
+            sizes.Add($"{size:0}->{RunningHeadText.FontSize:0}/{RunningFootLeft.FontSize:0}/{RunningFootRight.FontSize:0}");
+        }
+        double? savedSize = await _library.GetSettingAsync<double>(KeyPageHfFontSize);
+        bool sizeOk = Math.Abs(RunningHeadText.FontSize - 12) < 0.01
+                      && savedSize.HasValue && Math.Abs(savedSize.Value - 12) < 0.01;
+        lines.Add($"⑥ 字号: {string.Join("  ", sizes)}  持久化={savedSize:0} {(sizeOk ? "OK" : "FAIL")}");
+
+        // 恢复默认：探针不得污染本机配置
+        await SetRunningAsync(RunningHeadFoot.Default);
+        SyncRunningPanel();
+        HideChrome(force: true);
+        await Task.Delay(300);
+        lines.Add($"restored: head={_running.Head} foot={_running.Foot} size={_running.FontSize:0} "
+                  + $"页眉=\"{RunningHeadText.Text}\" 页脚左=\"{RunningFootLeft.Text}\" 页脚右=\"{RunningFootRight.Text}\"");
+        ShowChrome();
+
+        File.WriteAllLines(Path.Combine(dir, "diag-running.txt"), lines);
     }
 }
 #endif

@@ -693,6 +693,35 @@
         </Setter>
     </Style>
 
+    <!-- 页眉页脚分段（原型 .lh-seg.seg-mini：段高 28、字号 11.5、左右内边距 4）。
+         模板复制 LhRadio 只为给 ContentPresenter 加 4px 内边距（BasedOn 继承不到 Padding）。 -->
+    <Style x:Key="MiniSegRadio" TargetType="RadioButton" BasedOn="{StaticResource LhRadio}">
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" CornerRadius="7" BorderThickness="1"
+                            Background="Transparent"
+                            BorderBrush="{DynamicResource Ink.Border}">
+                        <ContentPresenter Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ═══════════ 抽屉列表 ═══════════ -->
     <Style TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>
