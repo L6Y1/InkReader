@@ -371,6 +371,24 @@
         </Setter>
     </Style>
 
+    <!-- 滑块「已读段」填充：用 DecreaseRepeatButton 的模板画，它的宽度天然等于
+         thumb 左侧的轨道长度，跟着 Value 走，不需要绑定或换算；点它仍走
+         Slider.DecreaseLarge，可点热区不变。 -->
+    <Style x:Key="InkTrackFill" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent">
+                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                Background="{DynamicResource Ink.Accent}"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="InkThumb" TargetType="Thumb">
         <Setter Property="Width" Value="16"/>
         <Setter Property="Height" Value="16"/>
@@ -404,6 +422,39 @@
                                Value="{TemplateBinding Value}">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                              Command="Slider.DecreaseLarge"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TransparentRepeat}"
+                                              Command="Slider.IncreaseLarge"/>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource InkThumb}" VerticalAlignment="Center"/>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 底栏进度条专用：只在隐式滑块样式上改「已读段填充」一处，细轨 4px、圆头
+         thumb、整条可点等规格都沿用。用键控样式而不是直接改隐式样式，否则设置
+         面板里的字号滑块也会跟着长出填充色（原型里没有）。 -->
+    <Style x:Key="InkSeekSlider" TargetType="Slider"
+           BasedOn="{StaticResource {x:Type Slider}}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                        <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                Background="{DynamicResource Ink.Surface2}"/>
+                        <Track x:Name="PART_Track"
+                               Maximum="{TemplateBinding Maximum}"
+                               Minimum="{TemplateBinding Minimum}"
+                               Value="{TemplateBinding Value}">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource InkTrackFill}"
                                               Command="Slider.DecreaseLarge"/>
                             </Track.DecreaseRepeatButton>
                             <Track.IncreaseRepeatButton>

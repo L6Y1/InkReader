@@ -2,6 +2,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkReader.Core.Settings;
@@ -75,6 +76,7 @@ public partial class MainWindow
             await Task.Delay(300);
             await DumpChromeTrigger(dir);
             await Task.Delay(30);
+            DumpBottomBar(dir);
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={_pager?.LineHeight} pages={(_chapterPages.TryGetValue(_currentChapter, out var ps) ? ps.Count : -1)}\n" +
@@ -307,6 +309,140 @@ public partial class MainWindow
         }
 
         File.WriteAllLines(Path.Combine(dir, "diag-chrome.txt"), lines);
+    }
+
+    /// <summary>
+    /// 底栏几何守卫。五条硬约束：
+    /// ① 进度条宽度 = (版面宽 − 底栏左右边距) × BottomProgressRatio，只随窗口走；
+    /// ② 底栏背景框整体在版面里居中，且**紧贴内容**——框里除了内边距不该有闲置空白；
+    /// ③ 页码长度不定但封顶槽宽，且内容左对齐——位数变多只向右长，起笔不动；
+    /// ④ 页码长短不改变底栏背景框长度、也不挪动滑块（槽定宽，框贴合内容）；
+    /// ⑤ 章节名已从底栏移除，XAML 里不许再挂回来；
+    /// 另测已读段填充（DecreaseRepeatButton）宽度是否与 Value 成比例。
+    /// </summary>
+    private void DumpBottomBar(string dir)
+    {
+        string page = PageInfo.Text;
+        double value = ProgressSlider.Value;
+
+        double bl = ChromeBottom.BorderThickness.Left, br = ChromeBottom.BorderThickness.Right;
+        double avail = ReaderPanel.ActualWidth
+                       - ChromeBottom.Margin.Left - ChromeBottom.Margin.Right;
+        double expect = Math.Clamp(Math.Round(avail * BottomProgressRatio),
+                                   BottomProgressMin, BottomProgressMax);
+
+        var lines = new List<string>
+        {
+            $"panel={ReaderPanel.ActualWidth:0} bar=w{ChromeBottom.ActualWidth:0} avail={avail:0}"
+        };
+
+        // ① 比例宽度
+        UpdateLayout();
+        double sw = ProgressSlider.ActualWidth;
+        lines.Add($"ratio: slider={sw:0} expect={expect:0} "
+                  + $"{(Math.Abs(sw - expect) < 0.5 ? "OK" : "FAIL")} "
+                  + $"(={sw / avail:P1} of avail)");
+
+        // ② 底栏整体在版面里居中
+        Point bp = ChromeBottom.TranslatePoint(new Point(0, 0), ReaderPanel);
+        double panelLeft = bp.X;
+        double panelRight = ReaderPanel.ActualWidth - (bp.X + ChromeBottom.ActualWidth);
+        lines.Add($"框居中: left={panelLeft:0.0} right={panelRight:0.0} "
+                  + $"{(Math.Abs(panelLeft - panelRight) < 1 ? "OK" : "FAIL")}");
+
+        // ②b 框贴合内容：左侧不该有闲置空白，框长 = 内边距 + 滑块 + 间距 + 页码槽
+        Point sp = ProgressSlider.TranslatePoint(new Point(0, 0), ChromeBottom);
+        double leftGap = sp.X - bl - ChromeBottom.Padding.Left;
+        double wantBar = bl + br + ChromeBottom.Padding.Left + ChromeBottom.Padding.Right
+                         + sw + PageInfo.Margin.Left + BottomSlotWidth;
+        lines.Add($"贴内容: 左闲置={leftGap:0.0} (expect 0) "
+                  + $"{(Math.Abs(leftGap) < 1 ? "OK" : "FAIL")}  "
+                  + $"框长={ChromeBottom.ActualWidth:0} expect={wantBar:0} "
+                  + $"{(Math.Abs(ChromeBottom.ActualWidth - wantBar) < 1 ? "OK" : "FAIL")}");
+
+        // ③ 页码：四种长度下底栏长度与滑块位置都不变、页码左边缘不动
+        //    前三条是现实里会出现的最长形态（不许被省略号截断），第四条是离谱长度
+        //    （必须被定宽槽封顶走省略号，这才叫「有最大长度」）
+        string[] cases =
+        [
+            "1 / 2 · 0%", "3 / 42 · 62%", "12 / 108 · 100%", "12345 / 123456789 · 100%",
+        ];
+        var sliders = new List<double>();
+        var bars = new List<double>();
+        var lefts = new List<double>();
+        var widths = new List<double>();
+        var sliderX = new List<double>();
+        foreach (var text in cases)
+        {
+            PageInfo.Text = text;
+            // 先放开定宽槽量文本自然宽度（判断会不会触发省略号），再恢复定宽
+            PageInfo.Width = double.NaN;
+            UpdateLayout();
+            widths.Add(PageInfo.ActualWidth);
+            PageInfo.Width = BottomSlotWidth;
+            UpdateLayout();
+            sliders.Add(ProgressSlider.ActualWidth);
+            bars.Add(ChromeBottom.ActualWidth);
+            lefts.Add(PageInfo.TranslatePoint(new Point(0, 0), ChromeBottom).X);
+            sliderX.Add(ProgressSlider.TranslatePoint(new Point(0, 0), ReaderPanel).X);
+            lines.Add($"page \"{text}\": 文本自然宽={widths[^1]:0}/{BottomSlotWidth:0} "
+                      + $"left={lefts[^1]:0.0} bar={bars[^1]:0} sliderX={sliderX[^1]:0.0}");
+        }
+
+        bool stable = sliders.All(v => Math.Abs(v - sliders[0]) < 0.5)
+                      && bars.All(v => Math.Abs(v - bars[0]) < 0.5);
+        bool anchored = lefts.All(v => Math.Abs(v - lefts[0]) < 0.5);
+        bool noClip = widths.Take(3).All(v => v <= BottomSlotWidth + 0.5);
+        bool growsRight = widths[2] > widths[0] + 0.5;   // 长文本确实更宽，说明是左对齐而非右对齐
+        bool capWorks = widths[3] > BottomSlotWidth + 0.5;   // 离谱长度确实超出槽宽，会走省略号
+        bool sliderStill = sliderX.All(v => Math.Abs(v - sliderX[0]) < 0.5);
+        lines.Add($"框长不变: {(stable ? "OK" : "FAIL")}  "
+                  + $"起笔不动: {(anchored ? "OK" : "FAIL")}  "
+                  + $"现实形态不截断: {(noClip ? "OK" : "FAIL")}  "
+                  + $"向右生长: {(growsRight ? "OK" : "FAIL")}  "
+                  + $"超长封顶: {(capWorks ? "OK" : "FAIL")}  "
+                  + $"滑块不挪: {(sliderStill ? "OK" : "FAIL")}");
+
+        // ③b 页码必须紧贴在进度条右侧 18px，且右槽不越出底栏内区
+        double wantLeft = sp.X + sw + PageInfo.Margin.Left;
+        double pageRight = lefts[0] + BottomSlotWidth;
+        bool adjacent = Math.Abs(lefts[0] - wantLeft) < 1.5;
+        bool inside = pageRight <= ChromeBottom.ActualWidth - br - ChromeBottom.Padding.Right + 0.5;
+        lines.Add($"贴右: left={lefts[0]:0.0} want={wantLeft:0.0} {(adjacent ? "OK" : "FAIL")}  "
+                  + $"不越界: 右={pageRight:0.0} 内右={ChromeBottom.ActualWidth - br - ChromeBottom.Padding.Right:0.0} "
+                  + $"{(inside ? "OK" : "FAIL")}");
+
+        // ④ 章节名已移除：底栏里不该再解析出 BottomChapter
+        lines.Add($"无章节名: {(ChromeBottom.FindName("BottomChapter") == null ? "OK" : "FAIL")}");
+
+        // ⑤ 已读段填充：宽度应 ≈ (value-min)/(max-min) × (轨道宽 - thumb 宽)
+        PageInfo.Text = cases[1];   // 用「常见」文本截图，极长形态由上一步的数值断言覆盖
+        ProgressSlider.Value = 62;
+        UpdateLayout();
+        ProgressSlider.ApplyTemplate();
+        var track = ProgressSlider.Template?.FindName("PART_Track", ProgressSlider) as Track;
+        if (track == null)
+        {
+            lines.Add("fill: PART_Track not found (FAIL)");
+        }
+        else
+        {
+            double trackW = track.ActualWidth, thumbW = track.Thumb?.ActualWidth ?? 0;
+            double fill = track.DecreaseRepeatButton?.ActualWidth ?? -1;
+            double want = (ProgressSlider.Value - ProgressSlider.Minimum)
+                          / (ProgressSlider.Maximum - ProgressSlider.Minimum)
+                          * (trackW - thumbW);
+            lines.Add($"fill: track={trackW:0} thumb={thumbW:0} fill={fill:0} "
+                      + $"expect={want:0} {(Math.Abs(fill - want) < 2 ? "OK" : "FAIL")}");
+        }
+        Snap(dir, "11-bottom-bar.png");   // 62% 下的底栏形态，供人眼确认填充与居中
+
+        PageInfo.Text = page;
+        ProgressSlider.Value = value;
+        UpdateLayout();
+        lines.Add($"restored: page=\"{PageInfo.Text}\" value={ProgressSlider.Value:0.0}");
+
+        File.WriteAllLines(Path.Combine(dir, "diag-bottom.txt"), lines);
     }
 }
 #endif

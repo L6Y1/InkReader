@@ -381,9 +381,12 @@
                 </StackPanel>
             </Border>
 
-            <!-- ── 底栏：通栏细条 · 自动隐藏 ── -->
-            <Border x:Name="ChromeBottom" VerticalAlignment="Bottom"
-                    Margin="24,0,24,14" MaxWidth="900" MinWidth="640"
+            <!-- ── 底栏：贴内容的悬浮胶囊 · 自动隐藏 ──
+                 背景框只包住「进度条 + 页码」，不多留一寸：HorizontalAlignment=Center、
+                 无 MaxWidth，宽度 = 内边距 + 滑块 + 间距 + 页码槽。滑块宽度由代码按阅读
+                 版面宽度的比例算（见 UpdateBottomBarMetrics），随窗口缩放。 -->
+            <Border x:Name="ChromeBottom" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                    Margin="24,0,24,14"
                     CornerRadius="12" Padding="20,10"
                     Background="{DynamicResource Ink.Surface}"
                     BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
@@ -392,20 +395,29 @@
                     <TranslateTransform x:Name="ChromeBottomShift"/>
                 </Border.RenderTransform>
                 <Grid>
+                    <!-- 两列都是 Auto：框跟着内容走。左侧不留空槽——留了框就比内容
+                         长一截，正是要避免的「框过长」。滑块因此略偏胶囊中线左侧，
+                         但胶囊整体在窗口里居中，视觉重心不歪。 -->
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="BottomChapter" FontSize="12.5" FontWeight="SemiBold"
-                               MaxWidth="220" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" Margin="0,0,18,0"/>
-                    <Slider Grid.Column="1" x:Name="ProgressSlider" Minimum="0" Maximum="100"
-                            TickFrequency="0.1" VerticalAlignment="Center"
+
+                    <Slider x:Name="ProgressSlider" Minimum="0" Maximum="100"
+                            TickFrequency="0.1" Width="412"
+                            Style="{StaticResource InkSeekSlider}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
                             PreviewMouseUp="OnProgressDragCompleted"
                             ToolTip="拖动跳转全书位置"/>
-                    <TextBlock Grid.Column="2" x:Name="PageInfo" FontSize="12.5"
+
+                    <!-- 页码：位数不定（「3 / 42 · 62%」→「12 / 108 · 100%」），槽宽 120
+                         是它的最大长度，超长省略号截断；内容左对齐，位数变多只向右长、
+                         起笔不动。槽必须定宽：胶囊水平居中，槽一宽一窄整条滑块就会
+                         跟着左右挪。 -->
+                    <TextBlock Grid.Column="1" x:Name="PageInfo" FontSize="12.5"
                                Foreground="{DynamicResource Ink.Text2}"
+                               Width="120" TextTrimming="CharacterEllipsis"
+                               TextAlignment="Center" HorizontalAlignment="Center"
                                VerticalAlignment="Center" Margin="18,0,0,0"/>
                 </Grid>
             </Border>

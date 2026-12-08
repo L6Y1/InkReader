@@ -133,6 +133,12 @@ public partial class MainWindow : Window
     private const double ChromeHullPadX = 24;
     private const double ChromeHullPadY = 12;
 
+    // 底栏进度条宽度 = 版面可用宽 × 该比例（随窗口大小走，不随文字长短走）
+    private const double BottomProgressRatio = 0.48;
+    private const double BottomProgressMin = 160;    // 再窄就没法拖了
+    private const double BottomProgressMax = 500;    // 版心 40em ≈ 808px，滑块别越过它太远
+    private const double BottomSlotWidth = 120;      // 页码定宽槽（XAML 同值）：胶囊长度不随页码呼吸
+
     // ---- 抽屉 ----
     private bool _drawerOpen;
 
@@ -174,6 +180,7 @@ public partial class MainWindow : Window
         Closed += OnClosed;
         SizeChanged += (_, _) => InvalidatePagerIfResized();
         Page.SizeChanged += (_, _) => InvalidatePagerIfResized();
+        ReaderPanel.SizeChanged += (_, _) => UpdateBottomBarMetrics();
         PreviewKeyDown += OnPreviewKeyDown;
         Drop += OnFileDrop;
         MouseMove += OnRootMouseMove;
@@ -1050,8 +1057,7 @@ public partial class MainWindow : Window
         long global = pageStartGlobal;
         double pct = _ctx.Index.TotalChars > 0 ? global * 100.0 / _ctx.Index.TotalChars : 0;
 
-        // chrome 信息
-        BottomChapter.Text = ch.Title;
+        // chrome 信息（底栏只留进度条与页码，章节名不再显示）
         PageInfo.Text = $"{_currentPage + 1} / {pages.Count} · {pct:0}%";
         ProgressSlider.Value = pct;
 
@@ -1161,6 +1167,22 @@ public partial class MainWindow : Window
             _chromeHideDelay.Interval = ChromeHideDelay;
             _chromeHideDelay.Start();
         }
+    }
+
+    /// <summary>
+    /// 底栏背景框是「贴合内容」的（XAML：HorizontalAlignment=Center、无 MaxWidth），
+    /// 滑块宽度不能从底栏量——改从阅读版面量：
+    /// 宽度 = (版面宽 − 底栏左右边距 48) × BottomProgressRatio，随窗口缩放；
+    /// 底栏自身长度 = 内边距 40 + 滑块 + 间距 18 + 页码槽 120，与页码长短无关。
+    /// </summary>
+    private void UpdateBottomBarMetrics()
+    {
+        double avail = ReaderPanel.ActualWidth
+                       - ChromeBottom.Margin.Left - ChromeBottom.Margin.Right;
+        if (avail <= 0) return;
+
+        ProgressSlider.Width = Math.Clamp(Math.Round(avail * BottomProgressRatio),
+                                          BottomProgressMin, BottomProgressMax);
     }
 
     /// <summary>指针整只移出窗口后不再有 MouseMove，这里兜底收起。</summary>
