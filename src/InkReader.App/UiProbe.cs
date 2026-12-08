@@ -1,8 +1,10 @@
 ﻿#if DEBUG
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using InkReader.Core.Settings;
 
 namespace InkReader.App;
 
@@ -69,6 +71,8 @@ public partial class MainWindow
                 await LoadChapterAsync(3, firstPage: true);   // 取一章正文，检查满页排版
             await Task.Delay(700);
             Snap(dir, "03-reader-light.png");
+            await DumpTapZonesAsync(dir);
+            await Task.Delay(300);
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={_pager?.LineHeight} pages={(_chapterPages.TryGetValue(_currentChapter, out var ps) ? ps.Count : -1)}\n" +
@@ -90,10 +94,18 @@ public partial class MainWindow
             OpenDrawer(3);
             await Task.Delay(450);
             Snap(dir, "06-drawer-settings.png");
+            PanelSet.ScrollToEnd();          // 点击区在设置面板底部
+            await Task.Delay(300);
+            Snap(dir, "06b-drawer-settings-zones.png");
+            PanelSet.ScrollToTop();
 
             SetThemeForProbe("夜间");
             await Task.Delay(350);
             Snap(dir, "07-drawer-settings-night.png");
+            PanelSet.ScrollToEnd();
+            await Task.Delay(300);
+            Snap(dir, "07b-drawer-settings-zones-night.png");
+            PanelSet.ScrollToTop();
             CloseDrawer();
             await Task.Delay(500);
             Snap(dir, "08-reader-night.png");
@@ -151,6 +163,57 @@ public partial class MainWindow
     }
 
     private static string Brush(Brush? b) => b is SolidColorBrush s ? s.Color.ToString() : b?.ToString() ?? "null";
+
+    /// <summary>
+    /// 点击区自检：九宫格结构 + 默认映射 + 正中格「开合上下边栏」与左右列翻页实际生效。
+    /// 之前的翻页热区是写死的左右两块，改成可配置九宫格后容易悄悄退化，这里留一道守卫。
+    /// </summary>
+    private async Task DumpTapZonesAsync(string dir)
+    {
+        var lines = new List<string>
+        {
+            $"map      = {string.Join(",", _tapZones.ToStorage())}",
+            $"cells    = {TapZoneGrid.Children.Count} rows={TapZoneGrid.RowDefinitions.Count} cols={TapZoneGrid.ColumnDefinitions.Count}",
+        };
+
+        for (int i = 0; i < TapZoneGrid.Children.Count; i++)
+        {
+            if (TapZoneGrid.Children[i] is not Grid cell) continue;
+            string action = TapZoneMap.ToId(_tapZones[i]);
+            string cursor = cell.Cursor?.ToString() ?? "inherit";
+            lines.Add($"{i}:{action} cursor={cursor} hint={cell.Children.Count}");
+        }
+
+        // 正中格默认开合边栏：连点两次应回到原状态
+        bool before = _chromeVisible;
+        if (TapZoneGrid.Children.Count > 4 && TapZoneGrid.Children[4] is Grid center)
+        {
+            OnTapZoneUp(center, null!);
+            bool opened = _chromeVisible;
+            OnTapZoneUp(center, null!);
+            lines.Add($"center tap: {before} -> {opened} -> {_chromeVisible}");
+        }
+
+        // 右列下一页 → 左列上一页：页码应 +1 后回到原页
+        if (_ctx != null && TapZoneGrid.Children[2] is Grid right && TapZoneGrid.Children[0] is Grid left)
+        {
+            int chapter = _currentChapter, page = _currentPage;
+            OnTapZoneUp(right, null!);
+            await Task.Delay(250);
+            lines.Add($"next tap: ch{chapter}p{page} -> ch{_currentChapter}p{_currentPage}");
+            OnTapZoneUp(left, null!);
+            await Task.Delay(250);
+            lines.Add($"prev tap: ch{_currentChapter}p{_currentPage} (expect ch{chapter}p{page})");
+        }
+
+        // 持久化往返：改一格动作 → 从库里读回 → 恢复默认（避免污染本机配置）
+        await SetTapZoneAsync(_tapZones.Next(4));   // chrome → bookmark
+        string[]? saved = await _library.GetSettingAsync<string[]>(KeyTapZones);
+        await SetTapZoneAsync(TapZoneMap.Default);
+        lines.Add($"persist  = {string.Join(",", saved ?? [])} (index4 expect bookmark)");
+
+        File.WriteAllLines(Path.Combine(dir, "diag-tapzones.txt"), lines);
+    }
 
     private void SetThemeForProbe(string name)
     {

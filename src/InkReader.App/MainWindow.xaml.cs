@@ -2,6 +2,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -14,9 +15,11 @@ using InkReader.App.Themes;
 using InkReader.Core.IO;
 using InkReader.Core.Paging;
 using InkReader.Core.Search;
+using InkReader.Core.Settings;
 using InkReader.Data.Models;
 using InkReader.Data.Services;
 using Microsoft.Win32;
+using PathShape = System.Windows.Shapes.Path;
 
 namespace InkReader.App;
 
@@ -78,6 +81,7 @@ public partial class MainWindow : Window
     private const string KeyIndent = "reader.indent_chars";
     private const string KeyFontFamily = "reader.font_family";
     private const string KeyTtsRate = "reader.tts_rate";
+    private const string KeyTapZones = "reader.tap_zones";
 
     private readonly LibraryService _library = LibraryService.OpenDefault();
     private readonly TtsService _tts = new();
@@ -130,6 +134,10 @@ public partial class MainWindow : Window
     // 主题色卡（名称 / 外框 / 文字）；色块内层只在构建期用，不入列表
     private readonly List<(string Name, Border Chip, TextBlock Label)> _swatches = [];
 
+    // ---- 点击区（九宫格动作映射） ----
+    private TapZoneMap _tapZones = TapZoneMap.Default;
+    private readonly List<(Button Cell, PathShape Icon, TextBlock Label)> _tapCells = [];
+
     public MainWindow()
     {
         InitializeComponent();
@@ -158,6 +166,9 @@ public partial class MainWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         Drop += OnFileDrop;
         MouseMove += OnRootMouseMove;
+
+        BuildTapZones();       // 阅读页九宫格热区（按默认映射先建一份）
+        BuildTapZonePanel();   // 设置面板里的九宫格编辑器
     }
 
     // ---- 启动 / 关闭 ----
@@ -194,6 +205,11 @@ public partial class MainWindow : Window
         _theme = ReaderThemes.Find(themeName);
         SyncThemePanel();
         ApplyTheme();
+
+        string[]? zones = await _library.GetSettingAsync<string[]>(KeyTapZones);
+        _tapZones = TapZoneMap.FromStorage(zones);
+        BuildTapZones();
+        RefreshTapZonePanel();
 
         _loadingSettings = false;
         ApplyTypesetting();
@@ -432,6 +448,204 @@ public partial class MainWindow : Window
             label.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
         }
         ThemeNameLabel.Text = _theme.Name;
+    }
+
+    // ---- 点击区（九宫格动作映射：左列上一页 / 右列下一页 / 正中开合边栏，可自定义） ----
+
+    /// <summary>动作对应的图标资源键与界面名称。</summary>
+    private static (string Icon, string Label) TapActionLook(TapAction action) => action switch
+    {
+        TapAction.PrevPage => ("Ico.ChevL", "上一页"),
+        TapAction.NextPage => ("Ico.ChevR", "下一页"),
+        TapAction.ToggleChrome => ("Ico.Bars", "上下边栏"),
+        TapAction.AddBookmark => ("Ico.BookmarkPlus", "添加书签"),
+        _ => ("Ico.Slash", "无动作"),
+    };
+
+    /// <summary>
+    /// 阅读页九宫格热区：3 行 × 3 列等分版心，索引 = 行 * 3 + 列。
+    /// 上一页/下一页格额外带悬停浮出的圆形箭头（沿用 v2 原型的观感）。
+    /// </summary>
+    private void BuildTapZones()
+    {
+        TapZoneGrid.RowDefinitions.Clear();
+        TapZoneGrid.ColumnDefinitions.Clear();
+        for (int c = 0; c < TapZoneMap.Columns; c++)
+            TapZoneGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (int r = 0; r < TapZoneMap.Rows; r++)
+            TapZoneGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        TapZoneGrid.Children.Clear();
+        for (int i = 0; i < TapZoneMap.CellCount; i++)
+        {
+            var cell = new Grid
+            {
+                Background = Brushes.Transparent,   // 透明底也要参与命中测试
+                Tag = i,
+                // 九个格子统一 Hand：翻页热区原本就覆盖整页宽度，保持一致的指针观感
+                Cursor = Cursors.Hand,
+            };
+            Grid.SetRow(cell, i / TapZoneMap.Columns);
+            Grid.SetColumn(cell, i % TapZoneMap.Columns);
+
+            TapAction action = _tapZones[i];
+            if (action is TapAction.PrevPage or TapAction.NextPage)
+                cell.Children.Add(CreatePageHint(action == TapAction.PrevPage));
+
+            cell.MouseLeftButtonUp += OnTapZoneUp;
+            TapZoneGrid.Children.Add(cell);
+        }
+    }
+
+    /// <summary>悬停提示：对应边缘浮出的 44px 圆形箭头（纯装饰，不参与命中测试）。</summary>
+    private Border CreatePageHint(bool prev)
+    {
+        var icon = new PathShape
+        {
+            Width = 20,
+            Height = 20,
+            Data = (Geometry)FindResource(prev ? "Ico.ChevL" : "Ico.ChevR"),
+            Style = (Style)FindResource("IconPath"),
+        };
+        icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Ink.Text2");
+
+        var hint = new Border
+        {
+            Width = 44,
+            Height = 44,
+            CornerRadius = new CornerRadius(22),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = prev ? HorizontalAlignment.Left : HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(prev ? 36 : 0, 0, prev ? 0 : 36, 0),
+            IsHitTestVisible = false,
+            Child = icon,
+        };
+        hint.SetResourceReference(Border.BackgroundProperty, "Ink.Surface");
+        hint.SetResourceReference(Border.BorderBrushProperty, "Ink.Border");
+
+        // 悬停到本格才浮出（与原型一致：0 → 0.95）
+        var style = new Style(typeof(Border));
+        style.Setters.Add(new Setter(UIElement.OpacityProperty, 0d));
+        var hover = new DataTrigger
+        {
+            Value = true,
+            Binding = new Binding("IsMouseOver")
+            {
+                RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Grid), 1),
+            },
+        };
+        hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.95d));
+        style.Triggers.Add(hover);
+        hint.Style = style;
+        return hint;
+    }
+
+    /// <summary>设置面板的九宫格编辑器：每格一个按钮，点一下轮转到下一个动作。</summary>
+    private void BuildTapZonePanel()
+    {
+        TapZonePanel.Children.Clear();
+        _tapCells.Clear();
+
+        for (int i = 0; i < TapZoneMap.CellCount; i++)
+        {
+            int col = i % TapZoneMap.Columns;
+            var icon = new PathShape
+            {
+                Width = 16,
+                Height = 16,
+                Style = (Style)FindResource("IconPath"),   // Stroke 跟随 Button.Foreground
+            };
+            var label = new TextBlock
+            {
+                FontSize = 10.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            content.Children.Add(icon);
+            content.Children.Add(label);
+
+            var cell = new Button
+            {
+                Height = 52,
+                Padding = new Thickness(0),
+                Tag = i,
+                Cursor = Cursors.Hand,
+                Content = content,
+                // 3 列等分，列间 6px 缝
+                Margin = new Thickness(col == 0 ? 0 : 3, 0, col == 2 ? 0 : 3, 6),
+            };
+            cell.Click += OnTapZoneCellClick;
+
+            _tapCells.Add((cell, icon, label));
+            TapZonePanel.Children.Add(cell);
+        }
+    }
+
+    /// <summary>按当前映射刷新编辑器：已绑定 = accent-soft 底 + 强调色，空置 = surface 底 + 次要文字。</summary>
+    private void RefreshTapZonePanel()
+    {
+        for (int i = 0; i < _tapCells.Count; i++)
+        {
+            var (cell, icon, label) = _tapCells[i];
+            var (iconKey, text) = TapActionLook(_tapZones[i]);
+            bool bound = _tapZones.IsBound(i);
+
+            icon.Data = (Geometry)FindResource(iconKey);
+            label.Text = text;
+            label.FontWeight = bound ? FontWeights.SemiBold : FontWeights.Normal;
+            cell.SetResourceReference(Control.BackgroundProperty, bound ? "Ink.AccentSoft" : "Ink.Surface");
+            cell.SetResourceReference(Control.ForegroundProperty, bound ? "Ink.Accent" : "Ink.Text2");
+        }
+    }
+
+    private async void OnTapZoneCellClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: int index }) return;
+        await SetTapZoneAsync(_tapZones.Next(index));
+    }
+
+    private async void OnTapZoneReset(object sender, RoutedEventArgs e)
+    {
+        if (_tapZones.ToStorage().SequenceEqual(TapZoneMap.Default.ToStorage())) return;
+        await SetTapZoneAsync(TapZoneMap.Default);
+        ShowToast("点击区已恢复默认");
+    }
+
+    private async Task SetTapZoneAsync(TapZoneMap map)
+    {
+        _tapZones = map;
+        BuildTapZones();
+        RefreshTapZonePanel();
+        await _library.SaveSettingAsync(KeyTapZones, _tapZones.ToStorage());
+    }
+
+    /// <summary>点击阅读页九宫格：按该格映射执行动作。</summary>
+    private async void OnTapZoneUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Grid { Tag: int index }) return;
+        // 抽屉展开时内容区一律收起抽屉（Scrim 会先吃掉点击，这里再兜一层）
+        if (ReaderPanel.Visibility != Visibility.Visible || _drawerOpen || _ctx == null) return;
+
+        switch (_tapZones[index])
+        {
+            case TapAction.PrevPage:
+                // 已经用点击区把边栏打开并停住时，翻页即视为回到阅读态
+                if (_chromePinned) HideChrome(force: true);
+                await PrevPageAsync();
+                break;
+            case TapAction.NextPage:
+                if (_chromePinned) HideChrome(force: true);
+                await NextPageAsync();
+                break;
+            case TapAction.ToggleChrome:
+                ToggleChromeByTap();
+                break;
+            case TapAction.AddBookmark:
+                await AddBookmarkAtCurrentAsync();
+                break;
+        }
     }
 
     private void OnCycleTheme(object sender, RoutedEventArgs e)
@@ -899,9 +1113,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnZoneNextPage(object sender, MouseButtonEventArgs e) => await NextPageAsync();
-    private async void OnZonePrevPage(object sender, MouseButtonEventArgs e) => await PrevPageAsync();
-
     private async void OnChapterSelected(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressChapterSelection || _ctx == null || ChapterList.SelectedIndex < 0) return;
@@ -945,9 +1156,10 @@ public partial class MainWindow : Window
             _chromeTimer.Start();
     }
 
-    private void HideChrome()
+    private void HideChrome(bool force = false)
     {
-        if (_chromePinned || _drawerOpen) return;
+        if (!force && (_chromePinned || _drawerOpen)) return;
+        _chromePinned = false;
         _chromeVisible = false;
         ReaderPanel.Cursor = Cursors.None;
         FadeChrome(0);
@@ -958,6 +1170,21 @@ public partial class MainWindow : Window
             if (!_chromeVisible) { ChromeTop.IsHitTestVisible = false; ChromeBottom.IsHitTestVisible = false; }
         };
         t.Start();
+    }
+
+    /// <summary>点击区里的「开合上下边栏」：打开后停住不再自动隐匿，再点一次收起。</summary>
+    private void ToggleChromeByTap()
+    {
+        if (_chromeVisible)
+        {
+            _chromePinned = false;
+            HideChrome(force: true);
+        }
+        else
+        {
+            _chromePinned = true;
+            ShowChrome();
+        }
     }
 
     /// <summary>200ms 透明度 + 顶栏上浮 12px / 底栏下沉 10px（原型 chrome 动效）。</summary>
@@ -1066,7 +1293,10 @@ public partial class MainWindow : Window
         BookmarkEmpty.Visibility = vms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async void OnAddBookmark(object sender, RoutedEventArgs e)
+    private async void OnAddBookmark(object sender, RoutedEventArgs e) => await AddBookmarkAtCurrentAsync();
+
+    /// <summary>在当前页添加书签（顶栏按钮与点击区「添加书签」共用）。</summary>
+    private async Task AddBookmarkAtCurrentAsync()
     {
         if (_ctx == null) return;
         var ch = _ctx.Index.Chapters[_currentChapter];

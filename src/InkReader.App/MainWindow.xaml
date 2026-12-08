@@ -321,61 +321,10 @@
                 </controls:PageView.RenderTransform>
             </controls:PageView>
 
-            <!-- 翻页热区：左 30% / 右 70%，悬停浮出圆形箭头 -->
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*"/>
-                    <ColumnDefinition Width="7*"/>
-                </Grid.ColumnDefinitions>
-
-                <Grid Grid.Column="0" Cursor="Hand" MouseLeftButtonUp="OnZonePrevPage">
-                    <Rectangle Fill="Transparent"/>
-                    <Border Width="44" Height="44" CornerRadius="22"
-                            HorizontalAlignment="Left" VerticalAlignment="Center" Margin="36,0,0,0"
-                            Background="{DynamicResource Ink.Surface}"
-                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                            Effect="{DynamicResource Ink.Shadow1}" IsHitTestVisible="False">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Opacity" Value="0"/>
-                                <Style.Triggers>
-                                    <DataTrigger Value="True"
-                                                 Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}">
-                                        <Setter Property="Opacity" Value="0.95"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Path Style="{StaticResource IconPath}" Width="20" Height="20"
-                              Data="{StaticResource Ico.ChevL}"
-                              Stroke="{DynamicResource Ink.Text2}"/>
-                    </Border>
-                </Grid>
-
-                <Grid Grid.Column="1" Cursor="Hand" MouseLeftButtonUp="OnZoneNextPage">
-                    <Rectangle Fill="Transparent"/>
-                    <Border Width="44" Height="44" CornerRadius="22"
-                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,36,0"
-                            Background="{DynamicResource Ink.Surface}"
-                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                            Effect="{DynamicResource Ink.Shadow1}" IsHitTestVisible="False">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Opacity" Value="0"/>
-                                <Style.Triggers>
-                                    <DataTrigger Value="True"
-                                                 Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}">
-                                        <Setter Property="Opacity" Value="0.95"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Path Style="{StaticResource IconPath}" Width="20" Height="20"
-                              Data="{StaticResource Ico.ChevR}"
-                              Stroke="{DynamicResource Ink.Text2}"/>
-                    </Border>
-                </Grid>
-            </Grid>
+            <!-- 点击区：九宫格热区，动作由用户在「设置 · 点击区」里配置。
+                 默认左列上一页 / 右列下一页 / 正中格开合上下边栏；
+                 具体格子与悬停箭头在 BuildTapZones() 里按映射生成。 -->
+            <Grid x:Name="TapZoneGrid" Background="Transparent"/>
 
             <!-- ── 顶栏：居中悬浮胶囊 · 自动隐藏 ── -->
             <Border x:Name="ChromeTop" VerticalAlignment="Top" HorizontalAlignment="Center"
@@ -774,6 +723,22 @@
                                             Style="{StaticResource SoftButton}"
                                             Margin="6,0,6,0" HorizontalAlignment="Stretch"
                                             IsEnabled="False" Click="OnTtsPauseToggle"/>
+                                </StackPanel>
+
+                                <!-- 点击区：九宫格动作映射（索引 = 行 * 3 + 列） -->
+                                <StackPanel Margin="0,0,0,18">
+                                    <TextBlock Text="点击区" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,4"/>
+                                    <TextBlock FontSize="11" LineHeight="16" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Ink.Text2}" Opacity="0.8"
+                                               Margin="6,0,6,8"
+                                               Text="格子方位对应阅读页的上中下 / 左中右。点格子循环切换：上一页 → 下一页 → 上下边栏 → 添加书签 → 无动作。"/>
+                                    <UniformGrid x:Name="TapZonePanel" Columns="3" Margin="6,0,6,0"/>
+                                    <Button x:Name="TapZoneResetButton" Content="恢复默认"
+                                            Height="30" FontSize="12"
+                                            Foreground="{DynamicResource Ink.Accent}"
+                                            Margin="6,8,6,0" HorizontalAlignment="Right"
+                                            Click="OnTapZoneReset"/>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>

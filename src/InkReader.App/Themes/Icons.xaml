@@ -24,6 +24,10 @@
     <Geometry x:Key="Ico.Plus">M12 5v14M5 12h14</Geometry>
     <Geometry x:Key="Ico.Delete">M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6</Geometry>
     <Geometry x:Key="Ico.BookOpen">M2 5c3-1.5 6-1.5 8 0v14c-2-1.5-5-1.5-8 0zM22 5c-3-1.5-6-1.5-8 0v14c2-1.5 5-1.5 8 0z</Geometry>
+    <!-- 上下边栏（两条横杠）、添加书签、空置（圆圈斜线） -->
+    <Geometry x:Key="Ico.Bars">M3 5h18M3 19h18</Geometry>
+    <Geometry x:Key="Ico.BookmarkPlus">M7 4h10v16l-5-3.6L7 20zM9.6 9.4h4.8M12 7v4.8</Geometry>
+    <Geometry x:Key="Ico.Slash">M21 12a9 9 0 1 1 -18 0a9 9 0 1 1 18 0M6 18L18 6</Geometry>
 
     <!-- 图标 Path 通用样式：描边随所在按钮/容器的 Foreground -->
     <Style x:Key="IconPath" TargetType="Path">
