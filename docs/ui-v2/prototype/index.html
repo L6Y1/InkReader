@@ -534,7 +534,7 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
     <div class="chrome chrome-bottom" id="chromeBottom">
       <div class="chrome-bottom-pill">
         <input type="range" class="prog" id="prog" min="0" max="100" value="62" title="拖动跳转全书位置">
-        <span class="pageno-slot" id="pageNo">本章 1 / 3 · 62%</span>
+        <span class="pageno-slot" id="pageNo">1 / 3 · 62%</span>
       </div>
     </div>
 
@@ -1121,7 +1121,7 @@ function updateProgFill(){
 }
 function renderProg(){
   $('prog').min = 0; $('prog').max = 100; $('prog').value = BOOK_PCT;
-  $('pageNo').textContent = `本章 ${S.page+1} / ${PAGES.length} · ${BOOK_PCT}%`;
+  $('pageNo').textContent = `${S.page+1} / ${PAGES.length} · ${BOOK_PCT}%`;
   updateProgFill();
 }
 $('prog').addEventListener('input', e=>{
