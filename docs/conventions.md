@@ -7,6 +7,7 @@
 
 - `line-height = 字号 × 倍数`，**不是**字体自然行高 × 倍数（早期实现按后者导致行高偏松约 30%）。
 - 段间距 `0.55em`；空行折叠，不占视觉行；页首要预留章标题高度；正文首行与章标题重复时跳过。
+- 字距 `em` 值 → `字距 = 字号 × ems`，行宽另加 `字距 × 字符数`（`TextLayoutEngine.Measure` 第五参）。字距 / 字重 / 段距 / 正文边距改动必须**同时**传给 `WpfTextPager`（见 `EnsurePager`）与 `PageView`，否则分页断点与渲染会错位。折行「避头」规则允许一行多带 1 个字符（见 pitfalls 19）。
 - 相关文件：`src/InkReader.Core/Text/WpfTextPager.cs`、`src/InkReader.Core/Text/VisualLine.cs`、`src/InkReader.App/Controls/PageView.cs`。
 - CSS 几何映射：`max-width:860` → `Width={Binding ActualWidth, ElementName=ShelfBody} MaxWidth=860`；`aspect-ratio 2/3` → `AspectBox`；`auto-fill minmax(150px,1fr)` → `AutoFillPanel`。
 

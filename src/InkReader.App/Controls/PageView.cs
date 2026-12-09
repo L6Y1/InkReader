@@ -16,6 +16,10 @@ public sealed class PageView : Control
     private Typeface? _typeface;
     private double _lineHeight;
     private double _paragraphGap;
+    private double _letterSpacing;
+
+    /// <summary>字距路径的单字符绘制缓存（键 = 字符；字体 / 字号 / 字距 / 前景变化时整体失效）。</summary>
+    private readonly Dictionary<char, (FormattedText Glyph, double Width)> _charCache = [];
 
     static PageView()
     {
@@ -103,6 +107,20 @@ public sealed class PageView : Control
         set => SetValue(ParagraphGapEmsProperty, value);
     }
 
+    /// <summary>
+    /// 字间距（em，规范 v2.2 排版·字间距）：分页折行与渲染同口径
+    /// （每字符之后追加 em × 字号），大于 0 时走逐字符绘制路径。
+    /// </summary>
+    public static readonly DependencyProperty LetterSpacingEmsProperty = DependencyProperty.Register(
+        nameof(LetterSpacingEms), typeof(double), typeof(PageView),
+        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender, OnLayoutInvalidated));
+
+    public double LetterSpacingEms
+    {
+        get => (double)GetValue(LetterSpacingEmsProperty);
+        set => SetValue(LetterSpacingEmsProperty, value);
+    }
+
     public static readonly DependencyProperty PagePaddingProperty = DependencyProperty.Register(
         nameof(PagePadding), typeof(Thickness), typeof(PageView),
         new FrameworkPropertyMetadata(new Thickness(48, 48, 48, 48), FrameworkPropertyMetadataOptions.AffectsRender));
@@ -157,8 +175,9 @@ public sealed class PageView : Control
         }
     }
 
-    /// <summary>版心左边界（居中后的水平偏移）。</summary>
-    private double ContentLeft => (ActualWidth - ContentWidth) / 2;
+    /// <summary>版心左边界：在 PagePadding.Left/Right 圈出的内区中居中（左右边距不对称时同样成立）。</summary>
+    private double ContentLeft
+        => PagePadding.Left + (ActualWidth - PagePadding.Left - PagePadding.Right - ContentWidth) / 2;
 
     /// <summary>页内高亮起始下标（-1 关闭高亮）。</summary>
     public static readonly DependencyProperty HighlightStartProperty = DependencyProperty.Register(
@@ -196,7 +215,24 @@ public sealed class PageView : Control
     {
         var view = (PageView)d;
         view._typeface = null;
+        view._charCache.Clear();
         view.InvalidateVisual();
+    }
+
+    /// <summary>
+    /// 字重与前景不是本类的重载属性（走 Control 基类元数据），字体缓存失效要在这里补挂：
+    /// 字重换了 Typeface 就换了；前景换了单字符缓存的 FormattedText 颜色就错了。
+    /// </summary>
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (ReferenceEquals(e.Property, FontWeightProperty) ||
+            ReferenceEquals(e.Property, ForegroundProperty))
+        {
+            _typeface = null;
+            _charCache.Clear();
+            InvalidateVisual();
+        }
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -244,8 +280,7 @@ public sealed class PageView : Control
             if (y + _lineHeight > padT + maxH) break;
             double x = padL + line.Indent;
             DrawHighlight(dc, line, x, y, dpi);
-            var ft = TextLayoutEngine.Create(line.Text, _typeface!, FontSize, dpi, brush);
-            dc.DrawText(ft, new Point(x, y + Math.Max(0, (_lineHeight - ft.Height) / 2)));
+            DrawLine(dc, line.Text, x, y, dpi, brush);
             y += _lineHeight;
             if (line.ParagraphEnd) y += _paragraphGap;
         }
@@ -265,11 +300,14 @@ public sealed class PageView : Control
 
         int prefix = ovStart - lineStart;
         int ovLen = ovEnd - ovStart;
+        // 字距路径：前缀推进 = 自然宽 + 前缀字符数 × 字距（与 DrawLine 的推进一致）；
+        // 命中宽度不含末字符的追加字距（视觉上底色贴住最后一个字形即可）
         double offsetX = prefix > 0
-            ? TextLayoutEngine.Measure(line.Text.Substring(0, prefix), _typeface!, FontSize, dpi)
+            ? TextLayoutEngine.Measure(line.Text.Substring(0, prefix), _typeface!, FontSize, dpi, _letterSpacing)
             : 0;
         double width = TextLayoutEngine.Measure(
-            line.Text.Substring(prefix, ovLen), _typeface!, FontSize, dpi);
+            line.Text.Substring(prefix, ovLen), _typeface!, FontSize, dpi)
+                      + Math.Max(0, ovLen - 1) * _letterSpacing;
 
         dc.DrawRoundedRectangle(HighlightBrush, null,
             new Rect(x + offsetX, y + 1.5, width, _lineHeight - 3), 3, 3);
@@ -303,7 +341,7 @@ public sealed class PageView : Control
             // 与分页器一致的缩进规则：跨页续接的首段不缩进
             double indent = paragraphIndex == 0 && PageStartsMidParagraph ? 0 : indentW;
             var lines = TextLayoutEngine.WrapParagraphMapped(paragraph, _typeface!,
-                FontSize, dpi, maxW, indent);
+                FontSize, dpi, maxW, indent, _letterSpacing);
 
             for (int li = 0; li < lines.Count; li++)
             {
@@ -312,8 +350,7 @@ public sealed class PageView : Control
                 double x = padL + line.Indent;
                 var mapped = new VisualLine(line.Text, offset + line.SourceStart, line.Indent);
                 DrawHighlight(dc, mapped, x, y, dpi);
-                var ft = TextLayoutEngine.Create(line.Text, _typeface!, FontSize, dpi, brush);
-                dc.DrawText(ft, new Point(x, y + Math.Max(0, (_lineHeight - ft.Height) / 2)));
+                DrawLine(dc, line.Text, x, y, dpi, brush);
                 y += _lineHeight;
                 if (li == lines.Count - 1 && hasNewline) y += _paragraphGap;
             }
@@ -331,9 +368,33 @@ public sealed class PageView : Control
     {
         if (_typeface != null) return;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        _typeface = new Typeface(FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        _typeface = new Typeface(FontFamily, FontStyles.Normal, FontWeight, FontStretches.Normal);
         // CSS line-height 语义：行高 = 字号 × 倍数
         _lineHeight = FontSize * LineSpacing;
         _paragraphGap = FontSize * ParagraphGapEms;
+        _letterSpacing = FontSize * LetterSpacingEms;
+    }
+
+    /// <summary>绘制一行正文：字距为 0 走整行 FormattedText；大于 0 逐字符推进（与折行度量同口径）。</summary>
+    private void DrawLine(DrawingContext dc, string text, double x, double y, double dpi, Brush brush)
+    {
+        if (_letterSpacing <= 0)
+        {
+            var ft = TextLayoutEngine.Create(text, _typeface!, FontSize, dpi, brush);
+            dc.DrawText(ft, new Point(x, y + Math.Max(0, (_lineHeight - ft.Height) / 2)));
+            return;
+        }
+
+        foreach (char c in text)
+        {
+            if (!_charCache.TryGetValue(c, out var entry))
+            {
+                var glyph = TextLayoutEngine.Create(c.ToString(), _typeface!, FontSize, dpi, brush);
+                entry = (glyph, glyph.WidthIncludingTrailingWhitespace);
+                _charCache[c] = entry;
+            }
+            dc.DrawText(entry.Glyph, new Point(x, y + Math.Max(0, (_lineHeight - entry.Glyph.Height) / 2)));
+            x += entry.Width + _letterSpacing;
+        }
     }
 }

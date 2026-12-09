@@ -7,6 +7,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using InkReader.App.Controls;
 using InkReader.App.Services;
@@ -16,6 +17,7 @@ using InkReader.Core.IO;
 using InkReader.Core.Paging;
 using InkReader.Core.Search;
 using InkReader.Core.Settings;
+using Typo = InkReader.Core.Settings.Typography;
 using InkReader.Data.Models;
 using InkReader.Data.Services;
 using Microsoft.Win32;
@@ -87,6 +89,10 @@ public partial class MainWindow : Window
     private const string KeyPageHeader = "page.header";
     private const string KeyPageFooter = "page.footer";
     private const string KeyPageHfFontSize = "page.hfFontSize";
+    private const string KeyPageHeadCustom = "page.headCustom";
+    private const string KeyPageFootCustom = "page.footCustom";
+
+    // 排版自定义面板（UI 规范 v2.2 §4.3）：键位集中在 Core 的 Typography.StorageKeys
 
     private readonly LibraryService _library = LibraryService.OpenDefault();
     private readonly TtsService _tts = new();
@@ -96,7 +102,10 @@ public partial class MainWindow : Window
     private string _bookFileName = string.Empty;
     private WpfTextPager? _pager;
     private double _lastPagerWidth, _lastPagerHeight, _lastPagerDpi, _lastLineSpacing;
+    private double _lastLetterSpacing, _lastParaSpacing;
     private FontFamily? _lastFontFamily;
+    private FontWeight _lastFontWeight;
+    private Thickness _lastPagePadding;
     private int _lastIndent;
     private readonly Dictionary<int, IReadOnlyList<PageSlice>> _chapterPages = new();
     private readonly ObservableCollection<ChapterItemVm> _chapterItems = [];
@@ -163,6 +172,29 @@ public partial class MainWindow : Window
     // ---- 页眉页脚（running head / foot） ----
     private RunningHeadFoot _running = RunningHeadFoot.Default;
 
+    // ---- 排版自定义面板（规范 v2.2 §4.3） ----
+    private Typo _typo = new();
+    private int _fontIndex;
+    private string? _subPanel;   // null = 设置一级；"typo" / "voice" / "tap" = 二级
+
+    /// <summary>正文字体选项（规范 §4.3 同步基准表 5 项；Name 即持久化值，Stack 供渲染与「永」字预览）。</summary>
+    private static readonly (string Name, string Stack)[] BodyFonts =
+    [
+        ("LXGW WenKai", "LXGW WenKai, KaiTi, STKaiti, serif"),
+        ("KaiTi", "KaiTi, STKaiti, serif"),
+        ("SimSun", "SimSun, Source Han Serif SC, STSong, serif"),
+        ("Microsoft YaHei UI", "Microsoft YaHei UI, system-ui, sans-serif"),
+        ("DengXian", "DengXian, system-ui, sans-serif"),
+    ];
+
+    // ---- 二次确认对话框（排版重置） ----
+    private Action? _confirmAction;
+
+    // ---- 进度拖动回退提示（规范 v2.2 §3.5 跳转回退） ----
+    private readonly DispatcherTimer _jumpBackTimer;
+    private (long Global, int Chapter, int Page)? _jumpBackFrom;   // 拖动前的阅读位置
+    private bool _progressDragging;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -183,6 +215,15 @@ public partial class MainWindow : Window
             _toastTimer.Stop();
             FadeToast(0, () => Toast.Visibility = Visibility.Collapsed);
         };
+
+        // 回退提示 8s 自动消失（规范 v2.2：8 秒未操作自动消失）
+        _jumpBackTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _jumpBackTimer.Tick += (_, _) => HideJumpBack();
+
+        // 进度条拖动起止：拖动中页码槽只预览「目标 x%」，松手才真正跳页。
+        // 用 Thumb 事件而非 PreviewMouseUp：键盘微调不误触提交，与「普通翻页即消」不冲突。
+        ProgressSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnProgressDragStarted));
+        ProgressSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnProgressDragCommitted));
 
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -207,10 +248,11 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         BuildThemePanel();
+        BuildFontList();
 
         string? fontFamily = await _library.GetSettingAsync<string>(KeyFontFamily);
         if (!string.IsNullOrWhiteSpace(fontFamily))
-            SelectComboItem(FontCombo, fontFamily);
+            SelectFontByName(fontFamily, save: false);
 
         double? fontSize = await _library.GetSettingAsync<double>(KeyFontSize);
         FontSizeSlider.Value = fontSize is > 0 ? Math.Clamp(fontSize.Value, MinFontSize, MaxFontSize) : 19;
@@ -221,6 +263,12 @@ public partial class MainWindow : Window
 
         int? indent = await _library.GetSettingAsync<int>(KeyIndent);
         IndentToggle.IsChecked = indent != 0;
+
+        // 排版自定义面板（规范 v2.2）：全部键位逐项回读，损坏项由模型回退默认
+        var rows = new List<KeyValuePair<string, string?>>();
+        foreach (string key in Typo.StorageKeys)
+            rows.Add(new(key, await _library.GetSettingAsync<string>(key)));
+        _typo = Typo.FromStorage(rows);
 
         int? rate = await _library.GetSettingAsync<int>(KeyTtsRate);
         TtsRateSlider.Value = Math.Clamp(rate ?? 0, -10, 10);
@@ -245,12 +293,16 @@ public partial class MainWindow : Window
         string? head = await _library.GetSettingAsync<string>(KeyPageHeader);
         string? foot = await _library.GetSettingAsync<string>(KeyPageFooter);
         double? hfSize = await _library.GetSettingAsync<double>(KeyPageHfFontSize);
-        _running = RunningHeadFoot.FromStorage(head, foot, hfSize);
+        string? headCustom = await _library.GetSettingAsync<string>(KeyPageHeadCustom);
+        string? footCustom = await _library.GetSettingAsync<string>(KeyPageFootCustom);
+        _running = RunningHeadFoot.FromStorage(head, foot, hfSize, headCustom, footCustom);
         SyncRunningPanel();
         ApplyRunning();
+        SyncTypoPanel();
 
         _loadingSettings = false;
         ApplyTypesetting();
+        ApplyTypo();
         await RefreshShelfAsync();
 
 #if DEBUG
@@ -685,9 +737,9 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---- 页眉页脚（UI 规范 v2 §3.7：竖向恒定占比 5 / 90 / 5，chrome 浮现时淡出） ----
+    // ---- 页眉页脚（UI 规范 v2 §3.7 + v2.2 §4.3 排版面板）：竖向恒定占比 5 / 90 / 5，chrome 浮现时淡出 ----
 
-    /// <summary>把当前设置落到控件：字号、显隐、文本与几何。</summary>
+    /// <summary>把当前设置落到控件：字号、显隐、内容、对齐、内边距与发丝线。</summary>
     private void ApplyRunning()
     {
         if (Page == null || RunningHead == null) return;
@@ -695,16 +747,44 @@ public partial class MainWindow : Window
         RunningHeadText.FontSize = _running.FontSize;
         RunningFootLeft.FontSize = _running.FontSize;
         RunningFootRight.FontSize = _running.FontSize;
+        RunningFootSingle.FontSize = _running.FontSize;
 
         // 隐藏时只收起内容，行高仍由 5* / 90* / 5* 决定 —— 正文区高度不变，不触发重排
         RunningHead.Visibility = _running.HeadVisible ? Visibility.Visible : Visibility.Collapsed;
         RunningFoot.Visibility = _running.FootVisible ? Visibility.Visible : Visibility.Collapsed;
 
+        // 对齐：页眉三档；页脚四档（两侧分列 = 双列布局，其余由单行承接）
+        RunningHeadText.HorizontalAlignment = _typo.HeadAlign switch
+        {
+            HeadAlign.Center => HorizontalAlignment.Center,
+            HeadAlign.Right => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Left,
+        };
+        bool split = _typo.FootAlign == FootAlign.Split;
+        RunningFootLeft.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        RunningFootRight.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        RunningFootSingle.Visibility = split ? Visibility.Collapsed : Visibility.Visible;
+        RunningFootSingle.HorizontalAlignment = _typo.FootAlign switch
+        {
+            FootAlign.Center => HorizontalAlignment.Center,
+            FootAlign.Right => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Left,
+        };
+
+        // 内边距（文字与发丝线的间距）与发丝线显隐（排版·分隔线）
+        RunningHead.Padding = new Thickness(_typo.HfMl, _typo.HeadMt, _typo.HfMr, _typo.HeadMb);
+        RunningFoot.Padding = new Thickness(_typo.HfMl, _typo.FootMt, _typo.HfMr, _typo.FootMb);
+        RunningHead.BorderThickness = new Thickness(0, 0, 0, _typo.Divider ? 1 : 0);
+        RunningFoot.BorderThickness = new Thickness(0, _typo.Divider ? 1 : 0, 0, 0);
+
         UpdateRunningTexts();
         UpdateRunningBands();
     }
 
-    /// <summary>页眉页脚文本：页码随翻页实时更新，进度与底栏滑块同源。</summary>
+    /// <summary>
+    /// 页眉页脚文本：页码随翻页实时更新，进度与底栏滑块同源；
+    /// 自定义模板走占位符填充（中英文花括号均识别，输入即渲染）。
+    /// </summary>
     private void UpdateRunningTexts()
     {
         if (RunningHeadText == null) return;
@@ -713,6 +793,7 @@ public partial class MainWindow : Window
             RunningHeadText.Text = string.Empty;
             RunningFootLeft.Text = string.Empty;
             RunningFootRight.Text = string.Empty;
+            RunningFootSingle.Text = string.Empty;
             return;
         }
 
@@ -721,23 +802,48 @@ public partial class MainWindow : Window
         {
             RunningHeadMode.Chapter => chapter,
             RunningHeadMode.BookAndChapter => $"{_bookFileName} · {chapter}",
+            RunningHeadMode.Custom => FillTemplate(_running.HeadCustom, chapter),
             _ => string.Empty,
         };
 
-        if (_running.FootShowsPage &&
-            _chapterPages.TryGetValue(_currentChapter, out var pages) && pages.Count > 0)
+        int pageNo = 0, pageCount = 0;
+        if (_chapterPages.TryGetValue(_currentChapter, out var pages) && pages.Count > 0)
         {
-            int n = Math.Clamp(_currentPage, 0, pages.Count - 1) + 1;
-            RunningFootLeft.Text = $"本章 {n} / {pages.Count} 页";
+            pageCount = pages.Count;
+            pageNo = Math.Clamp(_currentPage, 0, pages.Count - 1) + 1;
+        }
+        string pagePart = _running.FootShowsPage && pageCount > 0
+            ? $"本章 {pageNo} / {pageCount} 页" : string.Empty;
+        string progressPart = _running.FootShowsProgress
+            ? $"全书 {ProgressSlider.Value:0}%" : string.Empty;
+
+        if (_typo.FootAlign == FootAlign.Split)
+        {
+            RunningFootLeft.Text = pagePart;
+            RunningFootRight.Text = progressPart;
+            RunningFootSingle.Text = string.Empty;
         }
         else
         {
             RunningFootLeft.Text = string.Empty;
+            RunningFootRight.Text = string.Empty;
+            RunningFootSingle.Text = _running.Foot == RunningFootMode.Custom
+                ? FillTemplate(_running.FootCustom, chapter)
+                : string.Join(" · ", new[] { pagePart, progressPart }.Where(s => s.Length > 0));
         }
+    }
 
-        RunningFootRight.Text = _running.FootShowsProgress
-            ? $"全书 {ProgressSlider.Value:0}%"
-            : string.Empty;
+    /// <summary>占位符填充：进度与底栏滑块同源；页码取本章第 N / 共 M。</summary>
+    private string FillTemplate(string template, string chapter)
+    {
+        int pageNo = 0, pageCount = 0;
+        if (_ctx != null && _chapterPages.TryGetValue(_currentChapter, out var pages) && pages.Count > 0)
+        {
+            pageCount = pages.Count;
+            pageNo = Math.Clamp(_currentPage, 0, pageCount - 1) + 1;
+        }
+        return RunningHeadFoot.FillPlaceholders(template, _bookFileName, chapter,
+            pageNo, pageCount, $"{ProgressSlider.Value:0}%");
     }
 
     /// <summary>页眉页脚宽度 = 版心宽：发丝线必须与正文等宽（原型 .page-inner 限 40em）。</summary>
@@ -757,12 +863,23 @@ public partial class MainWindow : Window
 
         HeadChapter.IsChecked = _running.Head == RunningHeadMode.Chapter;
         HeadBookChapter.IsChecked = _running.Head == RunningHeadMode.BookAndChapter;
+        HeadCustom.IsChecked = _running.Head == RunningHeadMode.Custom;
         HeadNone.IsChecked = _running.Head == RunningHeadMode.Hidden;
+        HeadCustomRow.Visibility = _running.Head == RunningHeadMode.Custom
+            ? Visibility.Visible : Visibility.Collapsed;
+        // 只在文本真不同时回写：避免每次同步都重置输入光标（打字过程中不调本方法）
+        if (!string.Equals(HeadCustomBox.Text, _running.HeadCustom, StringComparison.Ordinal))
+            HeadCustomBox.Text = _running.HeadCustom;
 
         FootFull.IsChecked = _running.Foot == RunningFootMode.PageAndProgress;
         FootPage.IsChecked = _running.Foot == RunningFootMode.PageOnly;
         FootProgress.IsChecked = _running.Foot == RunningFootMode.ProgressOnly;
+        FootCustom.IsChecked = _running.Foot == RunningFootMode.Custom;
         FootNone.IsChecked = _running.Foot == RunningFootMode.Hidden;
+        FootCustomRow.Visibility = _running.Foot == RunningFootMode.Custom
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (!string.Equals(FootCustomBox.Text, _running.FootCustom, StringComparison.Ordinal))
+            FootCustomBox.Text = _running.FootCustom;
 
         PhSize10.IsChecked = Math.Abs(_running.FontSize - 10) < 0.01;
         PhSize11.IsChecked = Math.Abs(_running.FontSize - 11) < 0.01;
@@ -774,6 +891,9 @@ public partial class MainWindow : Window
         if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
         if (!RunningHeadFoot.TryParseHead(tag, out var mode)) return;
         await SetRunningAsync(_running.WithHead(mode));
+        if (HeadCustomRow != null)
+            HeadCustomRow.Visibility = mode == RunningHeadMode.Custom
+                ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OnRunningFootChecked(object sender, RoutedEventArgs e)
@@ -781,6 +901,9 @@ public partial class MainWindow : Window
         if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
         if (!RunningHeadFoot.TryParseFoot(tag, out var mode)) return;
         await SetRunningAsync(_running.WithFoot(mode));
+        if (FootCustomRow != null)
+            FootCustomRow.Visibility = mode == RunningFootMode.Custom
+                ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OnRunningSizeChecked(object sender, RoutedEventArgs e)
@@ -791,9 +914,27 @@ public partial class MainWindow : Window
         await SetRunningAsync(_running.WithFontSize(size));
     }
 
+    /// <summary>自定义模板输入即渲染（规范 v2.2 §4.3）：每敲一个字符立即重填页眉/页脚。</summary>
+    private void OnHeadCustomChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingSettings || _running.Head != RunningHeadMode.Custom) return;
+        _running = _running.WithHeadCustom(HeadCustomBox.Text);
+        UpdateRunningTexts();
+        _ = _library.SaveSettingAsync(KeyPageHeadCustom, _running.HeadCustom);
+    }
+
+    private void OnFootCustomChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingSettings || _running.Foot != RunningFootMode.Custom) return;
+        _running = _running.WithFootCustom(FootCustomBox.Text);
+        UpdateRunningTexts();
+        _ = _library.SaveSettingAsync(KeyPageFootCustom, _running.FootCustom);
+    }
+
     private async Task SetRunningAsync(RunningHeadFoot next)
     {
         if (next.Head == _running.Head && next.Foot == _running.Foot &&
+            next.HeadCustom == _running.HeadCustom && next.FootCustom == _running.FootCustom &&
             Math.Abs(next.FontSize - _running.FontSize) < 0.01) return;
 
         _running = next;
@@ -861,16 +1002,374 @@ public partial class MainWindow : Window
         _ = _library.SaveSettingAsync(KeyIndent, IndentToggle.IsChecked == true ? 2 : 0);
     }
 
-    private void OnFontChanged(object sender, SelectionChangedEventArgs e)
+    // ---- 排版自定义面板（规范 v2.2 §4.3）：正文字体选项列表 + 版面类设置 ----
+
+    /// <summary>正文字体列表（原型 .font-list）：每行「名称 + 永字实时预览」，选中态 accent 边框 + soft 底。</summary>
+    private void BuildFontList()
     {
-        if (_loadingSettings) return;
-        ApplyTypesetting();
-        string name = SelectedFontName();
-        if (name.Length > 0) _ = _library.SaveSettingAsync(KeyFontFamily, name);
+        FontListPanel.Children.Clear();
+        for (int i = 0; i < BodyFonts.Length; i++)
+        {
+            var (name, stack) = BodyFonts[i];
+            var preview = new TextBlock
+            {
+                Text = "永",
+                FontFamily = new FontFamily(stack),
+                FontSize = 17,
+                Margin = new Thickness(0, 0, 12, 0),
+                HorizontalAlignment = HorizontalAlignment.Right,
+            };
+            var label = new TextBlock { Text = FontDisplayName(name), FontSize = 13 };
+            var row = new Button
+            {
+                Height = 36,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 0, 6),
+                Cursor = Cursors.Hand,
+                Content = new DockPanel { LastChildFill = false },
+            };
+            DockPanel.SetDock(preview, Dock.Right);
+            var content = (DockPanel)row.Content;
+            content.Children.Add(preview);
+            content.Children.Add(label);
+            row.Click += OnFontRowClick;
+            FontListPanel.Children.Add(row);
+        }
+        RefreshFontList();
     }
 
-    private string SelectedFontName()
-        => (FontCombo.SelectedItem as ComboBoxItem)?.Content as string ?? string.Empty;
+    private static string FontDisplayName(string name) => name switch
+    {
+        "LXGW WenKai" => "霞鹜文楷",
+        "KaiTi" => "楷体",
+        "SimSun" => "宋体",
+        "Microsoft YaHei UI" => "微软雅黑",
+        _ => "等线",
+    };
+
+    private void RefreshFontList()
+    {
+        for (int i = 0; i < FontListPanel.Children.Count && i < BodyFonts.Length; i++)
+        {
+            var row = (Button)FontListPanel.Children[i];
+            bool on = i == _fontIndex;
+            row.SetResourceReference(Control.BackgroundProperty, on ? "Ink.AccentSoft" : "Ink.Surface");
+            row.BorderBrush = null;
+            if (on)
+            {
+                row.BorderThickness = new Thickness(1);
+                row.SetResourceReference(Control.BorderBrushProperty, "Ink.Accent");
+            }
+            else
+            {
+                row.BorderThickness = new Thickness(1);
+                row.SetResourceReference(Control.BorderBrushProperty, "Ink.Border");
+            }
+            row.SetResourceReference(Control.ForegroundProperty, on ? "Ink.Accent" : "Ink.Text");
+            if (row.Content is DockPanel panel &&
+                panel.Children.Count > 1 && panel.Children[1] is TextBlock label)
+                label.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
+    private void OnFontRowClick(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        int index = FontListPanel.Children.IndexOf(sender as UIElement);
+        if (index < 0 || index == _fontIndex) return;
+        _fontIndex = index;
+        RefreshFontList();
+        ApplyTypesetting();
+        _ = _library.SaveSettingAsync(KeyFontFamily, BodyFonts[_fontIndex].Name);
+    }
+
+    private void SelectFontByName(string name, bool save)
+    {
+        _fontIndex = Array.FindIndex(BodyFonts, f => f.Name == name);
+        if (_fontIndex < 0) _fontIndex = 0;
+        RefreshFontList();
+        if (save) _ = _library.SaveSettingAsync(KeyFontFamily, BodyFonts[_fontIndex].Name);
+    }
+
+    private string SelectedFontStack()
+        => BodyFonts[Math.Clamp(_fontIndex, 0, BodyFonts.Length - 1)].Stack;
+
+    // ---- 排版面板：对齐 / 边距 / 分隔线 / 字距 / 段距 / 字重（全部即时作用于版心） ----
+
+    private async void OnHeadAlignChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
+        if (!Typo.TryParseHeadAlign(tag, out var align)) return;
+        _typo.HeadAlign = align;
+        ApplyRunning();
+        await _library.SaveSettingAsync(Typo.KeyHeadAlign, Typo.ToId(align));
+    }
+
+    private async void OnFootAlignChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not RadioButton { Tag: string tag }) return;
+        if (!Typo.TryParseFootAlign(tag, out var align)) return;
+        _typo.FootAlign = align;
+        ApplyRunning();
+        await _library.SaveSettingAsync(Typo.KeyFootAlign, Typo.ToId(align));
+    }
+
+    /// <summary>页眉/页脚上下边距与分隔线左右内缩：一处 handler 按 Tag 分发（页眉页脚共用）。</summary>
+    private async void OnTypoMarginChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingSettings || Page == null) return;
+        double value = Math.Round(e.NewValue, MidpointRounding.AwayFromZero);
+        string key = sender switch
+        {
+            Slider { Name: "HeadMtSlider" } => Typo.KeyHeadMt,
+            Slider { Name: "HeadMbSlider" } => Typo.KeyHeadMb,
+            Slider { Name: "FootMtSlider" } => Typo.KeyFootMt,
+            Slider { Name: "FootMbSlider" } => Typo.KeyFootMb,
+            Slider { Name: "HfMlSlider" } => Typo.KeyHfMl,
+            Slider { Name: "HfMrSlider" } => Typo.KeyHfMr,
+            _ => string.Empty,
+        };
+        switch (key)
+        {
+            case Typo.KeyHeadMt: _typo.HeadMt = value; break;
+            case Typo.KeyHeadMb: _typo.HeadMb = value; break;
+            case Typo.KeyFootMt: _typo.FootMt = value; break;
+            case Typo.KeyFootMb: _typo.FootMb = value; break;
+            case Typo.KeyHfMl: _typo.HfMl = value; break;
+            case Typo.KeyHfMr: _typo.HfMr = value; break;
+            default: return;
+        }
+        SetSliderLabels();
+        ApplyRunning();
+        await _library.SaveSettingAsync(key, value.ToString(
+            System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private async void OnBodyMarginChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingSettings || Page == null) return;
+        double value = Math.Round(e.NewValue, MidpointRounding.AwayFromZero);
+        switch (sender)
+        {
+            case Slider { Name: "BodyMtSlider" }: _typo.BodyMt = value; break;
+            case Slider { Name: "BodyMbSlider" }: _typo.BodyMb = value; break;
+            case Slider { Name: "BodyMlSlider" }: _typo.BodyMl = value; break;
+            case Slider { Name: "BodyMrSlider" }: _typo.BodyMr = value; break;
+            default: return;
+        }
+        SetSliderLabels();
+        ApplyTypo();
+        await _library.SaveSettingAsync(((Slider)sender).Name == "BodyMtSlider" ? Typo.KeyBodyMt
+            : ((Slider)sender).Name == "BodyMbSlider" ? Typo.KeyBodyMb
+            : ((Slider)sender).Name == "BodyMlSlider" ? Typo.KeyBodyMl
+            : Typo.KeyBodyMr, value.ToString(
+            System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private async void OnDividerToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || Page == null) return;
+        _typo.Divider = DividerToggle.IsChecked == true;
+        ApplyRunning();
+        await _library.SaveSettingAsync(Typo.KeyDivider, _typo.Divider ? "1" : "0");
+    }
+
+    private async void OnLetterSpacingChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingSettings || Page == null) return;
+        _typo.LetterSpacing = Math.Round(e.NewValue, 2);
+        LetterSpacingLabel.Text = $"{_typo.LetterSpacing:0.00}";
+        ApplyTypo();
+        await _library.SaveSettingAsync(Typo.KeyLetterSpacing, _typo.LetterSpacing.ToString(
+            System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private async void OnParaSpacingChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingSettings || Page == null) return;
+        _typo.ParaSpacing = Math.Round(e.NewValue, 2);
+        ParaSpacingLabel.Text = $"{_typo.ParaSpacing:0.00}";
+        ApplyTypo();
+        await _library.SaveSettingAsync(Typo.KeyParaSpacing, _typo.ParaSpacing.ToString(
+            System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private async void OnWeightChecked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || Page == null) return;
+        if (sender is not RadioButton { Tag: string tag } ||
+            !int.TryParse(tag, out int weight)) return;
+        _typo.FontWeight = Typo.SnapWeight(tag);
+        ApplyTypo();
+        await _library.SaveSettingAsync(Typo.KeyFontWeight,
+            _typo.FontWeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>全部数值滑块的角标（值变了角标同步；SyncTypoPanel 里统一回写）。</summary>
+    private void SetSliderLabels()
+    {
+        HeadMtLabel.Text = $"{_typo.HeadMt:0}";
+        HeadMbLabel.Text = $"{_typo.HeadMb:0}";
+        FootMtLabel.Text = $"{_typo.FootMt:0}";
+        FootMbLabel.Text = $"{_typo.FootMb:0}";
+        HfMlLabel.Text = $"{_typo.HfMl:0}";
+        HfMrLabel.Text = $"{_typo.HfMr:0}";
+        BodyMtLabel.Text = $"{_typo.BodyMt:0}";
+        BodyMbLabel.Text = $"{_typo.BodyMb:0}";
+        BodyMlLabel.Text = $"{_typo.BodyMl:0}";
+        BodyMrLabel.Text = $"{_typo.BodyMr:0}";
+        LetterSpacingLabel.Text = $"{_typo.LetterSpacing:0.00}";
+        ParaSpacingLabel.Text = $"{_typo.ParaSpacing:0.00}";
+    }
+
+    /// <summary>控件选中态/数值回写（加载、重置、探针共用；_loadingSettings 期间不回写文本框）。</summary>
+    private void SyncTypoPanel()
+    {
+        if (HaLeft == null) return;
+
+        HaLeft.IsChecked = _typo.HeadAlign == HeadAlign.Left;
+        HaCenter.IsChecked = _typo.HeadAlign == HeadAlign.Center;
+        HaRight.IsChecked = _typo.HeadAlign == HeadAlign.Right;
+        FaSplit.IsChecked = _typo.FootAlign == FootAlign.Split;
+        FaLeft.IsChecked = _typo.FootAlign == FootAlign.Left;
+        FaCenter.IsChecked = _typo.FootAlign == FootAlign.Center;
+        FaRight.IsChecked = _typo.FootAlign == FootAlign.Right;
+
+        HeadMtSlider.Value = _typo.HeadMt;
+        HeadMbSlider.Value = _typo.HeadMb;
+        FootMtSlider.Value = _typo.FootMt;
+        FootMbSlider.Value = _typo.FootMb;
+        HfMlSlider.Value = _typo.HfMl;
+        HfMrSlider.Value = _typo.HfMr;
+        BodyMtSlider.Value = _typo.BodyMt;
+        BodyMbSlider.Value = _typo.BodyMb;
+        BodyMlSlider.Value = _typo.BodyMl;
+        BodyMrSlider.Value = _typo.BodyMr;
+        LetterSpacingSlider.Value = _typo.LetterSpacing;
+        ParaSpacingSlider.Value = _typo.ParaSpacing;
+        DividerToggle.IsChecked = _typo.Divider;
+
+        Wt300.IsChecked = _typo.FontWeight == 300;
+        Wt400.IsChecked = _typo.FontWeight == 400;
+        Wt500.IsChecked = _typo.FontWeight == 500;
+        Wt600.IsChecked = _typo.FontWeight == 600;
+
+        // 自定义模板文本框由 SyncRunningPanel 统一回写（仅在与当前值不同时）
+        SetSliderLabels();
+        SyncRunningPanel();
+    }
+
+    // ---- 设置一级 / 二级导航（规范 v2.2 §4.3） ----
+
+    private void OpenSub(string id)
+    {
+        SetHome.Visibility = Visibility.Collapsed;
+        SubTypo.Visibility = id == "typo" ? Visibility.Visible : Visibility.Collapsed;
+        SubVoice.Visibility = id == "voice" ? Visibility.Visible : Visibility.Collapsed;
+        SubTap.Visibility = id == "tap" ? Visibility.Visible : Visibility.Collapsed;
+        _subPanel = id;
+        PanelSet.ScrollToTop();
+    }
+
+    private void CloseSub()
+    {
+        if (_subPanel == null || SetHome == null) return;   // XAML 加载期防御
+        SetHome.Visibility = Visibility.Visible;
+        SubTypo.Visibility = Visibility.Collapsed;
+        SubVoice.Visibility = Visibility.Collapsed;
+        SubTap.Visibility = Visibility.Collapsed;
+        _subPanel = null;
+        PanelSet.ScrollToTop();
+    }
+
+    private void OnOpenTypoSub(object sender, RoutedEventArgs e) => OpenSub("typo");
+
+    private void OnOpenVoiceSub(object sender, RoutedEventArgs e) => OpenSub("voice");
+
+    private void OnOpenTapSub(object sender, RoutedEventArgs e) => OpenSub("tap");
+
+    private void OnBackToSetHome(object sender, RoutedEventArgs e) => CloseSub();
+
+    // ---- 二次确认对话框（排版重置；遮罩 + 卡片，Esc / 点遮罩可取消，不用 MessageBox） ----
+
+    private void AskConfirm(string title, string body, string okText, Action onOk)
+    {
+        ConfirmTitle.Text = title;
+        ConfirmBody.Text = body;
+        ConfirmOk.Content = okText;
+        _confirmAction = onOk;
+        ConfirmOverlay.Visibility = Visibility.Visible;
+        ConfirmOverlay.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)));
+        ConfirmCardScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        ConfirmCardScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    private void CloseConfirm()
+    {
+        if (ConfirmOverlay.Visibility != Visibility.Visible) return;
+        var anim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(150));
+        anim.Completed += (_, _) =>
+        {
+            if (ConfirmOverlay.Opacity == 0) ConfirmOverlay.Visibility = Visibility.Collapsed;
+        };
+        ConfirmOverlay.BeginAnimation(OpacityProperty, anim);
+        _confirmAction = null;
+    }
+
+    private void OnConfirmOk(object sender, RoutedEventArgs e)
+    {
+        Action? action = _confirmAction;
+        CloseConfirm();
+        action?.Invoke();
+    }
+
+    private void OnConfirmCancel(object sender, RoutedEventArgs e) => CloseConfirm();
+
+    private void OnConfirmMaskClick(object sender, MouseButtonEventArgs e)
+    {
+        // 点在卡片外（遮罩本体）才取消；点卡片冒泡上来不算
+        if (e.OriginalSource == ConfirmOverlay) CloseConfirm();
+    }
+
+    // ---- 恢复默认排版（全部排版项含正文字体回初始值，控件选中态同步） ----
+
+    private void OnResetTypo(object sender, RoutedEventArgs e)
+    {
+        AskConfirm("恢复默认排版？",
+            "页眉页脚、分隔线、正文边距、字体与间距的全部排版设置将恢复初始状态。",
+            "恢复默认", ResetTypoToDefault);
+    }
+
+    private async void ResetTypoToDefault()
+    {
+        _typo = new Typo();
+        _running = RunningHeadFoot.Default;
+        _lineSpacing = 1.7;
+        SelectFontByName(BodyFonts[0].Name, save: false);
+        IndentToggle.IsChecked = true;
+
+        SyncTypoPanel();
+        SyncRunningPanel();
+        ApplyRunning();
+        ApplyTypesetting();
+        ApplyTypo();
+
+        await _library.SaveSettingAsync(KeyLineSpacing, _lineSpacing);
+        await _library.SaveSettingAsync(KeyIndent, 2);
+        await _library.SaveSettingAsync(KeyFontFamily, BodyFonts[0].Name);
+        await _library.SaveSettingAsync(KeyPageHeader, RunningHeadFoot.ToId(_running.Head));
+        await _library.SaveSettingAsync(KeyPageFooter, RunningHeadFoot.ToId(_running.Foot));
+        await _library.SaveSettingAsync(KeyPageHfFontSize, _running.FontSize);
+        await _library.SaveSettingAsync(KeyPageHeadCustom, _running.HeadCustom);
+        await _library.SaveSettingAsync(KeyPageFootCustom, _running.FootCustom);
+        foreach (var (key, value) in _typo.ToStorage())
+            await _library.SaveSettingAsync(key, value);
+
+        ShowToast("排版已恢复默认");
+    }
 
     private void OnTtsRateChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -880,24 +1379,32 @@ public partial class MainWindow : Window
         if (!_loadingSettings) _ = _library.SaveSettingAsync(KeyTtsRate, (int)e.NewValue);
     }
 
-    private static void SelectComboItem(ComboBox combo, string value)
-    {
-        foreach (var item in combo.Items.OfType<ComboBoxItem>())
-        {
-            if (Equals(item.Content, value)) { combo.SelectedItem = item; return; }
-        }
-    }
-
     private void ApplyTypesetting()
     {
         if (Page == null) return;
         Page.FontSize = FontSizeSlider.Value;
         Page.LineSpacing = _lineSpacing;
         Page.ParagraphIndentChars = IndentToggle.IsChecked == true ? 2 : 0;
-        string fontName = SelectedFontName();
-        if (fontName.Length > 0) Page.FontFamily = new FontFamily(fontName);
+        Page.FontFamily = new FontFamily(SelectedFontStack());
         InvalidatePager();
         UpdateRunningBands();   // 字号变了，版心宽度（40em）跟着变，页眉页脚发丝线要重算
+    }
+
+    /// <summary>排版二级面板的版面类设置落到版心：字距 / 段距 / 字重 / 正文四向边距，改完重排。</summary>
+    private void ApplyTypo()
+    {
+        if (Page == null) return;
+        Page.LetterSpacingEms = _typo.LetterSpacing;
+        Page.ParagraphGapEms = _typo.ParaSpacing;
+        Page.FontWeight = _typo.FontWeight switch
+        {
+            300 => FontWeights.Light,
+            500 => FontWeights.Medium,
+            600 => FontWeights.SemiBold,
+            _ => FontWeights.Normal,
+        };
+        Page.PagePadding = new Thickness(_typo.BodyMl, _typo.BodyMt, _typo.BodyMr, _typo.BodyMb);
+        InvalidatePager();
     }
 
     private void OnFontIncrease(object sender, RoutedEventArgs e)
@@ -1048,7 +1555,10 @@ public partial class MainWindow : Window
             width != _lastPagerWidth || height != _lastPagerHeight ||
             dpi != _lastPagerDpi || Page.FontSize != _pager.FontSize ||
             Page.LineSpacing != _lastLineSpacing || Page.FontFamily != _lastFontFamily ||
-            Page.ParagraphIndentChars != _lastIndent)
+            Page.ParagraphIndentChars != _lastIndent ||
+            Page.LetterSpacingEms != _lastLetterSpacing ||
+            Page.ParagraphGapEms != _lastParaSpacing ||
+            Page.FontWeight != _lastFontWeight || Page.PagePadding != _lastPagePadding)
         {
             // 首页为章标题预留空间：标题行高 + 1.6em 留白，与 PageView.OnRender 同口径
             var displayTypeface = new Typeface(Page.DisplayFontFamily,
@@ -1059,13 +1569,18 @@ public partial class MainWindow : Window
 
             _pager = new WpfTextPager(Page.FontFamily, Page.FontSize, Page.LineSpacing,
                 width, height, dpi, Page.ParagraphIndentChars,
-                Page.FontSize * Page.ParagraphGapEms, firstPageReserve);
+                Page.FontSize * Page.ParagraphGapEms, firstPageReserve,
+                Page.FontSize * Page.LetterSpacingEms, Page.FontWeight);
             _lastPagerWidth = width;
             _lastPagerHeight = height;
             _lastPagerDpi = dpi;
             _lastLineSpacing = Page.LineSpacing;
             _lastFontFamily = Page.FontFamily;
             _lastIndent = Page.ParagraphIndentChars;
+            _lastLetterSpacing = Page.LetterSpacingEms;
+            _lastParaSpacing = Page.ParagraphGapEms;
+            _lastFontWeight = Page.FontWeight;
+            _lastPagePadding = Page.PagePadding;
             _chapterPages.Clear();
         }
         return _pager;
@@ -1243,6 +1758,7 @@ public partial class MainWindow : Window
     private async Task NextPageAsync()
     {
         if (_ctx == null) return;
+        HideJumpBack();   // 普通翻页后回退提示立即消失（规范 v2.2 §3.5）
         _pendingHighlight = null;
         if (_chapterPages.TryGetValue(_currentChapter, out var pages) && _currentPage < pages.Count - 1)
         {
@@ -1258,6 +1774,7 @@ public partial class MainWindow : Window
     private async Task PrevPageAsync()
     {
         if (_ctx == null) return;
+        HideJumpBack();
         _pendingHighlight = null;
         if (_currentPage > 0)
         {
@@ -1280,15 +1797,105 @@ public partial class MainWindow : Window
         await LoadChapterAsync(ChapterList.SelectedIndex, firstPage: true);
     }
 
-    /// <summary>底栏进度条拖动结束：按全书百分比跳转到最近字符偏移。</summary>
-    private async void OnProgressDragCompleted(object sender, MouseButtonEventArgs e)
+    // ---- 底栏进度条：拖动预览 → 松手跳页 → 回退提示（规范 v2.2 §3.5 跳转回退） ----
+
+    /// <summary>拖动开始：记录拖动前位置（回退目标），进入预览态。</summary>
+    private void OnProgressDragStarted(object sender, DragStartedEventArgs e)
     {
+        if (_ctx == null) return;
+        _progressDragging = true;
+        _jumpBackFrom = (CurrentGlobalOffset(), _currentChapter, _currentPage);
+    }
+
+    /// <summary>拖动过程中：页码槽只预览目标百分比，不真正翻页。</summary>
+    private void OnProgressValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_progressDragging || PageInfo == null) return;
+        PageInfo.Text = $"目标 {e.NewValue:0}%";
+    }
+
+    /// <summary>松手：按全书百分比跳转；目标页 ≠ 拖动前页时浮出回退提示。</summary>
+    private async void OnProgressDragCommitted(object sender, DragCompletedEventArgs e)
+    {
+        if (!_progressDragging) return;
+        _progressDragging = false;
+        var from = _jumpBackFrom;
+        _jumpBackFrom = null;
+
         if (_ctx == null || _ctx.Index.TotalChars <= 0) return;
         double pct = ProgressSlider.Value;
         long target = Math.Clamp((long)(_ctx.Index.TotalChars * pct / 100.0), 0, _ctx.Index.TotalChars - 1);
         _pendingHighlight = null;
         await RepaginateAsync(target);
+
+        if (from is { } f && _ctx != null &&
+            (_currentChapter != f.Chapter || _currentPage != f.Page))
+        {
+            ShowJumpBack(f);
+        }
         ShowChrome(grace: ChromeWakeGrace);   // 松手后让底栏停留片刻，便于确认落点
+    }
+
+    /// <summary>回退提示文本里的章序号：章标题首 token 形如「第二十四章」；否则按章序数生成。</summary>
+    private string ChapterOrdinalLabel(int chapterIndex)
+    {
+        if (_ctx == null || chapterIndex < 0 || chapterIndex >= _ctx.Index.Chapters.Count)
+            return $"第 {chapterIndex + 1} 章";
+        string title = _ctx.Index.Chapters[chapterIndex].Title.Trim();
+        int sp = title.IndexOf(' ');
+        string head = sp > 0 ? title[..sp] : title;
+        return head.StartsWith("第", StringComparison.Ordinal) && head.EndsWith("章")
+            ? head : $"第 {chapterIndex + 1} 章";
+    }
+
+    /// <summary>全书绝对页码估算：前面的章取实际页数（未分页的用目录估算），加当前章内页序。</summary>
+    private int AbsolutePageOf(int chapterIndex, int pageInChapter)
+    {
+        int abs = 0;
+        for (int c = 0; c < chapterIndex && c < _chapterItems.Count; c++)
+        {
+            if (_chapterPages.TryGetValue(c, out var cp)) abs += cp.Count;
+            else if (int.TryParse(_chapterItems[c].PageCount?.Replace(" 页", ""), out int est)) abs += est;
+        }
+        return abs + pageInChapter + 1;
+    }
+
+    private void ShowJumpBack((long Global, int Chapter, int Page) from)
+    {
+        _jumpBackFrom = from;
+        JumpBack.Content = $"回到{ChapterOrdinalLabel(from.Chapter)} 第 {AbsolutePageOf(from.Chapter, from.Page)} 页";
+        if (JumpBack.Visibility != Visibility.Visible)
+        {
+            JumpBack.Visibility = Visibility.Visible;
+            JumpBackShift.Y = 8;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        JumpBack.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
+        JumpBackShift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(0, TimeSpan.FromMilliseconds(250)) { EasingFunction = ease });
+        _jumpBackTimer.Stop();
+        _jumpBackTimer.Start();   // 8s 未操作自动消失
+    }
+
+    private void HideJumpBack()
+    {
+        if (JumpBack == null || JumpBack.Visibility != Visibility.Visible) return;
+        _jumpBackTimer.Stop();
+        _jumpBackFrom = null;
+        var anim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
+        anim.Completed += (_, _) =>
+        {
+            if (JumpBack.Opacity == 0) JumpBack.Visibility = Visibility.Collapsed;
+        };
+        JumpBack.BeginAnimation(OpacityProperty, anim);
+    }
+
+    private async void OnJumpBackClick(object sender, RoutedEventArgs e)
+    {
+        if (_jumpBackFrom is not { } from) return;
+        HideJumpBack();
+        _pendingHighlight = null;
+        await RepaginateAsync(from.Global);
     }
 
     // ---- chrome 显隐（§3.5）：指针进唤出范围就露出、离开就收起；点击区唤出的则锁定 ----
@@ -1508,6 +2115,8 @@ public partial class MainWindow : Window
         PanelBm.Visibility = SegBm.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelSearch.Visibility = SegSearch.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelSet.Visibility = SegSet.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        // 切换页签自动回到一级（规范 v2.2 §4.3 二级导航）
+        CloseSub();
     }
 
     private void OnBookmarkTab(object sender, RoutedEventArgs e) => OpenDrawer(1);
@@ -1825,6 +2434,9 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.Escape when readerVisible:
+                // 分级退出（规范 v2.2 §4.3）：确认框 → 二级面板 → 抽屉 → 书架
+                if (ConfirmOverlay.Visibility == Visibility.Visible) { CloseConfirm(); e.Handled = true; break; }
+                if (_subPanel != null) { CloseSub(); e.Handled = true; break; }
                 if (_drawerOpen) { CloseDrawer(); e.Handled = true; break; }
                 StopTts();
                 OnBackToShelf(this, new RoutedEventArgs());

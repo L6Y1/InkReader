@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using InkReader.App.Text;
 using InkReader.Core.Settings;
 
 namespace InkReader.App;
@@ -78,6 +79,8 @@ public partial class MainWindow
             await Task.Delay(30);
             DumpBottomBar(dir);
             await DumpRunningBands(dir);
+            await DumpTypoPanelAsync(dir);
+            await DumpJumpBackAsync(dir);
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={_pager?.LineHeight} pages={(_chapterPages.TryGetValue(_currentChapter, out var ps) ? ps.Count : -1)}\n" +
@@ -145,6 +148,12 @@ public partial class MainWindow
         catch (Exception ex)
         {
             File.WriteAllText(Path.Combine(dir, "probe-error.txt"), ex.ToString());
+        }
+        finally
+        {
+            // 探针是无值守的（tools/verify.sh 同步等进程退出）：跑完必须关窗，
+            // 否则第 3 关门禁会一直挂在这里，diag 断言永远没机会执行。
+            Application.Current?.Shutdown();
         }
     }
 
@@ -556,6 +565,242 @@ public partial class MainWindow
         ShowChrome();
 
         File.WriteAllLines(Path.Combine(dir, "diag-running.txt"), lines);
+    }
+
+    /// <summary>
+    /// 排版自定义面板守卫（规范 v2.2 §4.3）。七条硬约束：
+    /// ① 一级 → 二级导航：排版入口打开后一级隐、二级显，其余二级不串台；
+    /// ② 页眉对齐三档 / 页脚对齐四档（两侧分列 = 双列，其余由单行承接）；
+    /// ③ 分隔线开关直接改发丝线厚度；
+    /// ④ 页眉脚边距落到 Padding、正文四向边距落到 PagePadding，且版心宽随之收窄；
+    /// ⑤ 字距进「分页 + 渲染」同口径：最宽行（自然宽 + 字距 × 字数）仍不越版心；
+    /// ⑥ 字重四档落到 Page.FontWeight；
+    /// ⑦ 恢复默认必须先过二次确认：取消不落地、确认后全部回初始值。
+    /// 结尾恢复默认并退出二级面板，探针不污染本机配置。
+    /// </summary>
+    private async Task DumpTypoPanelAsync(string dir)
+    {
+        var lines = new List<string>();
+        UpdateLayout();
+
+        // ① 一级 → 二级
+        OpenDrawer(3);
+        await Task.Delay(300);
+        OnOpenTypoSub(this, new RoutedEventArgs());
+        UpdateLayout();
+        bool navOk = SetHome.Visibility == Visibility.Collapsed
+                     && SubTypo.Visibility == Visibility.Visible
+                     && SubVoice.Visibility == Visibility.Collapsed
+                     && SubTap.Visibility == Visibility.Collapsed;
+        lines.Add($"① 导航: 一级={SetHome.Visibility} 排版={SubTypo.Visibility} "
+                  + $"朗读={SubVoice.Visibility} 点击区={SubTap.Visibility} {(navOk ? "OK" : "FAIL")}");
+
+        // ①b 分段不越界：页脚 5 段最容易挤出 322 宽的抽屉（原型 nowrap 会把最后一段推出可见区）
+        UpdateLayout();
+        double maxRight = 0;
+        foreach (var child in FootSeg.Children.OfType<FrameworkElement>())
+        {
+            var pt = child.TranslatePoint(new Point(child.ActualWidth, 0), FootSeg);
+            maxRight = Math.Max(maxRight, pt.X);
+        }
+        bool noClip = FootSeg.Children.Count == 5 && maxRight <= FootSeg.ActualWidth + 0.5;
+        lines.Add($"①b 页脚分段: 段数={FootSeg.Children.Count} 最右={maxRight:0} "
+                  + $"可用={FootSeg.ActualWidth:0} {(noClip ? "OK" : "FAIL")}");
+
+        // ② 对齐
+        HaCenter.IsChecked = true;
+        await Task.Delay(80);
+        var headAlign = RunningHeadText.HorizontalAlignment;
+        FaLeft.IsChecked = true;
+        await Task.Delay(80);
+        bool footSingle = RunningFootSingle.Visibility == Visibility.Visible
+                          && RunningFootLeft.Visibility == Visibility.Collapsed
+                          && RunningFootRight.Visibility == Visibility.Collapsed;
+        string singleText = RunningFootSingle.Text;
+        FaRight.IsChecked = true;
+        await Task.Delay(80);
+        var footAlign = RunningFootSingle.HorizontalAlignment;
+        FaSplit.IsChecked = true;
+        await Task.Delay(80);
+        bool footSplit = RunningFootLeft.Visibility == Visibility.Visible
+                         && RunningFootRight.Visibility == Visibility.Visible
+                         && RunningFootSingle.Visibility == Visibility.Collapsed;
+        bool alignOk = headAlign == HorizontalAlignment.Center && footSingle
+                       && footAlign == HorizontalAlignment.Right && footSplit;
+        lines.Add($"② 对齐: 页眉居中={headAlign} 页脚居左单行={footSingle}(\"{singleText}\") "
+                  + $"页脚居右={footAlign} 回分列={footSplit} {(alignOk ? "OK" : "FAIL")}");
+
+        // ③ 分隔线
+        DividerToggle.IsChecked = false;
+        await Task.Delay(80);
+        bool noLine = RunningHead.BorderThickness.Bottom == 0 && RunningFoot.BorderThickness.Top == 0;
+        DividerToggle.IsChecked = true;
+        await Task.Delay(80);
+        bool lineBack = RunningHead.BorderThickness.Bottom == 1 && RunningFoot.BorderThickness.Top == 1;
+        lines.Add($"③ 分隔线: 关={noLine} 开={lineBack} {(noLine && lineBack ? "OK" : "FAIL")}");
+
+        // ④a 页眉脚边距
+        HeadMbSlider.Value = 18;
+        FootMtSlider.Value = 4;
+        HfMlSlider.Value = 12;
+        await Task.Delay(120);
+        var hp = RunningHead.Padding;
+        var fp = RunningFoot.Padding;
+        bool padOk = Math.Abs(hp.Bottom - 18) < 0.01 && Math.Abs(fp.Top - 4) < 0.01
+                     && Math.Abs(hp.Left - 12) < 0.01 && Math.Abs(fp.Left - 12) < 0.01;
+        lines.Add($"④a 页眉脚边距: head=({hp.Left:0},{hp.Top:0},{hp.Right:0},{hp.Bottom:0}) "
+                  + $"foot=({fp.Left:0},{fp.Top:0},{fp.Right:0},{fp.Bottom:0}) {(padOk ? "OK" : "FAIL")}");
+
+        // ④b 正文边距 → PagePadding 与版心宽（版心宽受 40em 上限约束，故按 min 求期望）
+        double cwBefore = Page.ContentWidth;
+        BodyMlSlider.Value = 24;
+        BodyMrSlider.Value = 16;
+        await Task.Delay(300);
+        double cwAfter = Page.ContentWidth;
+        var paper = Page.PagePadding;
+        double cwExpect = Math.Min(Math.Max(1, Page.ActualWidth - 40), cwBefore);
+        bool bodyOk = Math.Abs(paper.Left - 24) < 0.01 && Math.Abs(paper.Right - 16) < 0.01
+                      && Math.Abs(cwAfter - cwExpect) < 1.0;
+        lines.Add($"④b 正文边距: padding=({paper.Left:0},{paper.Top:0},{paper.Right:0},{paper.Bottom:0}) "
+                  + $"版心 {cwBefore:0}->{cwAfter:0} expect={cwExpect:0} {(bodyOk ? "OK" : "FAIL")}");
+
+        // ⑤ 字距：与分页器同口径（自然宽 + 字距 × 字符数）量最宽行
+        LetterSpacingSlider.Value = 0.12;
+        await Task.Delay(400);
+        double spacingEms = Page.LetterSpacingEms;
+        double spacingPx = Page.FontSize * spacingEms;
+        var tf = new Typeface(Page.FontFamily, FontStyles.Normal, Page.FontWeight, FontStretches.Normal);
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double widest = 0;
+        string widestLine = string.Empty;
+        var pageLines = Page.PageLines ?? [];
+        foreach (var line in pageLines)
+        {
+            double w = line.Indent
+                + TextLayoutEngine.Measure(line.Text, tf, Page.FontSize, dpi, spacingPx);
+            if (w > widest) { widest = w; widestLine = line.Text; }
+        }
+        // 容差一个字宽：折行的「避头」规则会让收尾标点随上一行多带一个字符（刻意溢出），
+        // 逐字符推进的度量与整行度量也会有细微差；超出整字宽才是真的越界。
+        bool spacingOk = Math.Abs(spacingEms - 0.12) < 0.005
+                         && (pageLines.Count == 0 || widest <= Page.ContentWidth + Page.FontSize);
+        lines.Add($"⑤ 字距: ems={spacingEms:0.00} px={spacingPx:0.00} 行数={pageLines.Count} "
+                  + $"最宽行={widest:0} 版心={Page.ContentWidth:0} 溢出={widest - Page.ContentWidth:0.0} "
+                  + $"\"{widestLine}\" {(spacingOk ? "OK" : "FAIL")}");
+
+        // ⑥ 字重
+        Wt600.IsChecked = true;
+        await Task.Delay(150);
+        var heavy = Page.FontWeight;
+        Wt400.IsChecked = true;
+        await Task.Delay(150);
+        var normal = Page.FontWeight;
+        bool weightOk = heavy == FontWeights.SemiBold && normal == FontWeights.Normal;
+        lines.Add($"⑥ 字重: 半粗={heavy} 常规={normal} {(weightOk ? "OK" : "FAIL")}");
+
+        // ⑦ 自定义模板：占位符即时填充（输入即渲染）
+        HeadCustom.IsChecked = true;
+        await Task.Delay(150);
+        HeadCustomBox.Text = "{章节}·第{本章页码}页";
+        await Task.Delay(250);
+        string customText = RunningHeadText.Text;
+        bool customOk = HeadCustomRow.Visibility == Visibility.Visible
+                        && customText.Length > 0 && !customText.Contains('{');
+        lines.Add($"⑦ 自定义: row={HeadCustomRow.Visibility} 页眉=\"{customText}\" {(customOk ? "OK" : "FAIL")}");
+
+        // ⑧ 恢复默认：取消不落地 → 确认后全回初始
+        LetterSpacingSlider.Value = 0.2;
+        await Task.Delay(150);
+        OnResetTypo(this, new RoutedEventArgs());
+        await Task.Delay(300);
+        bool overlayShown = ConfirmOverlay.Visibility == Visibility.Visible;
+        OnConfirmCancel(this, new RoutedEventArgs());
+        await Task.Delay(300);
+        bool cancelKept = ConfirmOverlay.Visibility == Visibility.Collapsed
+                          && Math.Abs(Page.LetterSpacingEms - 0.2) < 0.005;
+        OnResetTypo(this, new RoutedEventArgs());
+        await Task.Delay(250);
+        OnConfirmOk(this, new RoutedEventArgs());
+        await Task.Delay(600);
+        bool resetOk = Math.Abs(Page.LetterSpacingEms) < 0.005
+                       && Math.Abs(Page.ParagraphGapEms - 0.55) < 0.005
+                       && _typo.HeadAlign == HeadAlign.Left && _typo.FootAlign == FootAlign.Split
+                       && _typo.Divider && _typo.FontWeight == 400
+                       && Math.Abs(_typo.HeadMb - 10) < 0.01 && Math.Abs(_typo.FootMt - 10) < 0.01
+                       && Math.Abs(_typo.BodyMl) < 0.01 && Math.Abs(Page.PagePadding.Left) < 0.01;
+        lines.Add($"⑧ 恢复默认: 确认框={overlayShown} 取消不落地={cancelKept} 全回初始={resetOk} "
+                  + $"{(overlayShown && cancelKept && resetOk ? "OK" : "FAIL")}");
+        Snap(dir, "13-typo-panel.png");
+
+        // 收尾：二级 → 一级 → 关抽屉；再兜一次默认，确保配置不被探针改写
+        CloseSub();
+        CloseDrawer();
+        await Task.Delay(300);
+        lines.Add($"restored: head={_running.Head} foot={_running.Foot} "
+                  + $"headAlign={_typo.HeadAlign} footAlign={_typo.FootAlign} weight={_typo.FontWeight}");
+
+        File.WriteAllLines(Path.Combine(dir, "diag-typo.txt"), lines);
+    }
+
+    /// <summary>
+    /// 进度拖动回退提示守卫（规范 v2.2 §3.5）。三条硬约束：
+    /// ① 出现：浮层可见、文案含「回到」、水平居中且距底 76px；
+    /// ② 点击：回到记录位置（此处即原地）并自行隐去；
+    /// ③ 普通翻页：提示立即消失，探针不改变阅读位置。
+    /// </summary>
+    private async Task DumpJumpBackAsync(string dir)
+    {
+        var lines = new List<string>();
+        int chapter = _currentChapter, page = _currentPage;
+
+        // 制造「拖动前 ≠ 落点」的场景，再翻回原页
+        await NextPageAsync();
+        await Task.Delay(150);
+        int movedChapter = _currentChapter, movedPage = _currentPage;
+        await PrevPageAsync();
+        await Task.Delay(200);
+        bool backHome = _currentChapter == chapter && _currentPage == page;
+        lines.Add($"铺垫: 翻页到 ch{movedChapter}p{movedPage} 后翻回 ch{_currentChapter}p{_currentPage} "
+                  + $"{(backHome ? "OK" : "FAIL")}");
+
+        long offset = CurrentGlobalOffset();
+        ShowJumpBack((offset, chapter, page));
+        await Task.Delay(400);
+        string text = JumpBack.Content as string ?? string.Empty;
+        Point jb = JumpBack.TranslatePoint(new Point(0, 0), ReaderPanel);
+        double center = jb.X + JumpBack.ActualWidth / 2;
+        double bottomGap = ReaderPanel.ActualHeight - (jb.Y + JumpBack.ActualHeight);
+        bool shown = JumpBack.Visibility == Visibility.Visible && JumpBack.Opacity > 0.9
+                     && text.Contains("回到");
+        bool geometry = Math.Abs(center - ReaderPanel.ActualWidth / 2) < 1.5
+                        && Math.Abs(bottomGap - 76) < 1.5;
+        lines.Add($"① 出现: {JumpBack.Visibility} opacity={JumpBack.Opacity:0.00} text=\"{text}\" "
+                  + $"{(shown ? "OK" : "FAIL")}");
+        lines.Add($"   几何: 中线={center:0.0}/{ReaderPanel.ActualWidth / 2:0.0} 距底={bottomGap:0} (expect 76) "
+                  + $"{(geometry ? "OK" : "FAIL")}");
+
+        // ② 点击回退（此处记录位置就是当前页，等价于原地不动）
+        OnJumpBackClick(this, new RoutedEventArgs());
+        await Task.Delay(700);
+        bool clickOk = _currentChapter == chapter && _currentPage == page
+                       && JumpBack.Visibility == Visibility.Collapsed;
+        lines.Add($"② 点击: ch{_currentChapter}p{_currentPage} (expect ch{chapter}p{page}) "
+                  + $"隐藏={JumpBack.Visibility} {(clickOk ? "OK" : "FAIL")}");
+
+        // ③ 普通翻页后立即消失（先翻一页再翻回，避免从首页跨章）
+        ShowJumpBack((offset, movedChapter, movedPage));
+        await Task.Delay(350);
+        bool wasShown = JumpBack.Visibility == Visibility.Visible;
+        await NextPageAsync();
+        await Task.Delay(450);
+        bool hidden = JumpBack.Visibility == Visibility.Collapsed;
+        await PrevPageAsync();
+        await Task.Delay(300);
+        bool positionOk = _currentChapter == chapter && _currentPage == page;
+        lines.Add($"③ 翻页隐藏: 出现={wasShown} 翻页后={JumpBack.Visibility} {(wasShown && hidden ? "OK" : "FAIL")}  "
+                  + $"位置未漂移={(positionOk ? "OK" : "FAIL")} (ch{_currentChapter}p{_currentPage})");
+
+        File.WriteAllLines(Path.Combine(dir, "diag-jumpback.txt"), lines);
     }
 }
 #endif

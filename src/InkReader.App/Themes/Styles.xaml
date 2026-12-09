@@ -722,6 +722,57 @@
         </Setter>
     </Style>
 
+    <!-- 设置一级入口行（原型 .set-link）：surface2 底、圆角 8、悬停变 border 色。
+         内容由各按钮自带（标题 + 副标题 + 右侧箭头）。 -->
+    <Style x:Key="SetLinkButton" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Focusable" Value="True"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="8" Padding="12,10"
+                            Background="{DynamicResource Ink.Surface2}"
+                            BorderThickness="1" BorderBrush="Transparent">
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Border}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 描边强调按钮（原型 #resetTypoBtn：边框 1px border、文字 seal、通栏居中） -->
+    <Style x:Key="OutlineAccentButton" TargetType="Button">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="8" Height="32"
+                            Background="Transparent" BorderThickness="1"
+                            BorderBrush="{DynamicResource Ink.Border}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ═══════════ 抽屉列表 ═══════════ -->
     <Style TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>

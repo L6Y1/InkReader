@@ -21,6 +21,7 @@ public sealed class WpfTextPager : ITextPager
     private readonly double _contentHeight;
     private readonly double _lineHeight;
     private readonly double _paragraphGap;
+    private readonly double _letterSpacing;
 
     /// <summary>首页为章标题预留的高度（标题 + 1.6em 留白），由渲染端同口径计算。</summary>
     private readonly double _firstPageReserve;
@@ -34,9 +35,10 @@ public sealed class WpfTextPager : ITextPager
 
     public WpfTextPager(FontFamily fontFamily, double fontSize, double lineSpacing,
         double maxTextWidth, double contentHeight, double pixelsPerDip,
-        int paragraphIndentChars = 2, double paragraphGap = 0, double firstPageReserve = 0)
+        int paragraphIndentChars = 2, double paragraphGap = 0, double firstPageReserve = 0,
+        double letterSpacing = 0, FontWeight? fontWeight = null)
     {
-        _typeface = new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        _typeface = new Typeface(fontFamily, FontStyles.Normal, fontWeight ?? FontWeights.Normal, FontStretches.Normal);
         _fontSize = fontSize;
         LineSpacing = lineSpacing;
         _pixelsPerDip = pixelsPerDip;
@@ -45,6 +47,7 @@ public sealed class WpfTextPager : ITextPager
         ParagraphIndentChars = paragraphIndentChars;
         _paragraphGap = Math.Max(0, paragraphGap);
         _firstPageReserve = Math.Max(0, firstPageReserve);
+        _letterSpacing = Math.Max(0, letterSpacing);
         // 与 CSS line-height 对齐：行高 = 字号 × 倍数（非字体自然行高再乘倍数）
         _lineHeight = fontSize * lineSpacing;
     }
@@ -99,7 +102,7 @@ public sealed class WpfTextPager : ITextPager
             }
 
             var lines = TextLayoutEngine.WrapParagraphMapped(paragraph, _typeface,
-                _fontSize, _pixelsPerDip, _maxWidth, IndentWidth);
+                _fontSize, _pixelsPerDip, _maxWidth, IndentWidth, _letterSpacing);
 
             int lineOffset = offset;
             for (int li = 0; li < lines.Count; li++)

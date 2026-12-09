@@ -1,0 +1,309 @@
+namespace InkReader.Core.Settings;
+
+/// <summary>页眉对齐（规范 v2.2 §4.3 排版·页眉：居左 / 居中 / 居右）。</summary>
+public enum HeadAlign
+{
+    /// <summary>居左（默认）。</summary>
+    Left = 0,
+
+    /// <summary>居中。</summary>
+    Center,
+
+    /// <summary>居右。</summary>
+    Right,
+}
+
+/// <summary>页脚对齐（规范 v2.2 §4.3 排版·页脚：含「两侧分列」）。</summary>
+public enum FootAlign
+{
+    /// <summary>两侧分列（默认：页码靠左、进度靠右）。</summary>
+    Split = 0,
+
+    /// <summary>居左。</summary>
+    Left,
+
+    /// <summary>居中。</summary>
+    Center,
+
+    /// <summary>居右。</summary>
+    Right,
+}
+
+/// <summary>
+/// 排版自定义面板的版面类设置（规范 v2.2 §4.3：对齐 / 边距 / 分隔线 / 字距 / 段距 / 字重）。
+/// 内容模式、页眉脚字号与自定义模板在 <see cref="RunningHeadFoot"/>；字号、行距、
+/// 段首缩进与正文字体沿用 reader.* 既有键。全部项即时作用于版心。
+/// 持久化一律为字符串（数值用 InvariantCulture），缺失、未知、越界逐项回退默认。
+/// </summary>
+public sealed class Typography
+{
+    // ---- 取值范围（与原型控件 min/max/step 一致） ----
+
+    /// <summary>页眉/页脚上下边距上限（px）。</summary>
+    public const double BandMarginMax = 24;
+
+    /// <summary>分隔线（页眉页脚）左右边距上限（px）。</summary>
+    public const double HfSideMarginMax = 40;
+
+    /// <summary>正文上下边距上限（px）。</summary>
+    public const double BodyTbMarginMax = 64;
+
+    /// <summary>正文左右边距上限（px）。</summary>
+    public const double BodyLrMarginMax = 80;
+
+    /// <summary>字间距上限（em）。</summary>
+    public const double LetterSpacingMax = 0.30;
+
+    /// <summary>段落间距上限（em）。</summary>
+    public const double ParaSpacingMax = 2.0;
+
+    /// <summary>字重档位（细 / 常规 / 适中 / 半粗）。</summary>
+    public static readonly int[] WeightTiers = [300, 400, 500, 600];
+
+    // ---- 存储键 ----
+
+    public const string KeyHeadAlign = "page.headAlign";
+    public const string KeyFootAlign = "page.footAlign";
+    public const string KeyHeadMt = "page.headMt";
+    public const string KeyHeadMb = "page.headMb";
+    public const string KeyFootMt = "page.footMt";
+    public const string KeyFootMb = "page.footMb";
+    public const string KeyDivider = "page.divider";
+    public const string KeyHfMl = "page.hfMl";
+    public const string KeyHfMr = "page.hfMr";
+    public const string KeyBodyMt = "typo.bodyMt";
+    public const string KeyBodyMb = "typo.bodyMb";
+    public const string KeyBodyMl = "typo.bodyMl";
+    public const string KeyBodyMr = "typo.bodyMr";
+    public const string KeyLetterSpacing = "reader.letter_spacing";
+    public const string KeyParaSpacing = "reader.para_spacing";
+    public const string KeyFontWeight = "reader.font_weight";
+
+    /// <summary>全部存储键（加载 / 重置 / 持久化按此遍历）。</summary>
+    public static readonly string[] StorageKeys =
+    [
+        KeyHeadAlign, KeyFootAlign, KeyHeadMt, KeyHeadMb, KeyFootMt, KeyFootMb,
+        KeyDivider, KeyHfMl, KeyHfMr,
+        KeyBodyMt, KeyBodyMb, KeyBodyMl, KeyBodyMr,
+        KeyLetterSpacing, KeyParaSpacing, KeyFontWeight,
+    ];
+
+    // ---- 状态（字段初始值即默认快照，new Typography() == 恢复默认） ----
+
+    /// <summary>页眉对齐（默认居左）。</summary>
+    public HeadAlign HeadAlign { get; set; }
+
+    /// <summary>页脚对齐（默认两侧分列）。</summary>
+    public FootAlign FootAlign { get; set; }
+
+    /// <summary>页眉上边距（px，默认 0）。</summary>
+    public double HeadMt { get; set; }
+
+    /// <summary>页眉下边距（px，默认 10：文字与发丝线的间距，对齐 v1.2 基线）。</summary>
+    public double HeadMb { get; set; } = 10;
+
+    /// <summary>页脚上边距（px，默认 10）。</summary>
+    public double FootMt { get; set; } = 10;
+
+    /// <summary>页脚下边距（px，默认 0）。</summary>
+    public double FootMb { get; set; }
+
+    /// <summary>页眉下缘 / 页脚上缘发丝线（默认显示）。</summary>
+    public bool Divider { get; set; } = true;
+
+    /// <summary>页眉页脚文字左右内缩（px，页眉页脚共用，默认 0）。</summary>
+    public double HfMl { get; set; }
+
+    public double HfMr { get; set; }
+
+    /// <summary>正文上边距（px，默认 0；版心页边距仍由外层 Margin 承担）。</summary>
+    public double BodyMt { get; set; }
+
+    public double BodyMb { get; set; }
+
+    public double BodyMl { get; set; }
+
+    public double BodyMr { get; set; }
+
+    /// <summary>字间距（em，默认 0）。</summary>
+    public double LetterSpacing { get; set; }
+
+    /// <summary>段落间距（em，默认 0.55，与 v1.2 基线一致）。</summary>
+    public double ParaSpacing { get; set; } = 0.55;
+
+    /// <summary>字重（OpenType 数值，默认 400）。</summary>
+    public int FontWeight { get; set; } = 400;
+
+    /// <summary>当前值 → 持久化行（字符串，InvariantCulture）。</summary>
+    public IReadOnlyDictionary<string, string> ToStorage() => new Dictionary<string, string>
+    {
+        [KeyHeadAlign] = ToId(HeadAlign),
+        [KeyFootAlign] = ToId(FootAlign),
+        [KeyHeadMt] = Format(HeadMt),
+        [KeyHeadMb] = Format(HeadMb),
+        [KeyFootMt] = Format(FootMt),
+        [KeyFootMb] = Format(FootMb),
+        [KeyDivider] = Divider ? "1" : "0",
+        [KeyHfMl] = Format(HfMl),
+        [KeyHfMr] = Format(HfMr),
+        [KeyBodyMt] = Format(BodyMt),
+        [KeyBodyMb] = Format(BodyMb),
+        [KeyBodyMl] = Format(BodyMl),
+        [KeyBodyMr] = Format(BodyMr),
+        [KeyLetterSpacing] = Format(LetterSpacing),
+        [KeyParaSpacing] = Format(ParaSpacing),
+        [KeyFontWeight] = FontWeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>
+    /// 从持久化行恢复：只认 <see cref="StorageKeys"/> 里的键，
+    /// 缺失 / 未知 / 越界逐项回退默认，配置损坏不阻塞启动。
+    /// </summary>
+    public static Typography FromStorage(IEnumerable<KeyValuePair<string, string?>> rows)
+    {
+        var typo = new Typography();
+        foreach (var (key, value) in rows)
+        {
+            if (value is null) continue;
+            switch (key)
+            {
+                case KeyHeadAlign:
+                    if (TryParseHeadAlign(value, out var ha)) typo.HeadAlign = ha;
+                    break;
+                case KeyFootAlign:
+                    if (TryParseFootAlign(value, out var fa)) typo.FootAlign = fa;
+                    break;
+                case KeyHeadMt:
+                    typo.HeadMt = ParseClamp(value, BandMarginMax, 0);
+                    break;
+                case KeyHeadMb:
+                    typo.HeadMb = ParseClamp(value, BandMarginMax, 10);
+                    break;
+                case KeyFootMt:
+                    typo.FootMt = ParseClamp(value, BandMarginMax, 10);
+                    break;
+                case KeyFootMb:
+                    typo.FootMb = ParseClamp(value, BandMarginMax, 0);
+                    break;
+                case KeyDivider:
+                    typo.Divider = value.Trim() is "1" or "true" or "on";
+                    break;
+                case KeyHfMl:
+                    typo.HfMl = ParseClamp(value, HfSideMarginMax, 0);
+                    break;
+                case KeyHfMr:
+                    typo.HfMr = ParseClamp(value, HfSideMarginMax, 0);
+                    break;
+                case KeyBodyMt:
+                    typo.BodyMt = ParseClamp(value, BodyTbMarginMax, 0);
+                    break;
+                case KeyBodyMb:
+                    typo.BodyMb = ParseClamp(value, BodyTbMarginMax, 0);
+                    break;
+                case KeyBodyMl:
+                    typo.BodyMl = ParseClamp(value, BodyLrMarginMax, 0);
+                    break;
+                case KeyBodyMr:
+                    typo.BodyMr = ParseClamp(value, BodyLrMarginMax, 0);
+                    break;
+                case KeyLetterSpacing:
+                    typo.LetterSpacing = ParseClamp(value, LetterSpacingMax, 0);
+                    break;
+                case KeyParaSpacing:
+                    typo.ParaSpacing = ParseClamp(value, ParaSpacingMax, 0.55);
+                    break;
+                case KeyFontWeight:
+                    typo.FontWeight = SnapWeight(value);
+                    break;
+            }
+        }
+        return typo;
+    }
+
+    /// <summary>对齐 → 存储 id。</summary>
+    public static string ToId(HeadAlign align) => align switch
+    {
+        HeadAlign.Center => "center",
+        HeadAlign.Right => "right",
+        _ => "left",
+    };
+
+    /// <summary>对齐 → 存储 id。</summary>
+    public static string ToId(FootAlign align) => align switch
+    {
+        FootAlign.Split => "split",
+        FootAlign.Left => "left",
+        FootAlign.Center => "center",
+        _ => "right",
+    };
+
+    public static bool TryParseHeadAlign(string? id, out HeadAlign align)
+    {
+        switch (id?.Trim().ToLowerInvariant())
+        {
+            case "left":
+            case "flex-start":
+                align = HeadAlign.Left;
+                return true;
+            case "center":
+                align = HeadAlign.Center;
+                return true;
+            case "right":
+            case "flex-end":
+                align = HeadAlign.Right;
+                return true;
+            default:
+                align = HeadAlign.Left;
+                return false;
+        }
+    }
+
+    public static bool TryParseFootAlign(string? id, out FootAlign align)
+    {
+        switch (id?.Trim().ToLowerInvariant())
+        {
+            case "split":
+            case "space-between":
+                align = FootAlign.Split;
+                return true;
+            case "left":
+            case "flex-start":
+                align = FootAlign.Left;
+                return true;
+            case "center":
+                align = FootAlign.Center;
+                return true;
+            case "right":
+            case "flex-end":
+                align = FootAlign.Right;
+                return true;
+            default:
+                align = FootAlign.Split;
+                return false;
+        }
+    }
+
+    /// <summary>字重就近吸附到 300 / 400 / 500 / 600 四档，非法值回退 400。</summary>
+    public static int SnapWeight(string? value)
+    {
+        if (!int.TryParse(value?.Trim(), out int w) || !int.IsPositive(w)) return 400;
+        int best = 400, bestDist = int.MaxValue;
+        foreach (int tier in WeightTiers)
+        {
+            int dist = Math.Abs(tier - w);
+            if (dist < bestDist) { bestDist = dist; best = tier; }
+        }
+        return best;
+    }
+
+    private static double ParseClamp(string value, double max, double fallback)
+    {
+        if (!double.TryParse(value.Trim(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double v) ||
+            !double.IsFinite(v)) return fallback;
+        return Math.Clamp(v, 0, max);
+    }
+
+    private static string Format(double v)
+        => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+}

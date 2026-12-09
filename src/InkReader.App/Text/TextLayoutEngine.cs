@@ -15,10 +15,18 @@ public static class TextLayoutEngine
 
     /// <summary>测量一段文本的渲染宽度（DPI 无关单位）。</summary>
     public static double Measure(string text, Typeface typeface, double fontSize, double pixelsPerDip)
+        => Measure(text, typeface, fontSize, pixelsPerDip, 0);
+
+    /// <summary>
+    /// 带字距的测量（规范 v2.2 排版·字间距）：CSS 语义为每个字符之后追加
+    /// letterSpacing，故宽度 = 自然宽 + 字距 × 字符数（含末字符，与折行判定一致）。
+    /// </summary>
+    public static double Measure(string text, Typeface typeface, double fontSize,
+        double pixelsPerDip, double letterSpacing)
     {
         if (string.IsNullOrEmpty(text)) return 0;
         var ft = Create(text, typeface, fontSize, pixelsPerDip);
-        return ft.WidthIncludingTrailingWhitespace;
+        return ft.WidthIncludingTrailingWhitespace + letterSpacing * text.Length;
     }
 
     /// <summary>测量代表行高（含中英基线差异），用于计算行距。</summary>
@@ -33,8 +41,9 @@ public static class TextLayoutEngine
     /// 中文任意字符处可断；避免 ASCII 单词被切断；行首不出现收尾标点。
     /// </summary>
     public static List<string> WrapParagraph(string paragraph, Typeface typeface,
-        double fontSize, double pixelsPerDip, double maxWidth, double firstLineIndent = 0)
-        => WrapParagraphMapped(paragraph, typeface, fontSize, pixelsPerDip, maxWidth, firstLineIndent)
+        double fontSize, double pixelsPerDip, double maxWidth, double firstLineIndent = 0,
+        double letterSpacing = 0)
+        => WrapParagraphMapped(paragraph, typeface, fontSize, pixelsPerDip, maxWidth, firstLineIndent, letterSpacing)
             .Select(l => l.Text)
             .ToList();
 
@@ -42,7 +51,8 @@ public static class TextLayoutEngine
     /// 折行的坐标映射版本：每行附源文本下标与实际缩进，供渲染层直接绘制与命中高亮。
     /// </summary>
     public static List<VisualLine> WrapParagraphMapped(string paragraph, Typeface typeface,
-        double fontSize, double pixelsPerDip, double maxWidth, double firstLineIndent = 0)
+        double fontSize, double pixelsPerDip, double maxWidth, double firstLineIndent = 0,
+        double letterSpacing = 0)
     {
         var lines = new List<VisualLine>();
         if (maxWidth <= 0) { lines.Add(new VisualLine(paragraph, 0, firstLineIndent)); return lines; }
@@ -61,7 +71,7 @@ public static class TextLayoutEngine
             while (lo < hi)
             {
                 int mid = (lo + hi + 1) >> 1;
-                double w = Measure(paragraph.Substring(start, mid), typeface, fontSize, pixelsPerDip);
+                double w = Measure(paragraph.Substring(start, mid), typeface, fontSize, pixelsPerDip, letterSpacing);
                 if (w <= avail) lo = mid; else hi = mid - 1;
             }
 

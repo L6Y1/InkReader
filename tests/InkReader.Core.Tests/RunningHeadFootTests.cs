@@ -112,19 +112,89 @@ public class RunningHeadFootTests
     {
         Assert.Equal("chapter", RunningHeadFoot.ToId(RunningHeadMode.Chapter));
         Assert.Equal("bookchapter", RunningHeadFoot.ToId(RunningHeadMode.BookAndChapter));
+        Assert.Equal("custom", RunningHeadFoot.ToId(RunningHeadMode.Custom));
         Assert.Equal("none", RunningHeadFoot.ToId(RunningHeadMode.Hidden));
 
         Assert.Equal("full", RunningHeadFoot.ToId(RunningFootMode.PageAndProgress));
         Assert.Equal("page", RunningHeadFoot.ToId(RunningFootMode.PageOnly));
         Assert.Equal("progress", RunningHeadFoot.ToId(RunningFootMode.ProgressOnly));
+        Assert.Equal("custom", RunningHeadFoot.ToId(RunningFootMode.Custom));
         Assert.Equal("none", RunningHeadFoot.ToId(RunningFootMode.Hidden));
 
         Assert.True(RunningHeadFoot.TryParseHead("BookChapter", out var h));
         Assert.Equal(RunningHeadMode.BookAndChapter, h);
         Assert.True(RunningHeadFoot.TryParseFoot("PROGRESS", out var f));
         Assert.Equal(RunningFootMode.ProgressOnly, f);
+        Assert.True(RunningHeadFoot.TryParseHead("template", out var hc));
+        Assert.Equal(RunningHeadMode.Custom, hc);
+        Assert.True(RunningHeadFoot.TryParseFoot("template", out var fc));
+        Assert.Equal(RunningFootMode.Custom, fc);
 
         Assert.False(RunningHeadFoot.TryParseHead("unknown", out _));
         Assert.False(RunningHeadFoot.TryParseFoot("unknown", out _));
+    }
+
+    [Fact]
+    public void CustomMode_KeepsTemplateThroughStorage()
+    {
+        var s = RunningHeadFoot.Default
+            .WithHead(RunningHeadMode.Custom)
+            .WithFoot(RunningFootMode.Custom)
+            .WithHeadCustom("{书名} / {章节}")
+            .WithFootCustom("p{本章页码}");
+
+        Assert.True(s.HeadVisible);
+        Assert.True(s.FootVisible);
+        Assert.False(s.FootShowsPage);      // 自定义模式由模板自带占位符，不再走内置分段
+        Assert.False(s.FootShowsProgress);
+
+        var restored = RunningHeadFoot.FromStorage(
+            RunningHeadFoot.ToId(s.Head), RunningHeadFoot.ToId(s.Foot), s.FontSize,
+            s.HeadCustom, s.FootCustom);
+
+        Assert.Equal(RunningHeadMode.Custom, restored.Head);
+        Assert.Equal(RunningFootMode.Custom, restored.Foot);
+        Assert.Equal("{书名} / {章节}", restored.HeadCustom);
+        Assert.Equal("p{本章页码}", restored.FootCustom);
+    }
+
+    [Fact]
+    public void CustomTemplate_BlankOrNull_FallsBackToDefault()
+    {
+        Assert.Equal(RunningHeadFoot.DefaultHeadCustom, RunningHeadFoot.NormalizeCustom(null));
+        Assert.Equal(RunningHeadFoot.DefaultHeadCustom, RunningHeadFoot.NormalizeCustom("   "));
+        Assert.Equal("{章节}", RunningHeadFoot.NormalizeCustom("  {章节} "));
+
+        var restored = RunningHeadFoot.FromStorage("custom", "custom", 11, "  ", null);
+        Assert.Equal(RunningHeadFoot.DefaultHeadCustom, restored.HeadCustom);
+        Assert.Equal(RunningHeadFoot.DefaultFootCustom, restored.FootCustom);
+    }
+
+    [Fact]
+    public void FillPlaceholders_ReplacesAllKnownTokens()
+    {
+        string filled = RunningHeadFoot.FillPlaceholders(
+            "{书名} · {章节} 第{本章页码}/{本章页数}页 {进度}",
+            "墨阅", "第一章", 3, 42, "18%");
+
+        Assert.Equal("墨阅 · 第一章 第3/42页 18%", filled);
+    }
+
+    [Fact]
+    public void FillPlaceholders_AcceptsEnglishTokens_CaseInsensitive()
+    {
+        string filled = RunningHeadFoot.FillPlaceholders(
+            "{Book} {CHAPTER} {Page}/{Total} {Progress}",
+            "墨阅", "第一章", 3, 42, "18%");
+
+        Assert.Equal("墨阅 第一章 3/42 18%", filled);
+    }
+
+    [Fact]
+    public void FillPlaceholders_LeavesUnknownTokensUntouched()
+    {
+        Assert.Equal("{未知} 第一章",
+            RunningHeadFoot.FillPlaceholders("{未知} {章节}", "墨阅", "第一章", 1, 1, "0%"));
+        Assert.Equal(string.Empty, RunningHeadFoot.FillPlaceholders("", "墨阅", "第一章", 1, 1, "0%"));
     }
 }
