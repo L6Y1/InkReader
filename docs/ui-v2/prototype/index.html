@@ -288,14 +288,6 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .jumpback svg{width:14px;height:14px;stroke:var(--accent);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .jumpback:hover{border-color:var(--accent);color:var(--accent)}
 
-/* 底栏进度模式切换 */
-.prog-mode{display:flex;flex:none;margin-right:14px;background:var(--surface2);border-radius:7px;padding:2px}
-.prog-mode button{
-  height:20px;padding:0 9px;border:none;border-radius:5px;background:none;cursor:pointer;
-  font-family:var(--font-ui);font-size:11px;color:var(--text2);white-space:nowrap;
-}
-.prog-mode button.on{background:var(--surface);color:var(--accent);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
-
 /* ---- 抽屉 ---- */
 .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20;opacity:0;pointer-events:none;transition:opacity .25s}
 .scrim.on{opacity:1;pointer-events:auto}
@@ -539,15 +531,11 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
       </div>
     </div>
 
-    <!-- 底栏：贴内容悬浮胶囊（模式切换 + 滑块 + 定宽页码槽，居中、无多余留白） -->
+    <!-- 底栏：贴内容悬浮胶囊（滑块=全书进度，页码槽=本章页码 + 全书百分比） -->
     <div class="chrome chrome-bottom" id="chromeBottom">
       <div class="chrome-bottom-pill">
-        <div class="prog-mode" id="progMode" title="进度条：全书进度 / 本章进度">
-          <button data-v="book" class="on">全书</button>
-          <button data-v="chap">本章</button>
-        </div>
         <input type="range" class="prog" id="prog" min="0" max="100" value="62" title="拖动跳转全书位置">
-        <span class="pageno-slot" id="pageNo">3 / 42 · 62%</span>
+        <span class="pageno-slot" id="pageNo">本章 1 / 3 · 62%</span>
       </div>
     </div>
 
@@ -1124,36 +1112,23 @@ function nextPage(){ hideJumpBack(); if(S.page < PAGES.length-1) renderPage(S.pa
 function prevPage(){ hideJumpBack(); if(S.page > 0) renderPage(S.page-1); else toast('已是本章第一页'); }
 $('zoneR').onclick = nextPage;
 $('zoneL').onclick = prevPage;
-/* ================= 底栏进度条（全书 / 本章 双模式 + 轨道填充） ================= */
-let PROG_MODE = 'book'; /* book=全书进度(0-100%) · chap=本章进度(页) */
+/* ================= 底栏进度条（全书进度 + 轨道填充） ================= */
+/* 滑块 0-100% = 全书进度；页码槽 = 本章页码进度 + 全书百分比 */
+const BOOK_PCT = 62; /* 原型假数据：全书进度百分比 */
 function updateProgFill(){
   const el = $('prog');
   const pct = (el.value - el.min) / (el.max - el.min) * 100;
   el.style.setProperty('--fill', pct + '%');
 }
 function renderProg(){
-  const no = PAGE_START + S.page;
-  if(PROG_MODE === 'book'){
-    $('prog').min = 0; $('prog').max = 100; $('prog').value = 62;
-    $('pageNo').textContent = `${no} / ${PAGE_TOTAL} · 62%`;
-  }else{
-    $('prog').min = 0; $('prog').max = PAGES.length - 1; $('prog').value = S.page;
-    $('pageNo').textContent = `本章 ${S.page+1} / ${PAGES.length} · 62%`;
-  }
+  $('prog').min = 0; $('prog').max = 100; $('prog').value = BOOK_PCT;
+  $('pageNo').textContent = `本章 ${S.page+1} / ${PAGES.length} · ${BOOK_PCT}%`;
   updateProgFill();
 }
-$('progMode').addEventListener('click', e=>{
-  const b = e.target.closest('button'); if(!b) return;
-  PROG_MODE = b.dataset.v;
-  $('progMode').querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
-  renderProg();
-  toast(PROG_MODE==='book' ? '进度条：全书进度' : '进度条：本章进度');
-});
 $('prog').addEventListener('input', e=>{
   updateProgFill();
   /* 拖动中：仅预览目标位置，页码槽显示目标值，不真正翻页 */
-  const v = +e.target.value;
-  $('pageNo').textContent = PROG_MODE==='book' ? `目标 ${v}%` : `目标第 ${v+1} 页`;
+  $('pageNo').textContent = `目标 ${e.target.value}%`;
 });
 /* ================= 跳转回退（拖动进度条 → 回退提示控件） ================= */
 let jumpFrom = null, jumpTimer = null;
@@ -1186,14 +1161,14 @@ $('prog').addEventListener('keydown', e=>{
 /* 拖动结束（松手 / 键盘提交）：真正跳转；跨页则出现回退提示 */
 $('prog').addEventListener('change', e=>{
   const v = +e.target.value;
-  const target = PROG_MODE==='book' ? Math.round(v/100*(PAGES.length-1)) : v;
+  const target = Math.round(v/100*(PAGES.length-1));
   if(progDragFrom == null) progDragFrom = S.page;
   const from = progDragFrom;
   progDragFrom = null;
   if(target !== from){
     showJumpBack(from);
     renderPage(target);
-    toast(PROG_MODE==='book' ? `已跳转至全书 ${v}%` : `已跳转至本章第 ${v+1} 页`);
+    toast(`已跳转至全书 ${v}%`);
   }else{
     renderProg();
   }
