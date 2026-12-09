@@ -3,11 +3,14 @@
 本文件记录进入 `main` 的稳定点，与 git tag 一一对应。格式参考 Keep a Changelog。
 未合并进 main 的改动一律先写在 `[Unreleased]`，合并时提升为版本号。
 
-## [Unreleased]
+## [v1.2] — 2026-12-09
 
 ### Added
-- 阅读页页眉页脚（running head / foot）：模型、控件与设置（feat `3a74e9d`，对齐规范 v2.1）
-- 交接文档体系：HANDOFF 拆分为 HANDOFF / conventions / decisions / pitfalls 四件，新增本 CHANGELOG 与规范修订记录表
+- 阅读页页眉页脚（running head / foot）：模型、控件与设置（feat，对齐规范 v2.1）
+- 交接文档体系：HANDOFF 拆分为 HANDOFF / conventions / decisions / pitfalls 四件，新增本 CHANGELOG 与规范修订记录表；补 v1.0 / v1.1 tag
+- 流程约束固化：feat 前验证全绿（编译 / 测试 / 探针）、稳定点 ff 合 main + tag、对话归档前检查单
+
+## [Unreleased]
 
 ### 规范先行（已确认、待开发）
 - 排版自定义面板（规范 v2.2）
