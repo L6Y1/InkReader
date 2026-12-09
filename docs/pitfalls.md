@@ -1,0 +1,20 @@
+# 踩坑清单（Pitfalls）
+
+> 由 HANDOFF §7 迁出。改代码前请读。新坑按编号追加到这里，不进 HANDOFF。
+> 最后更新：2026-12-08。
+
+1. **不要用正则改 XAML**。一次 `re.search` 替换自闭合标签曾吞掉 400+ 行。事故可从 `.workbuddy/file-history/<sessionId>/<hash>@vN` 回滚，再手动重放补丁。
+2. **隐式 `ListBox` 样式必须显式覆盖 `Foreground`**。WPF 主题默认样式给 ListBox 设了系统黑，列表文字会继承黑色（夜间黑底黑字，对比度仅 1.2:1）。
+3. **图标 Stroke 绑定用 `AncestorType=Control`**。原来绑 `FrameworkElement`，在 `ContentPresenter` 内取不到 Foreground，图标全部隐形。Border 内图标需显式给 `Ink.Text2`。
+4. **`SolidColorBrush` 不能在建构造期创建**。`ReaderThemes` 的刷子必须懒加载：`public SolidColorBrush AccentBrush => _accentBrush ??= new SolidColorBrush(Accent);`
+5. **分页器可能拿到 1px 高度**（页面尚未布局），需 `InvalidatePagerIfResized()` 守卫：仅当版心尺寸变化 >0.5 才重排，并在 `OpenBookAsync` 后补一次重排。
+6. **XAML 注释里不能出现 `--`**，会破坏 XML（项目里用 `·` 替代）。
+7. **属性本地值会压过触发器**。目录页数原先把 `Foreground` 写成属性本地值，导致 `IsCurrent` 触发器失效；改为样式基值才生效。
+8. **文本次要色在小字/选中底上的对比度**：夜间 `text-2` 在 `surface` 上 4.85:1（达标），但压在 `accent-soft` 选中底上只有 3.65:1，故 `ListSecondaryText` 在选中态提亮到 `text`（≈6.8:1）。
+9. **计时器要在 early return 之前判断该不该重启**。`ShowChrome` 曾经写成「先 `_chromeTimer.Stop()`，再 `if (已可见) return`，末尾才 `Start()`」——鼠标进热区后再动一下就把计时器永久停掉，自动隐藏彻底失效。凡是「进方法先 Stop、中途 return、末尾 Start」的结构都要先走一遍所有 return 路径。
+10. **不要给面板设 `Cursor`**。光标按视觉树自下向上解析：给 `ReaderPanel` 设 `Cursors.None` 想「沉浸式隐藏光标」，一来被九宫格 cell 的 `Hand` 盖掉（写了也没用），二来会**向下泄漏**——抽屉空白区、遮罩这些没自己光标的子元素全变成隐形光标。已删除该赋值，光标只由各控件自己决定；真要全局隐藏得用 `Mouse.OverrideCursor`。
+11. **鼠标捕获与 ToolTip 弹层会让 `Window.MouseLeave` 误报**。拖 Slider 时指针飘出窗口、或 ToolTip 单独一个 HWND，都会触发 `MouseLeave`。判断「真的离开了」要同时满足：左键没按下、且 `Mouse.GetPosition` 落在版面矩形之外。
+12. **`TranslatePoint` 量到的是含 `RenderTransform` 的位置**。边栏隐藏时 `ChromeTopShift` 有 -12px 位移，此时量出的原点是 y=2 而非 XAML 里的 14。`InChromeHull` 复用它，所以隐藏态与可见态之间天然有 12px 滞回——是好事（防抖），但别误以为是坐标系算错。探针 `DumpChromeTrigger` 里先 `ShowChrome()` + 等 300ms 动画落定再量。
+13. **改隐式 `Slider` 样式会牵动全应用**。给底栏加「已读段填充」时若直接改隐式样式，设置面板的字号滑块也会变成红条（原型里没有）。要改外观就加键控样式（`InkSeekSlider`，`BasedOn="{StaticResource {x:Type Slider}}"`），只把用到的那个实例指过去。
+14. **别用 `Auto` 列给「长度会变的文本」排版**。右侧页码位数一变，中间列的宽度就跟着变，翻页时滑块长度肉眼可见地跳。文本侧一律「定宽/等分槽 + `MaxWidth` + 省略号」。
+15. **`*` 列在「内容自适应宽」的容器里会失稳**。底栏框改成贴合内容后，`* / Auto / *` 三列在测量时把 `*` 塌成内容宽（空列 = 0）、排版时又按剩余空间重分，页码可能被挤压。自适应容器里的对称占位要用**定宽列**（`Width="120"`），测量与排版两种模式下行为一致。
