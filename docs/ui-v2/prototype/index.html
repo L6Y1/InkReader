@@ -212,11 +212,12 @@ input{font-family:inherit}
   margin-bottom:1.6em;letter-spacing:1px;
 }
 #pageText{
-  font-family:var(--font-read);font-size:var(--read-size,19px);line-height:var(--read-lh,1.7);
+  font-family:var(--read-ff,var(--font-read));font-size:var(--read-size,19px);line-height:var(--read-lh,1.7);
+  letter-spacing:var(--read-ls,0);font-weight:var(--read-w,400);
   text-align:justify;flex:1;overflow:hidden;
 }
-#pageText p{margin-bottom:.55em}
-#pageText p.indent{text-indent:2em}
+#pageText p{margin-bottom:var(--read-ps,.55em)}
+#pageText p.indent{text-indent:var(--read-ind,2em)}
 #pageText .hl{background:var(--accent-soft);border-radius:3px;padding:0 1px}
 
 /* ---- 页眉页脚（常驻书页质感，chrome 浮现时淡出；竖向恒定占比 5 / 90 / 5） ---- */
@@ -225,11 +226,11 @@ input{font-family:inherit}
   font-family:var(--font-ui);font-size:var(--ph-size,11.5px);color:var(--text2);
   letter-spacing:.5px;transition:opacity .2s var(--ease);flex:none;
 }
-.phead{flex:0 0 5%;justify-content:flex-start;padding-bottom:10px;border-bottom:1px solid var(--border)}
+.phead{flex:0 0 5%;justify-content:flex-start;border-bottom:1px solid var(--border)}
 .body-zone{flex:0 0 90%;display:flex;flex-direction:column;overflow:hidden;min-height:0}
-.pfoot{flex:0 0 5%;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border)}
+.pfoot{flex:0 0 5%;justify-content:space-between;border-top:1px solid var(--border)}
 #reader.chrome-on .phead,#reader.chrome-on .pfoot{opacity:0}
-.seg-mini button{height:28px;font-size:11.5px;padding:0 4px;white-space:nowrap}
+.seg-mini button{height:28px;font-size:11px;padding:0 2px;white-space:nowrap}
 .page-flip{animation:flip .25s var(--ease)}
 @keyframes flip{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
 
@@ -264,13 +265,36 @@ input{font-family:inherit}
 input[type=range].prog{
   -webkit-appearance:none;appearance:none;width:min(412px,46vw);height:22px;background:none;cursor:pointer;
 }
-input[type=range].prog::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--surface2)}
+input[type=range].prog::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--fill,0%),var(--surface2) var(--fill,0%))}
 input[type=range].prog::-webkit-slider-thumb{
   -webkit-appearance:none;width:14px;height:14px;border-radius:50%;margin-top:-5px;
   background:var(--accent);border:3px solid var(--surface);box-shadow:0 0 0 1px var(--border);
 }
-input[type=range].prog::-moz-range-track{height:4px;border-radius:2px;background:var(--surface2)}
+input[type=range].prog::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--fill,0%),var(--surface2) var(--fill,0%))}
 input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--surface)}
+
+/* ---- 跳转回退提示（拖动进度条跳转后出现） ---- */
+.jumpback{
+  position:absolute;bottom:76px;left:50%;transform:translateX(-50%);z-index:15;
+  display:flex;align-items:center;gap:7px;height:32px;padding:0 14px;
+  border:1px solid var(--border);border-radius:16px;background:var(--surface);
+  box-shadow:var(--shadow2);cursor:pointer;
+  font-family:var(--font-ui);font-size:12.5px;color:var(--text);white-space:nowrap;
+  transition:opacity .2s var(--ease),border-color .15s,color .15s;
+  animation:jumpIn .25s var(--ease);
+}
+@keyframes jumpIn{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%)}}
+.jumpback[hidden]{display:none}
+.jumpback svg{width:14px;height:14px;stroke:var(--accent);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.jumpback:hover{border-color:var(--accent);color:var(--accent)}
+
+/* 底栏进度模式切换 */
+.prog-mode{display:flex;flex:none;margin-right:14px;background:var(--surface2);border-radius:7px;padding:2px}
+.prog-mode button{
+  height:20px;padding:0 9px;border:none;border-radius:5px;background:none;cursor:pointer;
+  font-family:var(--font-ui);font-size:11px;color:var(--text2);white-space:nowrap;
+}
+.prog-mode button.on{background:var(--surface);color:var(--accent);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
 
 /* ---- 抽屉 ---- */
 .scrim{position:absolute;inset:0;background:var(--scrim);z-index:20;opacity:0;pointer-events:none;transition:opacity .25s}
@@ -338,7 +362,13 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .set-row{display:flex;align-items:center;gap:12px;padding:0 6px;margin-bottom:10px;font-size:13px}
 .set-row label{flex:none;width:66px;color:var(--text2);font-size:12.5px}
 .set-row input[type=range]{flex:1}
-.set-row .val{font-size:12px;color:var(--accent);width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.set-row .val{font-size:12px;color:var(--accent);width:46px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.mini-input{
+  flex:1;height:30px;padding:0 10px;min-width:0;background:var(--surface2);border:1px solid var(--border);
+  border-radius:7px;font-size:12px;color:var(--text);outline:none;transition:border-color .15s;
+}
+.mini-input:focus{border-color:var(--accent)}
+.mini-input::placeholder{color:var(--text2)}
 .lh-seg{display:flex;gap:6px;flex:1}
 .lh-seg button{
   flex:1;height:30px;border:1px solid var(--border);border-radius:7px;font-size:12px;color:var(--text2);
@@ -353,6 +383,59 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 }
 .toggle.on{background:var(--accent)}
 .toggle.on::after{transform:translateX(18px)}
+
+/* ---- 设置一级/二级导航 ---- */
+.set-link{
+  display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;margin-bottom:6px;
+  background:var(--surface2);border-radius:8px;text-align:left;transition:background .15s;
+}
+.set-link:hover{background:var(--border)}
+.set-link .lt{flex:1;min-width:0}
+.set-link .lt b{display:block;font-size:13px;font-weight:600}
+.set-link .lt span{display:block;font-size:11px;color:var(--text2);margin-top:2px}
+.set-link .arrow{color:var(--text2);font-size:14px;flex:none}
+.sub-panel[hidden],#setHome[hidden]{display:none}
+.sub-head{display:flex;align-items:center;gap:4px;margin:0 6px 12px}
+.sub-head .ibtn{width:30px;height:30px;color:var(--text)}
+.sub-head b{font-size:15px;font-family:var(--font-disp);letter-spacing:1px}
+
+/* ---- 字体选择 ---- */
+.font-list{display:flex;flex-direction:column;gap:6px;min-width:0}
+.font-item{
+  display:flex;align-items:center;width:100%;height:36px;padding:0 12px;
+  border:1px solid var(--border);border-radius:8px;font-size:13px;transition:all .15s;background:var(--surface);
+}
+.font-item i{margin-left:auto;font-style:normal;font-size:17px;color:var(--text2)}
+.font-item:hover{background:var(--surface2)}
+.font-item.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
+.font-item.on i{color:var(--accent)}
+
+/* ---- 点击区九宫格 ---- */
+.tap-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 6px}
+.tap-cell{
+  height:54px;border:1px solid var(--border);border-radius:8px;background:var(--surface);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-size:10.5px;color:var(--text2);transition:all .15s;
+}
+.tap-cell svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tap-cell:hover{background:var(--surface2)}
+.tap-cell.bound{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
+
+/* ---- 二次确认对话框 ---- */
+.confirm-mask{
+  position:absolute;inset:0;z-index:60;background:var(--scrim);
+  display:flex;align-items:center;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .2s;
+}
+.confirm-mask.on{opacity:1;pointer-events:auto}
+.confirm-card{
+  width:284px;background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:20px;box-shadow:var(--shadow2);transform:scale(.95);transition:transform .2s var(--ease);
+}
+.confirm-mask.on .confirm-card{transform:none}
+.confirm-card h3{font-family:var(--font-disp);font-size:16px;margin-bottom:8px}
+.confirm-card p{font-size:12.5px;color:var(--text2);line-height:1.65;margin-bottom:18px}
+.confirm-card .row{display:flex;gap:8px;justify-content:flex-end}
 
 /* ---- toast ---- */
 #toast{
@@ -426,9 +509,9 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
     <div class="page-zone right" id="zoneR"><div class="chev"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg></div></div>
 
     <div class="page-col">
-      <div class="page-inner">
+      <div class="page-inner" id="pageInner">
         <div class="phead" id="phead"></div>
-        <div class="body-zone">
+        <div class="body-zone" id="bodyZone">
           <h2 id="chapterTitle"></h2>
           <div id="pageText"></div>
         </div>
@@ -451,17 +534,28 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
         <button class="ibtn focusable" id="fontPlus" title="增大字号 (+)"><span style="font-family:var(--font-disp);font-size:17px;font-weight:700">A+</span></button>
         <button class="ibtn focusable" id="themeBtn2" title="切换主题"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-.8 2-1.8s-.8-1.7-.8-2.7.8-1.6 2-1.6h1.6A3.2 3.2 0 0 0 20 11.6C19.8 6.8 15.6 3 12 3z"/></svg></button>
         <button class="ibtn focusable" id="ttsBtn" title="朗读 (TTS)"><svg viewBox="0 0 24 24"><path d="M11 5L6.5 9H3v6h3.5L11 19z"/><path d="M15 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg></button>
+        <button class="ibtn focusable" id="typBtn" title="排版设置"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
         <button class="ibtn focusable" id="setBtn" title="设置"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.14-1.4l2.1-1.63-2-3.46-2.49 1a7 7 0 0 0-2.42-1.4L13.7 2.6h-3.4l-.35 2.51a7 7 0 0 0-2.42 1.4l-2.49-1-2 3.46 2.1 1.63A7 7 0 0 0 5 12c0 .48.05.94.14 1.4l-2.1 1.63 2 3.46 2.49-1a7 7 0 0 0 2.42 1.4l.35 2.51h3.4l.35-2.51a7 7 0 0 0 2.42-1.4l2.49 1 2-3.46-2.1-1.63c.09-.46.14-.92.14-1.4z"/></svg></button>
       </div>
     </div>
 
-    <!-- 底栏：贴内容悬浮胶囊（框只包住 滑块 + 定宽页码槽，居中、无多余留白） -->
+    <!-- 底栏：贴内容悬浮胶囊（模式切换 + 滑块 + 定宽页码槽，居中、无多余留白） -->
     <div class="chrome chrome-bottom" id="chromeBottom">
       <div class="chrome-bottom-pill">
+        <div class="prog-mode" id="progMode" title="进度条：全书进度 / 本章进度">
+          <button data-v="book" class="on">全书</button>
+          <button data-v="chap">本章</button>
+        </div>
         <input type="range" class="prog" id="prog" min="0" max="100" value="62" title="拖动跳转全书位置">
         <span class="pageno-slot" id="pageNo">3 / 42 · 62%</span>
       </div>
     </div>
+
+    <!-- 跳转回退提示：拖动进度条跳转后出现，点击回到拖动前的页 -->
+    <button class="jumpback" id="jumpback" hidden title="回到拖动前的页码">
+      <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      <span id="jumpbackText">回到第二十四章 第 3 页</span>
+    </button>
 
     <!-- 抽屉 -->
     <div class="scrim" id="scrim"></div>
@@ -498,43 +592,54 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
         </div>
 
         <div class="dpanel" data-panel="set">
-          <div class="set-group">
-            <h4>阅读主题</h4>
-            <div class="theme-swatches" id="swatches"></div>
-          </div>
-          <div class="set-group">
-            <h4>排版</h4>
-            <div class="set-row"><label>字号</label>
-              <input type="range" id="setFont" min="14" max="26" step="1" value="19">
-              <span class="val" id="setFontVal">19</span>
+          <div id="setHome">
+            <div class="set-group">
+              <h4>阅读主题</h4>
+              <div class="theme-swatches" id="swatches"></div>
             </div>
-            <div class="set-row"><label>行距</label>
-              <div class="lh-seg" id="lhSeg">
-                <button data-lh="1.4">紧凑</button>
-                <button data-lh="1.7" class="on">适中</button>
-                <button data-lh="2.0">宽松</button>
+            <div class="set-group">
+              <h4>常用</h4>
+              <div class="set-row"><label>字号</label>
+                <input type="range" id="setFont" min="14" max="26" step="1" value="19">
+                <span class="val" id="setFontVal">19</span>
               </div>
             </div>
-            <div class="set-row"><label>段首缩进</label>
-              <button class="toggle on" id="indentToggle" aria-label="段首缩进"></button>
+            <div class="set-group">
+              <h4>更多设置</h4>
+              <button class="set-link focusable" data-sub="typo"><span class="lt"><b>排版</b><span>页眉页脚 · 正文边距 · 字体与间距</span></span><span class="arrow">›</span></button>
+              <button class="set-link focusable" data-sub="voice"><span class="lt"><b>朗读</b><span>语速与暂停</span></span><span class="arrow">›</span></button>
+              <button class="set-link focusable" data-sub="tap"><span class="lt"><b>点击区</b><span>九宫格动作映射</span></span><span class="arrow">›</span></button>
             </div>
           </div>
+
+          <div class="sub-panel" id="sub-typo" hidden>
+            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>排版</b></div>
+
           <div class="set-group">
-            <h4>页眉页脚</h4>
-            <div class="set-row"><label>页眉</label>
-              <div class="lh-seg seg-mini" id="phSeg">
+            <h4>页眉</h4>
+            <div class="set-row"><label>内容</label>
+              <div class="lh-seg seg-mini" id="thContent">
                 <button data-v="chapter" class="on">章节名</button>
                 <button data-v="bookchapter">书名·章节</button>
+                <button data-v="custom">自定义</button>
                 <button data-v="none">隐藏</button>
               </div>
             </div>
-            <div class="set-row"><label>页脚</label>
-              <div class="lh-seg seg-mini" id="pfSeg">
-                <button data-v="full" class="on">页码·进度</button>
-                <button data-v="page">仅页码</button>
-                <button data-v="progress">仅进度</button>
-                <button data-v="none">隐藏</button>
+            <div class="set-row" id="thCustomRow" hidden><label>自定义</label>
+              <input class="mini-input" id="thCustom" type="text" placeholder="支持 {书名} {章节} 占位">
+            </div>
+            <div class="set-row"><label>对齐</label>
+              <div class="lh-seg seg-mini" id="thAlign">
+                <button data-v="flex-start" class="on">居左</button>
+                <button data-v="center">居中</button>
+                <button data-v="flex-end">居右</button>
               </div>
+            </div>
+            <div class="set-row"><label>上边距</label>
+              <input type="range" id="thMt" min="0" max="24" step="1" value="0"><span class="val" id="thMtV">0</span>
+            </div>
+            <div class="set-row"><label>下边距</label>
+              <input type="range" id="thMb" min="0" max="24" step="1" value="10"><span class="val" id="thMbV">10</span>
             </div>
             <div class="set-row"><label>页眉脚字号</label>
               <div class="lh-seg seg-mini" id="phSizeSeg">
@@ -544,11 +649,147 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
               </div>
             </div>
           </div>
+
+          <div class="set-group">
+            <h4>页脚</h4>
+            <div class="set-row"><label>内容</label>
+              <div class="lh-seg seg-mini" id="tfContent">
+                <button data-v="full" class="on">页码·进度</button>
+                <button data-v="page">页码</button>
+                <button data-v="progress">进度</button>
+                <button data-v="custom">自定义</button>
+                <button data-v="none">隐藏</button>
+              </div>
+            </div>
+            <div class="set-row" id="tfCustomRow" hidden><label>自定义</label>
+              <input class="mini-input" id="tfCustom" type="text" placeholder="{本章页码}/{本章页数} · 全书 {进度}">
+            </div>
+            <div class="set-row"><label>对齐</label>
+              <div class="lh-seg seg-mini" id="tfAlign">
+                <button data-v="space-between" class="on">两侧分列</button>
+                <button data-v="flex-start">居左</button>
+                <button data-v="center">居中</button>
+                <button data-v="flex-end">居右</button>
+              </div>
+            </div>
+            <div class="set-row"><label>上边距</label>
+              <input type="range" id="tfMt" min="0" max="24" step="1" value="10"><span class="val" id="tfMtV">10</span>
+            </div>
+            <div class="set-row"><label>下边距</label>
+              <input type="range" id="tfMb" min="0" max="24" step="1" value="0"><span class="val" id="tfMbV">0</span>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <h4>分隔线</h4>
+            <div class="set-row"><label>分隔线</label>
+              <button class="toggle on" id="divToggle" aria-label="页眉页脚分隔线"></button>
+              <span style="font-size:11.5px;color:var(--text2)">页眉下缘 / 页脚上缘发丝线</span>
+            </div>
+            <div class="set-row"><label>左边距</label>
+              <input type="range" id="hfMl" min="0" max="40" step="1" value="0"><span class="val" id="hfMlV">0</span>
+            </div>
+            <div class="set-row"><label>右边距</label>
+              <input type="range" id="hfMr" min="0" max="40" step="1" value="0"><span class="val" id="hfMrV">0</span>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <h4>正文</h4>
+            <div class="set-row"><label>上边距</label>
+              <input type="range" id="bodyMt" min="0" max="64" step="1" value="0"><span class="val" id="bodyMtV">0</span>
+            </div>
+            <div class="set-row"><label>下边距</label>
+              <input type="range" id="bodyMb" min="0" max="64" step="1" value="0"><span class="val" id="bodyMbV">0</span>
+            </div>
+            <div class="set-row"><label>左边距</label>
+              <input type="range" id="bodyMl" min="0" max="80" step="1" value="0"><span class="val" id="bodyMlV">0</span>
+            </div>
+            <div class="set-row"><label>右边距</label>
+              <input type="range" id="bodyMr" min="0" max="80" step="1" value="0"><span class="val" id="bodyMrV">0</span>
+            </div>
+          </div>
+
+          <div class="set-group">
+            <h4>字体</h4>
+            <div class="set-row"><label>行距</label>
+              <div class="lh-seg" id="lhSeg2">
+                <button data-v="1.4">紧凑</button>
+                <button data-v="1.7" class="on">适中</button>
+                <button data-v="2.0">宽松</button>
+              </div>
+            </div>
+            <div class="set-row" style="align-items:flex-start"><label style="padding-top:7px">正文字体</label>
+              <div class="font-list" id="fontList" style="flex:1"></div>
+            </div>
+            <div class="set-row"><label>段首缩进</label>
+              <button class="toggle on" id="indToggle" aria-label="段首缩进"></button>
+              <span style="font-size:11.5px;color:var(--text2)">首行缩进 2 字符</span>
+            </div>
+            <div class="set-row"><label>字间距</label>
+              <input type="range" id="lsRange" min="0" max="30" step="1" value="0"><span class="val" id="lsRangeV">0.00</span>
+            </div>
+            <div class="set-row"><label>段落间距</label>
+              <input type="range" id="psRange" min="0" max="200" step="5" value="55"><span class="val" id="psRangeV">0.55</span>
+            </div>
+            <div class="set-row"><label>字重</label>
+              <div class="lh-seg seg-mini" id="wSeg">
+                <button data-v="300">细</button>
+                <button data-v="400" class="on">常规</button>
+                <button data-v="500">适中</button>
+                <button data-v="600">半粗</button>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--text2);padding:0 6px;line-height:1.6">所有修改即时作用于右侧阅读版面，并随书籍阅读位置记忆。</div>
+          </div>
+
+          <div style="padding:0 6px 6px">
+            <button class="btn focusable" id="resetTypoBtn" style="width:100%;justify-content:center;border:1px solid var(--border);color:var(--seal)">恢复默认排版</button>
+          </div>
+          </div>
+
+          <div class="sub-panel" id="sub-voice" hidden>
+            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>朗读</b></div>
+            <div class="set-group">
+              <h4>语音朗读</h4>
+              <div class="set-row"><label>语速</label>
+                <input type="range" id="ttsRate" min="-10" max="10" step="1" value="0"><span class="val" id="ttsRateV">0</span>
+              </div>
+              <div style="font-size:11px;color:var(--text2);padding:0 6px;line-height:1.6;margin-bottom:10px">-10 最慢 · 0 常速 · +10 最快，即时生效并记忆。</div>
+              <div style="padding:0 6px">
+                <button class="btn soft focusable" id="ttsPauseBtn" style="width:100%;justify-content:center">暂停 / 继续</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-panel" id="sub-tap" hidden>
+            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>点击区</b></div>
+            <div class="set-group">
+              <h4>九宫格动作映射</h4>
+              <div style="font-size:11px;color:var(--text2);padding:0 6px;line-height:1.6;margin-bottom:10px">格子方位对应阅读页的上中下 / 左中右。点格子循环切换：上一页 → 下一页 → 上下边栏 → 添加书签 → 无动作。</div>
+              <div class="tap-grid" id="tapGrid"></div>
+              <div style="padding:10px 6px 0;display:flex;justify-content:flex-end">
+                <button class="btn ghost focusable" id="tapReset" style="height:30px;font-size:12px;color:var(--accent)">恢复默认</button>
+              </div>
+            </div>
+          </div>
         </div>
 
       </div>
     </aside>
   </section>
+
+  <!-- 二次确认 -->
+  <div class="confirm-mask" id="confirmMask">
+    <div class="confirm-card">
+      <h3 id="confirmTitle"></h3>
+      <p id="confirmBody"></p>
+      <div class="row">
+        <button class="btn ghost focusable" id="confirmCancel">取消</button>
+        <button class="btn primary focusable" id="confirmOk">确认</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast"></div>
 </div>
@@ -607,7 +848,7 @@ const HITS = [
 ];
 
 /* ================= 状态 ================= */
-const S = { theme:0, page:0, fontSize:19, lh:1.7, indent:true, chromePinned:false, reader:false };
+const S = { theme:0, page:0, fontSize:19, chromePinned:false, reader:false };
 const $ = id => document.getElementById(id);
 
 /* ================= 书架 ================= */
@@ -651,51 +892,312 @@ function backToShelf(){
 $('continueBtn').onclick = ()=>openReader(BOOKS[0]);
 $('importBtn').onclick = ()=>toast('原型演示：此处唤起系统文件选择框');
 
-/* ================= 页眉页脚（内容可配置） ================= */
-const PH = { head:'chapter', foot:'full', size:11 };
+/* ================= 排版模型 TYPO（全部项即时作用于阅读页） ================= */
+const TYPO = {
+  headContent:'chapter', headCustom:'{book} · {chapter}', headAlign:'flex-start', headMt:0,  headMb:10,
+  footContent:'full',    footCustom:'{本章页码} / {本章页数} · 全书 {进度}', footAlign:'space-between', footMt:10, footMb:0,
+  divider:true, hfMl:0, hfMr:0, hfSize:11,
+  bodyMt:0, bodyMb:0, bodyMl:0, bodyMr:0,
+  ls:0, lh:1.7, ps:0.55, indent:2, weight:400
+};
+const TYPO_DEFAULT = JSON.parse(JSON.stringify(TYPO));
+function fillTokens(s){
+  return s
+    .replaceAll('{book}','长夜行舟').replaceAll('{书名}','长夜行舟')
+    .replaceAll('{chapter}',CHAPTERS[CUR_CHAP]).replaceAll('{章节}',CHAPTERS[CUR_CHAP])
+    .replaceAll('{page}',String(PAGE_START+S.page)).replaceAll('{本章页码}',String(PAGE_START+S.page))
+    .replaceAll('{total}',String(PAGE_TOTAL)).replaceAll('{本章页数}',String(PAGE_TOTAL))
+    .replaceAll('{progress}','62%').replaceAll('{进度}','62%');
+}
+function applyPhfStyle(){
+  const ph=$('phead'), pf=$('pfoot');
+  ph.style.justifyContent = TYPO.headAlign;
+  pf.style.justifyContent = TYPO.footAlign;
+  ph.style.padding = `${TYPO.headMt}px ${TYPO.hfMr}px ${TYPO.headMb}px ${TYPO.hfMl}px`;
+  pf.style.padding = `${TYPO.footMt}px ${TYPO.hfMr}px ${TYPO.footMb}px ${TYPO.hfMl}px`;
+  const db = TYPO.divider ? '1px solid var(--border)' : 'none';
+  ph.style.borderBottom = db; pf.style.borderTop = db;
+}
 function renderPhf(){
   const chap = CHAPTERS[CUR_CHAP];
-  const heads = { chapter: chap, bookchapter: `长夜行舟 · ${chap}`, none: '' };
-  $('phead').textContent = heads[PH.head];
-  $('phead').style.display = PH.head === 'none' ? 'none' : 'flex';
+  /* 页眉 */
+  const ph = $('phead');
+  let ht = '';
+  if(TYPO.headContent==='chapter') ht = chap;
+  else if(TYPO.headContent==='bookchapter') ht = `长夜行舟 · ${chap}`;
+  else if(TYPO.headContent==='custom') ht = fillTokens(TYPO.headCustom);
+  ph.textContent = ht;
+  ph.hidden = TYPO.headContent==='none';
+  /* 页脚 */
   const pg = `${PAGE_START + S.page} / ${PAGE_TOTAL}`;
+  const pf = $('pfoot');
   const foots = {
-    full: `<span>本章 ${pg} 页</span><span>全书 62%</span>`,
-    page: `<span>本章 ${pg} 页</span>`,
-    progress: `<span>全书 62%</span>`,
-    none: ''
+    full:`<span>本章 ${pg} 页</span><span>全书 62%</span>`,
+    page:`<span>本章 ${pg} 页</span>`,
+    progress:`<span>全书 62%</span>`,
+    custom:`<span>${fillTokens(TYPO.footCustom)}</span>`,
+    none:''
   };
-  $('pfoot').innerHTML = foots[PH.foot];
-  $('pfoot').style.display = PH.foot === 'none' ? 'none' : 'flex';
-  document.documentElement.style.setProperty('--ph-size', PH.size + 'px');
+  pf.innerHTML = foots[TYPO.footContent] || '';
+  pf.hidden = TYPO.footContent==='none';
+  applyPhfStyle();
 }
-function segWire(id, key){
+function applyTypo(){
+  const r = document.documentElement.style;
+  r.setProperty('--read-lh', TYPO.lh);
+  r.setProperty('--read-ls', TYPO.ls + 'em');
+  r.setProperty('--read-ps', TYPO.ps + 'em');
+  r.setProperty('--read-ind', TYPO.indent + 'em');
+  r.setProperty('--read-w', TYPO.weight);
+  r.setProperty('--ph-size', TYPO.hfSize + 'px');
+  $('bodyZone').style.padding = `${TYPO.bodyMt}px 0 ${TYPO.bodyMb}px`;
+  $('pageInner').style.padding = `0 ${TYPO.bodyMr}px 0 ${TYPO.bodyMl}px`;
+  renderPhf();
+}
+/* 控件接线工具 */
+function segSet(id, cb){
   $(id).addEventListener('click', e=>{
     const b = e.target.closest('button'); if(!b) return;
-    PH[key] = b.dataset.v;
     $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
-    renderPhf();
+    cb(b.dataset.v);
   });
 }
-segWire('phSeg','head'); segWire('pfSeg','foot'); segWire('phSizeSeg','size');
+function bindRange(id, cb, fmt){
+  const el = $(id);
+  const show = ()=>{ $(id+'V').textContent = fmt ? fmt(+el.value) : el.value; };
+  el.addEventListener('input', ()=>{ cb(+el.value); show(); });
+  show();
+}
+segSet('thContent', v=>{ TYPO.headContent=v; $('thCustomRow').hidden = v!=='custom'; renderPhf(); });
+segSet('thAlign',   v=>{ TYPO.headAlign=v; applyPhfStyle(); });
+bindRange('thMt', v=>{ TYPO.headMt=v; applyPhfStyle(); });
+bindRange('thMb', v=>{ TYPO.headMb=v; applyPhfStyle(); });
+segSet('tfContent', v=>{ TYPO.footContent=v; $('tfCustomRow').hidden = v!=='custom'; renderPhf(); });
+segSet('tfAlign',   v=>{ TYPO.footAlign=v; applyPhfStyle(); });
+bindRange('tfMt', v=>{ TYPO.footMt=v; applyPhfStyle(); });
+bindRange('tfMb', v=>{ TYPO.footMb=v; applyPhfStyle(); });
+$('thCustom').addEventListener('input', e=>{ TYPO.headCustom=e.target.value; renderPhf(); });
+$('tfCustom').addEventListener('input', e=>{ TYPO.footCustom=e.target.value; renderPhf(); });
+$('divToggle').onclick = function(){
+  TYPO.divider = !TYPO.divider; this.classList.toggle('on', TYPO.divider); applyPhfStyle();
+};
+bindRange('hfMl', v=>{ TYPO.hfMl=v; applyPhfStyle(); });
+bindRange('hfMr', v=>{ TYPO.hfMr=v; applyPhfStyle(); });
+bindRange('bodyMt', v=>{ TYPO.bodyMt=v; applyTypo(); });
+bindRange('bodyMb', v=>{ TYPO.bodyMb=v; applyTypo(); });
+bindRange('bodyMl', v=>{ TYPO.bodyMl=v; applyTypo(); });
+bindRange('bodyMr', v=>{ TYPO.bodyMr=v; applyTypo(); });
+segSet('wSeg',  v=>{ TYPO.weight=+v; applyTypo(); });
+$('indToggle').onclick = function(){
+  TYPO.indent = TYPO.indent > 0 ? 0 : 2;
+  this.classList.toggle('on', TYPO.indent > 0);
+  applyTypo(); renderPage(S.page);
+};
+segSet('lhSeg2', v=>{ TYPO.lh=+v; applyTypo(); });
+segSet('phSizeSeg', v=>{ TYPO.hfSize=+v; applyTypo(); });
+bindRange('lsRange', v=>{ TYPO.ls=v/100; applyTypo(); },  v=>(v/100).toFixed(2));
+bindRange('psRange', v=>{ TYPO.ps=v/100; applyTypo(); },  v=>(v/100).toFixed(2));
+$('typBtn').onclick = ()=>{ openDrawer('set'); openSub('typo'); };
+
+/* ---- 正文字体（reader.font_family） ---- */
+const FONTS = [
+  {n:'霞鹜文楷', v:'"LXGW WenKai","Kaiti","STKaiti",serif'},
+  {n:'楷体',     v:'"KaiTi","STKaiti",serif'},
+  {n:'宋体',     v:'"SimSun","Source Han Serif SC","STSong",serif'},
+  {n:'微软雅黑', v:'"Microsoft YaHei UI",system-ui,sans-serif'},
+  {n:'等线',     v:'"DengXian",system-ui,sans-serif'},
+];
+let fontIdx = 0;
+function renderFonts(){
+  $('fontList').innerHTML = FONTS.map((f,i)=>`
+    <button class="font-item ${i===fontIdx?'on':''}" data-i="${i}">
+      <span>${f.n}</span><i style="font-family:${f.v}">永</i>
+    </button>`).join('');
+  $('fontList').querySelectorAll('.font-item').forEach(el=>el.onclick=()=>{
+    fontIdx = +el.dataset.i;
+    document.documentElement.style.setProperty('--read-ff', FONTS[fontIdx].v);
+    renderFonts();
+    toast(`正文字体:${FONTS[fontIdx].n}`);
+  });
+}
+
+/* ---- 朗读语速（reader.tts_rate） ---- */
+$('ttsRate').addEventListener('input', e=>{ $('ttsRateV').textContent = e.target.value; });
+$('ttsPauseBtn').onclick = ()=>toast(tts ? '朗读已暂停 / 继续' : '尚未开始朗读（点顶栏喇叭开始）');
+
+/* ---- 点击区九宫格（reader.tap_zones） ---- */
+const TAP_ORDER = ['prev','next','chrome','bookmark','none'];
+const TAP_ICON = {
+  prev:'<svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg>',
+  next:'<svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg>',
+  chrome:'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/></svg>',
+  bookmark:'<svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z"/></svg>',
+  none:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+const TAP_NAME = { prev:'上一页', next:'下一页', chrome:'上下边栏', bookmark:'加书签', none:'无动作' };
+const TAP_DEFAULT = ['prev','none','next','prev','chrome','next','prev','none','next'];
+let TAPZ = [...TAP_DEFAULT];
+function renderTapGrid(){
+  $('tapGrid').innerHTML = TAPZ.map((a,i)=>
+    `<button class="tap-cell ${a!=='none'?'bound':''}" data-i="${i}">${TAP_ICON[a]}<span>${TAP_NAME[a]}</span></button>`).join('');
+  $('tapGrid').querySelectorAll('.tap-cell').forEach(el=>el.onclick=()=>{
+    const i = +el.dataset.i;
+    TAPZ[i] = TAP_ORDER[(TAP_ORDER.indexOf(TAPZ[i]) + 1) % TAP_ORDER.length];
+    renderTapGrid();
+  });
+}
+$('tapReset').onclick = ()=>{ TAPZ = [...TAP_DEFAULT]; renderTapGrid(); toast('点击区已恢复默认'); };
+
+/* ---- 二级面板导航 ---- */
+let curSub = null;
+function openSub(id){
+  curSub = id;
+  $('setHome').hidden = true;
+  $('sub-'+id).hidden = false;
+  document.querySelector('.drawer-body').scrollTop = 0;
+}
+function closeSub(){
+  if(!curSub) return;
+  $('sub-'+curSub).hidden = true;
+  $('setHome').hidden = false;
+  curSub = null;
+}
+document.querySelectorAll('.set-link').forEach(b=>b.onclick=()=>openSub(b.dataset.sub));
+document.querySelectorAll('[data-back]').forEach(b=>b.onclick=closeSub);
+
+/* ---- 二次确认 ---- */
+let confirmCb = null;
+function askConfirm(title, body, okText, cb){
+  $('confirmTitle').textContent = title;
+  $('confirmBody').textContent = body;
+  $('confirmOk').textContent = okText || '确认';
+  confirmCb = cb;
+  $('confirmMask').classList.add('on');
+}
+function closeConfirm(){ $('confirmMask').classList.remove('on'); confirmCb = null; }
+$('confirmOk').onclick = ()=>{ const cb = confirmCb; closeConfirm(); if(cb) cb(); };
+$('confirmCancel').onclick = closeConfirm;
+$('confirmMask').addEventListener('click', e=>{ if(e.target === $('confirmMask')) closeConfirm(); });
+
+/* ---- 排版重置（二次确认后恢复初始状态） ---- */
+function syncRange(id, v, fmt){ $(id).value = v; $(id+'V').textContent = fmt ? fmt(v) : v; }
+function syncSeg(id, v){ $(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v === String(v))); }
+function syncTypoUI(){
+  syncSeg('thContent', TYPO.headContent); $('thCustomRow').hidden = TYPO.headContent!=='custom'; $('thCustom').value = TYPO.headCustom;
+  syncSeg('thAlign', TYPO.headAlign);
+  syncRange('thMt', TYPO.headMt); syncRange('thMb', TYPO.headMb);
+  syncSeg('tfContent', TYPO.footContent); $('tfCustomRow').hidden = TYPO.footContent!=='custom'; $('tfCustom').value = TYPO.footCustom;
+  syncSeg('tfAlign', TYPO.footAlign);
+  syncRange('tfMt', TYPO.footMt); syncRange('tfMb', TYPO.footMb);
+  syncSeg('phSizeSeg', TYPO.hfSize);
+  $('divToggle').classList.toggle('on', TYPO.divider);
+  syncRange('hfMl', TYPO.hfMl); syncRange('hfMr', TYPO.hfMr);
+  syncRange('bodyMt', TYPO.bodyMt); syncRange('bodyMb', TYPO.bodyMb);
+  syncRange('bodyMl', TYPO.bodyMl); syncRange('bodyMr', TYPO.bodyMr);
+  syncSeg('lhSeg2', TYPO.lh);
+  $('indToggle').classList.toggle('on', TYPO.indent > 0);
+  syncRange('lsRange', Math.round(TYPO.ls*100), v=>(v/100).toFixed(2));
+  syncRange('psRange', Math.round(TYPO.ps*100), v=>(v/100).toFixed(2));
+  syncSeg('wSeg', TYPO.weight);
+}
+function resetTypo(){
+  Object.assign(TYPO, JSON.parse(JSON.stringify(TYPO_DEFAULT)));
+  fontIdx = 0;
+  document.documentElement.style.setProperty('--read-ff', FONTS[0].v);
+  renderFonts(); syncTypoUI(); applyTypo(); renderPage(S.page);
+}
+$('resetTypoBtn').onclick = ()=>askConfirm('恢复默认排版？',
+  '页眉页脚、分隔线、正文边距、字体与间距的全部排版设置将恢复初始状态。',
+  '恢复默认', ()=>{ resetTypo(); toast('排版已恢复默认'); });
 
 /* ================= 翻页 ================= */
 function renderPage(i){
   S.page = Math.max(0, Math.min(PAGES.length-1, i));
-  const paras = PAGES[S.page].map(t=>`<p class="${S.indent?'indent':''}">${t}</p>`).join('');
+  const paras = PAGES[S.page].map(t=>`<p class="${TYPO.indent>0?'indent':''}">${t}</p>`).join('');
   $('pageText').innerHTML = paras;
   $('chapterTitle').textContent = S.page===0 ? CHAPTERS[CUR_CHAP] : '';
-  const no = PAGE_START + S.page;
-  $('pageNo').textContent = `${no} / ${PAGE_TOTAL} · 62%`;
-  $('prog').value = 62;
+  renderProg();
   renderPhf();
   const c = $('pageText'); c.classList.remove('page-flip'); void c.offsetWidth; c.classList.add('page-flip');
 }
-function nextPage(){ if(S.page < PAGES.length-1) renderPage(S.page+1); else toast('已是本章最后一页（原型仅演示 3 页）'); }
-function prevPage(){ if(S.page > 0) renderPage(S.page-1); else toast('已是本章第一页'); }
+function nextPage(){ hideJumpBack(); if(S.page < PAGES.length-1) renderPage(S.page+1); else toast('已是本章最后一页（原型仅演示 3 页）'); }
+function prevPage(){ hideJumpBack(); if(S.page > 0) renderPage(S.page-1); else toast('已是本章第一页'); }
 $('zoneR').onclick = nextPage;
 $('zoneL').onclick = prevPage;
-$('prog').addEventListener('input', e=>toast(`跳转至全书 ${e.target.value}%`));
+/* ================= 底栏进度条（全书 / 本章 双模式 + 轨道填充） ================= */
+let PROG_MODE = 'book'; /* book=全书进度(0-100%) · chap=本章进度(页) */
+function updateProgFill(){
+  const el = $('prog');
+  const pct = (el.value - el.min) / (el.max - el.min) * 100;
+  el.style.setProperty('--fill', pct + '%');
+}
+function renderProg(){
+  const no = PAGE_START + S.page;
+  if(PROG_MODE === 'book'){
+    $('prog').min = 0; $('prog').max = 100; $('prog').value = 62;
+    $('pageNo').textContent = `${no} / ${PAGE_TOTAL} · 62%`;
+  }else{
+    $('prog').min = 0; $('prog').max = PAGES.length - 1; $('prog').value = S.page;
+    $('pageNo').textContent = `本章 ${S.page+1} / ${PAGES.length} · 62%`;
+  }
+  updateProgFill();
+}
+$('progMode').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  PROG_MODE = b.dataset.v;
+  $('progMode').querySelectorAll('button').forEach(x=>x.classList.toggle('on', x===b));
+  renderProg();
+  toast(PROG_MODE==='book' ? '进度条：全书进度' : '进度条：本章进度');
+});
+$('prog').addEventListener('input', e=>{
+  updateProgFill();
+  /* 拖动中：仅预览目标位置，页码槽显示目标值，不真正翻页 */
+  const v = +e.target.value;
+  $('pageNo').textContent = PROG_MODE==='book' ? `目标 ${v}%` : `目标第 ${v+1} 页`;
+});
+/* ================= 跳转回退（拖动进度条 → 回退提示控件） ================= */
+let jumpFrom = null, jumpTimer = null;
+function showJumpBack(fromPage){
+  jumpFrom = fromPage;
+  const chap = CHAPTERS[CUR_CHAP].split(' ')[0]; /* 章序号，如「第二十四章」 */
+  $('jumpbackText').textContent = `回到${chap} 第 ${PAGE_START + fromPage} 页`;
+  $('jumpback').hidden = false;
+  clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(hideJumpBack, 8000); /* 8s 未操作自动消失 */
+}
+function hideJumpBack(){
+  $('jumpback').hidden = true;
+  jumpFrom = null;
+  clearTimeout(jumpTimer);
+}
+$('jumpback').onclick = ()=>{
+  if(jumpFrom == null) return;
+  const target = jumpFrom;
+  hideJumpBack();
+  renderPage(target);
+  toast(`已回到${CHAPTERS[CUR_CHAP].split(' ')[0]} 第 ${PAGE_START + target} 页`);
+};
+/* 拖动开始（鼠标按下 / 键盘方向键）时记录起点页 */
+let progDragFrom = null;
+$('prog').addEventListener('pointerdown', ()=>{ progDragFrom = S.page; });
+$('prog').addEventListener('keydown', e=>{
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)) progDragFrom = S.page;
+});
+/* 拖动结束（松手 / 键盘提交）：真正跳转；跨页则出现回退提示 */
+$('prog').addEventListener('change', e=>{
+  const v = +e.target.value;
+  const target = PROG_MODE==='book' ? Math.round(v/100*(PAGES.length-1)) : v;
+  if(progDragFrom == null) progDragFrom = S.page;
+  const from = progDragFrom;
+  progDragFrom = null;
+  if(target !== from){
+    showJumpBack(from);
+    renderPage(target);
+    toast(PROG_MODE==='book' ? `已跳转至全书 ${v}%` : `已跳转至本章第 ${v+1} 页`);
+  }else{
+    renderProg();
+  }
+});
 
 /* ================= chrome 显隐 ================= */
 let chromeTimer = null;
@@ -735,6 +1237,7 @@ function closeDrawer(){
 function switchTab(tab){
   document.querySelectorAll('#segBar button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   document.querySelectorAll('.dpanel').forEach(p=>p.classList.toggle('on', p.dataset.panel===tab));
+  if(tab!=='set') closeSub();
 }
 $('segBar').addEventListener('click', e=>{ const b=e.target.closest('button'); if(b) switchTab(b.dataset.tab); });
 $('drawerBtn').onclick = ()=>drawerOpen ? closeDrawer() : openDrawer('toc');
@@ -797,16 +1300,6 @@ function setFont(px){
 $('fontPlus').onclick = ()=>setFont(S.fontSize+1);
 $('fontMinus').onclick = ()=>setFont(S.fontSize-1);
 $('setFont').addEventListener('input', e=>setFont(+e.target.value));
-$('lhSeg').addEventListener('click', e=>{
-  const b = e.target.closest('button'); if(!b) return;
-  S.lh = +b.dataset.lh;
-  document.documentElement.style.setProperty('--read-lh', S.lh);
-  document.querySelectorAll('#lhSeg button').forEach(x=>x.classList.toggle('on', x===b));
-});
-$('indentToggle').onclick = function(){
-  S.indent = !S.indent; this.classList.toggle('on', S.indent);
-  renderPage(S.page);
-};
 
 /* ================= TTS / 其余 ================= */
 let tts = false;
@@ -832,7 +1325,12 @@ document.addEventListener('keydown', e=>{
   else if(e.key==='+'||e.key==='='){ setFont(S.fontSize+1); showChrome(); }
   else if(e.key==='-'){ setFont(S.fontSize-1); showChrome(); }
   else if(e.key.toLowerCase()==='t'&&!e.ctrlKey){ S.chromePinned=!S.chromePinned; showChrome(); toast(S.chromePinned?'工具栏已锁定':'工具栏恢复自动隐藏'); }
-  else if(e.key==='Escape'){ if(drawerOpen) closeDrawer(); else backToShelf(); }
+  else if(e.key==='Escape'){
+    if($('confirmMask').classList.contains('on')) closeConfirm();
+    else if(curSub) closeSub();
+    else if(drawerOpen) closeDrawer();
+    else backToShelf();
+  }
   else if(e.ctrlKey&&e.key.toLowerCase()==='f'){ e.preventDefault(); openDrawer('search'); setTimeout(()=>$('drawerSearch').focus(),260); }
   else showChrome();
 });
@@ -840,8 +1338,8 @@ document.addEventListener('keydown', e=>{
 /* ================= 初始化 ================= */
 renderShelf(); renderSwatches(); setTheme(0, true);
 document.documentElement.style.setProperty('--read-size','19px');
-document.documentElement.style.setProperty('--read-lh','1.7');
-renderPhf();
+applyTypo();
+renderFonts(); renderTapGrid();
 </script>
 </body>
 </html>
