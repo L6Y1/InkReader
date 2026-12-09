@@ -1,20 +1,19 @@
 # 墨阅 InkReader — UI 设计规范 v2
 
-> 版本：v2.3（各轮修订见下表，feat 提交时注明对齐的修订号）
-> 设计目标：为已有 WPF 阅读器建立完整的视觉语言体系，替换 v1 的默认控件样式
-> 关键词：墨 · 纸 · 印 ／ 沉浸式阅读 ／ 4px 网格 ／ WCAG AA
+> 版本：v2.3（各轮修订见下表，feat 提交时注明对齐的修订号）  
+> 设计目标：为已有 WPF 阅读器建立完整的视觉语言体系，替换 v1 的默认控件样式  
+> 关键词：墨 · 纸 · 印 ／ 沉浸式阅读 ／ 4px 网格 ／ WCAG AA  
 > 交付物：本文档 + `prototype/index.html` 高保真交互原型
 
 ## 修订记录
 
 > 规则：每轮设计变更加一行，状态默认「待确认」；**用户确认后**才改为「已确认（日期）」，随后方可提交开发。
 
-| 修订 | 日期 | 摘要 | 状态 |
-|---|---|---|---|
-| v2.0 | 12-07 | 初版：完整视觉语言体系（令牌 / 字体 / 组件 / 4px 网格） | 已确认（12-07） |
+| 修订   | 日期    | 摘要                                        | 状态                       |
+| ---- | ----- | ----------------------------------------- | ------------------------ |
+| v2.0 | 12-07 | 初版：完整视觉语言体系（令牌 / 字体 / 组件 / 4px 网格）        | 已确认（12-07）               |
 | v2.1 | 12-08 | 底栏改贴内容胶囊；新增页眉页脚（running head / foot）规范与原型 | 已确认（12-08），页眉页脚已实现（v1.2） |
-| v2.2 | 12-09 | 排版自定义面板；底栏进度增强与回退提示 | 已确认（12-09），待开发 |
-| v2.3 | 12-09 | 底栏移除全书/本章模式分段，统一进度口径 | 已确认（12-09），待开发 |
+| v2.2 | 12-09 | 排版自定义面板；回退提示                              | 已确认（12-09），待开发           |
 
 ---
 
@@ -32,39 +31,39 @@ v1 的核心问题不是功能缺失，而是**视觉碎片化**：emoji 充当�
 
 ### 2.1 色彩（四套主题，语义化命名）
 
-| 令牌 | 纸白 | 护眼 | 羊皮纸 | 夜间（墨） |
-|---|---|---|---|---|
-| `--bg` 背景 | `#F7F5EF` | `#D9EBD6` | `#F5EFDF` | `#191B1E` |
-| `--surface` 面板 | `#FFFFFF` | `#EAF4E6` | `#FCF8EC` | `#202329` |
-| `--surface-2` 凹陷面 | `#EFEBE0` | `#DDEAD8` | `#EBE3CC` | `#262A31` |
-| `--border` 边框 | `#E3DECF` | `#C9DCC4` | `#E0D5B8` | `#2E323A` |
-| `--text` 正文 | `#23211C` | `#25331F` | `#3F3527` | `#C0C4CB` |
-| `--text-2` 次要 | `#6E6A5E` | `#5B7052` | `#7C6F58` | `#8A8F98` |
-| `--accent` 强调 | `#C24E32` 朱砂 | `#2F6B4F` 松绿 | `#9A7430` 赭金 | `#7FA6D4` 月白 |
-| `--accent-soft` 强调底 | `accent@14%` | 同左 | 同左 | `accent@18%` |
-| 正文对比度 | 15.9:1 ✅ | 12.6:1 ✅ | 10.4:1 ✅ | 9.6:1 ✅ |
+| 令牌                  | 纸白           | 护眼           | 羊皮纸          | 夜间（墨）        |
+| ------------------- | ------------ | ------------ | ------------ | ------------ |
+| `--bg` 背景           | `#F7F5EF`    | `#D9EBD6`    | `#F5EFDF`    | `#191B1E`    |
+| `--surface` 面板      | `#FFFFFF`    | `#EAF4E6`    | `#FCF8EC`    | `#202329`    |
+| `--surface-2` 凹陷面   | `#EFEBE0`    | `#DDEAD8`    | `#EBE3CC`    | `#262A31`    |
+| `--border` 边框       | `#E3DECF`    | `#C9DCC4`    | `#E0D5B8`    | `#2E323A`    |
+| `--text` 正文         | `#23211C`    | `#25331F`    | `#3F3527`    | `#C0C4CB`    |
+| `--text-2` 次要       | `#6E6A5E`    | `#5B7052`    | `#7C6F58`    | `#8A8F98`    |
+| `--accent` 强调       | `#C24E32` 朱砂 | `#2F6B4F` 松绿 | `#9A7430` 赭金 | `#7FA6D4` 月白 |
+| `--accent-soft` 强调底 | `accent@14%` | 同左           | 同左           | `accent@18%` |
+| 正文对比度               | 15.9:1 ✅     | 12.6:1 ✅     | 10.4:1 ✅     | 9.6:1 ✅      |
 
 规则：**朱砂只用于品牌与主按钮**，正文交互强调用 `--text` 加粗或 `--accent-soft` 底色，避免满屏红。
 
 ### 2.2 字体
 
-| 角色 | 字体栈 | 说明 |
-|---|---|---|
-| 阅读正文 | `"LXGW WenKai", "Kaiti", "STKaiti", "Source Han Serif SC", "SimSun", serif` | 默认霞鹜文楷，缺失回退楷/宋 |
-| 标题/封面 | `"Source Han Serif SC", "SimSun", serif` | 思源宋体，字重 600 |
-| UI 界面 | `"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif` | 12–14px，清晰优先 |
+| 角色    | 字体栈                                                                         | 说明             |
+| ----- | --------------------------------------------------------------------------- | -------------- |
+| 阅读正文  | `"LXGW WenKai", "Kaiti", "STKaiti", "Source Han Serif SC", "SimSun", serif` | 默认霞鹜文楷，缺失回退楷/宋 |
+| 标题/封面 | `"Source Han Serif SC", "SimSun", serif`                                    | 思源宋体，字重 600    |
+| UI 界面 | `"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`                | 12–14px，清晰优先   |
 
 ### 2.3 字号（阅读类应用，整体偏小一号）
 
-| 令牌 | 值 | 用途 |
-|---|---|---|
-| `text-xs` | 11px | 状态条、角标 |
-| `text-sm` | 12.5px | 卡片副信息、列表摘要 |
-| `text-base` | 14px | UI 正文、按钮 |
-| `text-lg` | 16px | 抽屉标题、对话框 |
-| `text-xl` | 20px | 章节标题 |
-| `text-2xl` | 26px | 书架页标题 |
-| `reading` | 18–26px（默认 19） | 阅读版心正文 |
+| 令牌          | 值              | 用途         |
+| ----------- | -------------- | ---------- |
+| `text-xs`   | 11px           | 状态条、角标     |
+| `text-sm`   | 12.5px         | 卡片副信息、列表摘要 |
+| `text-base` | 14px           | UI 正文、按钮   |
+| `text-lg`   | 16px           | 抽屉标题、对话框   |
+| `text-xl`   | 20px           | 章节标题       |
+| `text-2xl`  | 26px           | 书架页标题      |
+| `reading`   | 18–26px（默认 19） | 阅读版心正文     |
 
 ### 2.4 间距 / 圆角 / 阴影 / 动效
 
@@ -81,12 +80,12 @@ v1 的核心问题不是功能缺失，而是**视觉碎片化**：emoji 充当�
 
 ### 3.1 按钮
 
-| 变体 | 填充 | 文字 | 用途 |
-|---|---|---|---|
-| Primary | `--accent` | 反白 | 每屏唯一：`导入书籍`、`继续阅读` |
-| Ghost（默认） | 透明，`hover: --surface-2` | `--text` | 工具栏图标按钮 |
-| Soft | `--accent-soft` | `--accent` | 主题选择、选中态 |
-| Danger | 透明，`hover: #C24E32@12%` | `#C24E32` | 移出书架 |
+| 变体        | 填充                      | 文字         | 用途                 |
+| --------- | ----------------------- | ---------- | ------------------ |
+| Primary   | `--accent`              | 反白         | 每屏唯一：`导入书籍`、`继续阅读` |
+| Ghost（默认） | 透明，`hover: --surface-2` | `--text`   | 工具栏图标按钮            |
+| Soft      | `--accent-soft`         | `--accent` | 主题选择、选中态           |
+| Danger    | 透明，`hover: #C24E32@12%` | `#C24E32`  | 移出书架               |
 
 规格：高度 32px（工具栏 34px），圆角 8px，内边距 `12/16`；图标按钮 34×34；聚焦环 `2px --accent` 外扩 2px。
 
@@ -124,7 +123,6 @@ hover：封面阴影加深，translateY(-2px)
 - 鼠标进入顶部 64px / 底部 56px 热区；
 - 键盘操作（翻页键除外）；
 - 按 `T` 手动锁定显示。
-
 - **顶栏**（居中悬浮胶囊，距顶 16px）：☰ 抽屉 ｜ ← 书架 ｜ 书名·章节（中间） ｜ 目录 书签 搜索 ｜ A− A+ 主题 朗读 设置
 - **底栏**（贴内容悬浮胶囊，距底 14px，水平居中）：**背景框只包住「进度条 + 页码槽」，不多留一寸**——无章节名（章节名已由页眉承接）、无左右空槽、无模式分段；
   - **进度条 = 全书进度**：滑块 0–100%，已读段朱砂填充、thumb 位于填充边界，拖动实时更新填充；松手按全书百分比跳转到对应页；
@@ -143,9 +141,9 @@ hover：封面阴影加深，translateY(-2px)
 
 阅读版心内的**常驻**书页元素，与自动隐藏 chrome 互补：沉浸阅读时呈现纸书质感，chrome 浮现时淡出（信息重复，避免双重视觉噪音）。
 
-| 部位 | 默认内容 | 可配置项 |
-|---|---|---|
-| 页眉 | 当前章节名 | 章节名 ／ 书名·章节名 ／ 隐藏 |
+| 部位 | 默认内容                        | 可配置项                   |
+| -- | --------------------------- | ---------------------- |
+| 页眉 | 当前章节名                       | 章节名 ／ 书名·章节名 ／ 隐藏      |
 | 页脚 | 本章页码（`第 N / 共 M 页`）＋ 全书进度 % | 页码·进度 ／ 仅页码 ／ 仅进度 ／ 隐藏 |
 
 - 规格：UI 无衬线，字号 10–12px（默认 **11px**，明显小于正文），`--text2`，字距 +0.5px；
@@ -170,6 +168,7 @@ hover：封面阴影加深，translateY(-2px)
 │ [卡片][卡片][卡片][卡片]                          │
 └──────────────────────────────────────────────────┘
 ```
+
 - 「继续阅读」卡仅在有最近阅读时出现，是整个书架的视觉锚点；
 - 空书架：印章 logo + 一句引导 + 主按钮，不放第二信息。
 
@@ -190,6 +189,7 @@ hover：封面阴影加深，translateY(-2px)
 │           ━━●━━━  本章 3 / 3 · 62%              │ ← 底栏自动隐藏
 └───────────────────────────────────────────────────────┘
 ```
+
 （底栏为贴内容胶囊：框宽 = 滑块 + 120px 页码槽，无章节名。）
 
 ### 4.3 设置（一级 + 二级面板）
@@ -206,53 +206,54 @@ hover：封面阴影加深，translateY(-2px)
 ```
 
 - **二级导航**：面板顶部「← + 标题」返回条；`Esc` 分级退出（确认框 → 二级 → 抽屉 → 书架）；切换页签自动回到一级；
-- **入口 ×2**：顶栏胶囊「排版」图标按钮（直达 设置→排版）；设置一级「排版」行。
+- **入口**：设置一级「排版」行（唯一入口，顶栏胶囊不再单列排版按钮）。
 
 **排版二级面板**（所有修改即时作用于版心）：
 
-| 分组 | 设置项 | 控件 | 取值范围 |
-|---|---|---|---|
-| 页眉 | 内容 / 对齐 / 上·下边距 / 页眉脚字号 | 分段 4 · 分段 3 · 滑块 ×2 · 分段 3 | 边距 0–24px；字号 10/11/12px |
-| 页脚 | 内容 / 对齐 / 上·下边距 | 分段 5 · 分段 4 · 滑块 ×2 | 对齐含「两侧分列」 |
-| 分隔线 | 显示/隐藏 · 左·右边距 | 开关 · 滑块 ×2 | 左右 0–40px（页眉页脚共用） |
-| 正文 | 上·下·左·右边距 | 滑块 ×4 | 上下 0–64px，左右 0–80px |
-| 字体 | 行距 / 正文字体 / 段首缩进 / 字间距 / 段落间距 / 字重 | 分段 3 · 选项列表 · 开关 · 滑块 ×2 · 分段 4 | 见下 |
+| 分组  | 设置项                                | 控件                              | 取值范围                    |
+| --- | ---------------------------------- | ------------------------------- | ----------------------- |
+| 页眉  | 内容 / 对齐 / 上·下边距 / 页眉脚字号            | 分段 4 · 分段 3 · 滑块 ×2 · 分段 3      | 边距 0–24px；字号 10/11/12px |
+| 页脚  | 内容 / 对齐 / 上·下边距                    | 分段 5 · 分段 4 · 滑块 ×2             | 对齐含「两侧分列」               |
+| 分隔线 | 显示/隐藏 · 左·右边距                      | 开关 · 滑块 ×2                      | 左右 0–40px（页眉页脚共用）       |
+| 正文  | 上·下·左·右边距                          | 滑块 ×4                           | 上下 0–64px，左右 0–80px     |
+| 字体  | 行距 / 正文字体 / 段首缩进 / 字间距 / 段落间距 / 字重 | 分段 3 · 选项列表 · 开关 · 滑块 ×2 · 分段 4 | 见下                      |
 
 - **恢复默认排版**：面板底部描边按钮 → **二次确认对话框**（遮罩 + 卡片：标题/影响说明/取消/恢复默认，`Esc` 与点遮罩可取消），确认后全部排版项（含正文字体）回初始值并同步控件选中态；
 - **自定义内容占位符**：`{书名}` `{章节}` `{本章页码}` `{本章页数}` `{进度}`（中英文花括号均识别），输入即渲染。
 
 #### 程序 ↔ UI 同步基准（以 MainWindow 实际实现为准）
 
-| 设置 | 存储键 | 程序实现 | UI 控件 |
-|---|---|---|---|
-| 主题 | `reader.theme` | 4 主题热替换 | 一级色板 |
-| 字号 | `reader.font_size` | 14–26 滑块 | 一级字号滑块 |
-| 行距 | `reader.line_spacing` | **三档分段** 紧凑 1.4 / 适中 1.7 / 宽松 2.0（clamp 1.2–2.2，就近吸附） | 排版·字体 三档分段 |
-| 段首缩进 | `reader.indent_chars` | 开关（2 字符 / 0） | 排版·字体 开关 |
-| 正文字体 | `reader.font_family` | 下拉 5 项：LXGW WenKai / KaiTi / SimSun / Microsoft YaHei UI / DengXian | 排版·字体 选项列表（每行「永」字实时字体预览） |
-| 朗读语速 | `reader.tts_rate` | 滑块 -10…+10 + 暂停/继续 | 朗读二级 |
-| 点击区 | `reader.tap_zones` | 3×3 九宫格，点格循环：上一页→下一页→上下边栏→添加书签→无动作；含「恢复默认」 | 点击区二级（同规则） |
-| 页眉/页脚/页眉脚字号 | `page.header` / `page.footer` / `page.hfFontSize` | 枚举 + 字号吸附 10/11/12 | 排版·页眉/页脚分组 |
+| 设置          | 存储键                                               | 程序实现                                                                | UI 控件                    |
+| ----------- | ------------------------------------------------- | ------------------------------------------------------------------- | ------------------------ |
+| 主题          | `reader.theme`                                    | 4 主题热替换                                                             | 一级色板                     |
+| 字号          | `reader.font_size`                                | 14–26 滑块                                                            | 一级字号滑块                   |
+| 行距          | `reader.line_spacing`                             | **三档分段** 紧凑 1.4 / 适中 1.7 / 宽松 2.0（clamp 1.2–2.2，就近吸附）               | 排版·字体 三档分段               |
+| 段首缩进        | `reader.indent_chars`                             | 开关（2 字符 / 0）                                                        | 排版·字体 开关                 |
+| 正文字体        | `reader.font_family`                              | 下拉 5 项：LXGW WenKai / KaiTi / SimSun / Microsoft YaHei UI / DengXian | 排版·字体 选项列表（每行「永」字实时字体预览） |
+| 朗读语速        | `reader.tts_rate`                                 | 滑块 -10…+10 + 暂停/继续                                                  | 朗读二级                     |
+| 点击区         | `reader.tap_zones`                                | 3×3 九宫格，点格循环：上一页→下一页→上下边栏→添加书签→无动作；含「恢复默认」                          | 点击区二级（同规则）               |
+| 页眉/页脚/页眉脚字号 | `page.header` / `page.footer` / `page.hfFontSize` | 枚举 + 字号吸附 10/11/12                                                  | 排版·页眉/页脚分组               |
 
 > 设计稿保留的程序未实现项（字距/段距/字重/对齐/边距/分隔线/自定义占位符）作为 v2 提案保留在排版面板，WPF 落地时按上表键位扩展；新增项沿用「滑块/分段 + 即时重排」范式。
 
 ## 5. WPF 落地映射
 
-| 令牌/组件 | 落地方式 |
-|---|---|
-| 色彩令牌 | `App.xaml` 合并 `Themes/Generic.xaml`，每主题一个 `ResourceDictionary`，key 如 `Ink.Bg` `Ink.Surface` `Ink.Accent`；切换 = `Application.Current.Resources.MergedDictionaries` 热替换（现有 `ReaderThemes` 机制保留，字段对齐令牌） |
-| 字体 | 新增 `Settings.FontFamily` 默认值改为 `LXGW WenKai` 栈；`PageView` 的 `Typeface` 从设置构建 |
-| 按钮/输入框 | 写 4 个 `ControlTemplate`（Button、TextBox、Slider、ComboBox），全部 `BasedOn` 令牌 |
-| 书架卡片 | `ItemsControl` + `WrapPanel` + `ItemTemplate`（封面用 `Border` 渐变 + `TextBlock` `Typography` 或旋转实现竖排） |
-| 抽屉 | `Grid` 上层 `Border`（320px）+ `BooleanToVisibility` 动画（`TranslateTransform` 250ms），遮罩 `Rectangle` 半透明 |
-| 页眉页脚 | `PageView` 外层 `Grid` 三行 `5*/90*/5*`：行内 `Margin` 绑定 `Typo.HeadMt/Mb…`；内容 `TextBlock` 绑定 `ReaderVM.RunningHead/RunningFoot`，占位符在 VM 填充；分隔线用 1px `Border` `Visibility` 绑定；chrome 显隐联动 `DoubleAnimation` |
-| 排版设置面板 | 抽屉**不加页签**：设置页内做二级面板（一级 `StackPanel` 隐藏、二级滑入），导航条用现有 IconButton；滑块/分段 `TwoWay` 绑定 `TypoVM`，`PropertyChanged` 即重排 —— 即时预览零成本 |
-| 排版重置 | `TYPO_DEFAULT` 快照 + `syncTypoUI()` 回写全部控件选中态；确认框用 `Grid` 上层 `Border` + 遮罩，`MessageBox` 观感不一致不要用 |
-| 排版令牌 | 字距/段距/缩进用 em 单位存设置（字号变化时间距同比缩放）；行距存 double；边距存 px；字重存 300–600 |
-| 底栏胶囊 | 与现有实现（MainWindow.xaml ChromeBottom）一致：`HorizontalAlignment=Center` + 列 `Auto`，滑块 `Width` 按阅读版面宽度的比例代码计算（`UpdateBottomBarMetrics`），页码槽定宽 120 + `TextTrimming=CharacterEllipsis`；滑块 = 全书进度（0–100%），页码槽 = `本章 x / y · 全书 %` |
-| chrome 显隐 | 现有 `PageView` 外层包 `Grid`，DispatcherTimer 2.8s + 鼠标热区判断，动画改 `DoubleAnimation` 透明度 |
-| 图标 | `Icons.xaml` 存 `PathGeometry`（24 网格），`PathIcon` 自定义控件 |
-| 进度条 | 底栏 `Slider` 重模板：细轨 4px、已读段 `AccentBrush` 填充（`Track` 内填充矩形宽 = 轨道宽 × Value/Maximum，绑定 `Value`/`Maximum` 重算）、圆头 thumb、整条热区扩大；模式切换改 `Maximum`（全书=100，本章=本章页数）与 `Value` 数据源；拖动中预览、`ValueChanged` 提交时先记录 `dragFromPage` 再 `GoToPage`，跨页则弹出回退 `Button`（`RenderTransform` 淡入，8s `DispatcherTimer` 自隐），点击 `GoToPage(dragFromPage)` |
+| 令牌/组件     | 落地方式                                                                                                                                                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 色彩令牌      | `App.xaml` 合并 `Themes/Generic.xaml`，每主题一个 `ResourceDictionary`，key 如 `Ink.Bg` `Ink.Surface` `Ink.Accent`；切换 = `Application.Current.Resources.MergedDictionaries` 热替换（现有 `ReaderThemes` 机制保留，字段对齐令牌）                                                                                                                       |
+| 字体        | 新增 `Settings.FontFamily` 默认值改为 `LXGW WenKai` 栈；`PageView` 的 `Typeface` 从设置构建                                                                                                                                                                                                                                              |
+| 按钮/输入框    | 写 4 个 `ControlTemplate`（Button、TextBox、Slider、ComboBox），全部 `BasedOn` 令牌                                                                                                                                                                                                                                                   |
+| 书架卡片      | `ItemsControl` + `WrapPanel` + `ItemTemplate`（封面用 `Border` 渐变 + `TextBlock` `Typography` 或旋转实现竖排）                                                                                                                                                                                                                         |
+| 抽屉        | `Grid` 上层 `Border`（320px）+ `BooleanToVisibility` 动画（`TranslateTransform` 250ms），遮罩 `Rectangle` 半透明                                                                                                                                                                                                                        |
+| 页眉页脚      | `PageView` 外层 `Grid` 三行 `5*/90*/5*`：行内 `Margin` 绑定 `Typo.HeadMt/Mb…`；内容 `TextBlock` 绑定 `ReaderVM.RunningHead/RunningFoot`，占位符在 VM 填充；分隔线用 1px `Border` `Visibility` 绑定；chrome 显隐联动 `DoubleAnimation`                                                                                                                      |
+| 排版设置面板    | 抽屉**不加页签**：设置页内做二级面板（一级 `StackPanel` 隐藏、二级滑入），导航条用现有 IconButton；滑块/分段 `TwoWay` 绑定 `TypoVM`，`PropertyChanged` 即重排 —— 即时预览零成本                                                                                                                                                                                               |
+| 排版重置      | `TYPO_DEFAULT` 快照 + `syncTypoUI()` 回写全部控件选中态；确认框用 `Grid` 上层 `Border` + 遮罩，`MessageBox` 观感不一致不要用                                                                                                                                                                                                                           |
+| 排版令牌      | 字距/段距/缩进用 em 单位存设置（字号变化时间距同比缩放）；行距存 double；边距存 px；字重存 300–600                                                                                                                                                                                                                                                             |
+| 底栏胶囊      | 与现有实现（MainWindow.xaml ChromeBottom）一致：`HorizontalAlignment=Center` + 列 `Auto`，滑块 `Width` 按阅读版面宽度的比例代码计算（`UpdateBottomBarMetrics`），页码槽定宽 120 + `TextTrimming=CharacterEllipsis`；滑块 = 全书进度（0–100%），页码槽 = `本章 x / y · 全书 %`                                                                                                  |
+| chrome 显隐 | 现有 `PageView` 外层包 `Grid`，DispatcherTimer 2.8s + 鼠标热区判断，动画改 `DoubleAnimation` 透明度                                                                                                                                                                                                                                          |
+| 图标        | `Icons.xaml` 存 `PathGeometry`（24 网格），`PathIcon` 自定义控件                                                                                                                                                                                                                                                                     |
+| 进度条       | 底栏 `Slider` 重模板：细轨 4px、已读段 `AccentBrush` 填充（`Track` 内填充矩形宽 = 轨道宽 × Value/Maximum，绑定 `Value`/`Maximum` 重算）、圆头 thumb、整条热区扩大；模式切换改 `Maximum`（全书=100，本章=本章页数）与 `Value` 数据源；拖动中预览、`ValueChanged` 提交时先记录 `dragFromPage` 再 `GoToPage`，跨页则弹出回退 `Button`（`RenderTransform` 淡入，8s `DispatcherTimer` 自隐），点击 `GoToPage(dragFromPage)` |
+
 
 ## 6. 无障碍
 
@@ -283,4 +284,5 @@ hover：封面阴影加深，translateY(-2px)
 - [ ] 翻页与抽屉动效 ≤ 250ms，无掉帧（`Perf` 复测 16ms 翻页指标）
 
 ---
+
 **UI Designer** · 2026-12-07 · 配套原型：`prototype/index.html`
