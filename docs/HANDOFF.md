@@ -7,7 +7,7 @@
 
 1. **严禁 agent 在任何情况下操作 main 分支**；确需操作，决定权交给用户。main 只接受快进（ff）合并 + tag，且每次合并在 `CHANGELOG.md` 落一行。
 2. 提交信息按「现象 / 根因（含诊断证据）/ 改动 / 验证」四段写，带具体对比度或测试数字。
-3. **feat 提交前必须验证全绿**：`dotnet build` 0 警告 → `dotnet test` 全过 → 走查探针 `diag-*.txt` 无 `FAIL`。
+3. **feat 提交前必须验证全绿**：直接跑 `bash tools/verify.sh`（编译 0 警告 → 测试全过 → 走查探针 `diag-*.txt` 无 `FAIL`，三关一体）。
 4. 文档引用提交一律用 **tag 或功能名**，禁止裸哈希；已推送的分支永不 rebase / force push。
 5. 稳定点（本功能走查全绿且无待办）即 ff 合 main + 打 tag；dev 连续 2 个 feat 未合 main 视为违规。
 6. 对话归档前检查单：新坑已进 `pitfalls.md`、用户取舍已进 `decisions.md`、工作区无未提交改动、HANDOFF 状态表为最新一击——四条全勾才可归档。
