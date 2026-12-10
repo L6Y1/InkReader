@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# InkReader pre-commit verification gate (see HANDOFF section 0, rule 3).
+# InkReader pre-commit verification gate (see docs/testing.md section 1).
 # Usage: bash tools/verify.sh
 # Exits non-zero on any failure: build warning, test failure, probe FAIL.
 

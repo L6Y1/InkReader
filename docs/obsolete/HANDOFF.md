@@ -1,5 +1,8 @@
 # InkReader 交接说明（HANDOFF）
 
+> **历史文档（2026-12-10 归档）**：本文档已被新的文档体系取代，不再维护，文中的路径和流程规则可能已经过时，只作历史参考。
+> 当前有效的内容位置：项目入口见 `README.md`；项目状态见 `docs/project-status.md`；流程规则见 `AGENTS.md`；工程规则见 `docs/conventions.md`；UI 规范见 `docs/design/ui-spec.md`。
+
 > 本文档用于把项目上下文交接给新的对话 / 新的协作者，只保留状态与流程约束。最后更新：2026-12-10（v2.3 实现，未发布）。
 > 阅读顺序：本文 → `docs/ui-v2/UI设计规范-v2.md` → `docs/conventions.md` → `docs/InkReader-软件设计方案.md`；遇到坑查 `docs/pitfalls.md`，查取舍查 `docs/decisions.md`，查版本史查 `CHANGELOG.md` 与 git tag。
 

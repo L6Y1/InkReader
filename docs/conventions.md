@@ -1,13 +1,14 @@
-# 关键实现约定（Conventions）
+# 实现约定（Conventions）
 
-> 由 HANDOFF §5 迁出。实现类约定（排版语义、自绘控件、九宫格、边栏、底栏几何）都查这里。
+> 记录当前仍然有效的实现规则：排版语义、自绘控件、点击区、边栏、底栏、页眉页脚、版本号、WPF 实现注意事项。
+> 修改代码前先读本文档。遇到新的、以后还会用到的实现规则时，补充到对应的小节；一次性的问题不要记录在这里。
 > 最后更新：2026-12-10。
 
 ## 1. 排版语义照 CSS 口径
 
 - `line-height = 字号 × 倍数`，**不是**字体自然行高 × 倍数（早期实现按后者导致行高偏松约 30%）。
 - 段间距 `0.55em`；空行折叠，不占视觉行；页首要预留章标题高度；正文首行与章标题重复时跳过。
-- 字距 `em` 值 → `字距 = 字号 × ems`，行宽另加 `字距 × 字符数`（`TextLayoutEngine.Measure` 第五参）。字距 / 字重 / 段距 / 正文边距改动必须**同时**传给 `WpfTextPager`（见 `EnsurePager`）与 `PageView`，否则分页断点与渲染会错位。折行「避头」规则允许一行多带 1 个字符（见 pitfalls 19）。
+- 字距 `em` 值 → `字距 = 字号 × ems`，行宽另加 `字距 × 字符数`（`TextLayoutEngine.Measure` 第五参）。字距 / 字重 / 段距 / 正文边距改动必须**同时**传给 `WpfTextPager`（见 `EnsurePager`）与 `PageView`，否则分页断点与渲染会错位。折行「避头」规则允许一行多带 1 个字符（见第 8 节第 16 条）。
 - 相关文件：`src/InkReader.Core/Text/WpfTextPager.cs`、`src/InkReader.Core/Text/VisualLine.cs`、`src/InkReader.App/Controls/PageView.cs`。
 - CSS 几何映射：`max-width:860` → `Width={Binding ActualWidth, ElementName=ShelfBody} MaxWidth=860`；`aspect-ratio 2/3` → `AspectBox`；`auto-fill minmax(150px,1fr)` → `AutoFillPanel`。
 
@@ -54,7 +55,7 @@
 - **滑块宽度 = (版面宽 − 底栏左右边距 48) × `BottomProgressRatio`(0.48)**，由 `UpdateBottomBarMetrics()` 在 `ReaderPanel.SizeChanged` 时算，`Math.Clamp(…, 160, 500)` 兜底。挂 `ReaderPanel` 而不是 `ChromeBottom`，因为框贴合内容、量不到可用宽。上限 500 是为了别越过 40em 版心（约 808px）太多——滑块拉满时框宽 681（面板 1165），与顶栏胶囊（612）观感协调。
 - **已读段填充**用 `Track.DecreaseRepeatButton` 的模板实现（样式键 `InkTrackFill`）：它的宽度天然等于 thumb 左侧的轨道长度，跟着 `Value` 走，不需要绑定或换算。整条 Slider 用的是**键控样式 `InkSeekSlider`**（基于隐式样式，只换 Decrease 按钮），不是改隐式样式——否则设置面板的字号滑块也会长出填充色。
 - **页码左对齐**（`TextAlignment="Left"` + `HorizontalAlignment="Left"`），紧贴进度条右侧 `18px`。要点是**起笔位置不动**：位数变多只往右长，不会像右对齐那样把整串字往左拽、翻页时抖一下。
-- **点胶囊与拖滑块是同一套落点逻辑**（规范 v2.3）：处理器挂 `ChromeBottom.PreviewMouseLeftButtonDown`（祖先在隧道里先跑，热区 = 整条胶囊，不必点中 4px 细轨）→ `PercentAtPoint`（`Track.ValueFromPoint`，自带 thumb 半宽端点校正）→ `TrySeekAtBarPointAsync` / `SeekToPercentAsync`；拖动松手的 `OnProgressDragCommitted` 走同一个 `SeekToPercentAsync`。**`ProgressSlider` 必须显式 `IsMoveToPointEnabled="False"`**：隐式 `Slider` 样式默认开它，类处理器会在预览阶段改值并 `e.Handled = true`，挂在 Slider 自身的处理器收不到事件（见 pitfalls 23）。命中 thumb 时放行，别抢原生拖动。
+- **点胶囊与拖滑块是同一套落点逻辑**（规范 v2.3）：处理器挂 `ChromeBottom.PreviewMouseLeftButtonDown`（祖先在隧道里先跑，热区 = 整条胶囊，不必点中 4px 细轨）→ `PercentAtPoint`（`Track.ValueFromPoint`，自带 thumb 半宽端点校正）→ `TrySeekAtBarPointAsync` / `SeekToPercentAsync`；拖动松手的 `OnProgressDragCommitted` 走同一个 `SeekToPercentAsync`。**`ProgressSlider` 必须显式 `IsMoveToPointEnabled="False"`**：隐式 `Slider` 样式默认开它，类处理器会在预览阶段改值并 `e.Handled = true`，挂在 Slider 自身的处理器收不到事件（见第 8 节第 19 条）。命中 thumb 时放行，别抢原生拖动。
 - **回退提示的页码是章内页码**（`from.Page + 1`，与底栏 `x / y` 的 x 同源），不是全书绝对页码；`AbsolutePageOf` 只作备用换算，别再拿它拼文案。
 
 ## 6. 页眉页脚与边距（窗口基准，规范 v2.2）
@@ -62,7 +63,7 @@
 - **四个边距都是几何距离，不是 Border 内边距**：页眉上边距 = 文字距窗口顶；页眉下边距 = 文字距分隔线（线隐藏时即距正文）；页脚上边距 = 距分隔线（同上）；页脚下边距 = 文字距窗口底；分隔线左右边距 = 线与窗口左右边的距离。
 - **布局是 `Auto / * / Auto`，不是固定百分比**：`HeadHost` = 文字（顶部 `Margin=HeadMt`）+ 空 `Border`（`Height=HeadMb`）+ 1px `Rectangle`；`FootHost` 对称。空行永远存在，所以「文字→线」与「线隐藏时的文字→正文上缘」是同一个量；正文自身还有 `BodyMt` / `BodyMb`（默认各 10px，走 `Page.PagePadding`），线隐藏时**眉→文 = `HeadMb` + `BodyMt`**，写守卫要按两段之和算。
 - **分隔线是独立 `Rectangle`，不是 Border 边框**。挂在 Border 上时线的位置由容器行高钉死，调下边距只有文字动、线不动——这是 v2.2 实现最容易被误报成「设置无效」的地方。
-- **文字宽 = `Page.ContentWidth` = min(阅读区宽 − 正文左右边距, 字号 × `MaxContentEms`)**；72em 上限只在超宽屏兜底，别拿它当固定版心（见 pitfalls 21）。
+- **文字宽 = `Page.ContentWidth` = min(阅读区宽 − 正文左右边距, 字号 × `MaxContentEms`)**；72em 上限只在超宽屏兜底，别拿它当固定版心（见第 8 节第 17 条）。
 - **分隔线长度是窗口基准 + 恒居中**（规范 v2.2 §3.7）：`L = min(W × 长度%, W − 2 × max(左间距, 右间距))`，`W = ReaderPanel.ActualWidth`，`HeadDivider/FootDivider` 用 `HorizontalAlignment=Center` + 代码设 `Width`，**不要再用 `Margin` 左右内缩**。居中要求两侧空白相等，所以左右间距**取较大者生效**（较小一侧被抬高到同值）；间距是硬下限、百分比是期望长度。默认 `100% + 202/202 ⇒ L = W − 404`，与旧模型逐像素一致；正文撞上 72em 上限后线与正文不再等宽（线按窗口、正文按边距）。
 - **页眉线 / 页脚线各自一套**：显隐 `page.headDivider` / `page.footDivider`，长度 `…Len`，间距 `…Ml` / `…Mr`。旧键 `page.divider` / `page.hfMl` / `page.hfMr`（上下共用）只读一次：`Typography.FromStorage` 在「没写过新键」的那一侧用它兜底，`typo.divider.v6` 再一次性把 8 个新键写死——升级后与旧 UI 逐像素一致。
 - **线显隐与文字显隐是两件事**：隐藏页眉/页脚 = 整块 `Collapsed`（含该侧线，正文顶上来）；只关线 = 线 `Collapsed`、块高少 1px，`HeadMb` / `FootMt` 照旧生效。
@@ -100,3 +101,59 @@
 | --- | --- | --- |
 | v2.1 | v1.2（tag） | 已发布 |
 | v2.2 / v2.2.1 | v1.3（tag） | 已发布（12-10） |
+| v2.3 | 尚未发布 | 已实现，在 `main` 上 |
+
+## 8. WPF 实现注意事项
+
+以下规则来自已经遇到过的问题，编写代码时直接遵守。验证相关的规则见 `docs/testing.md` 第 4.3 节。
+
+### 代码修改
+
+1. **不要用正则批量修改 XAML**。一次正则替换曾经误删 400 多行。修改 XAML 时使用精确的文本替换。
+2. **XAML 注释中不能出现连续的两个连字符**，否则会破坏 XML 结构。需要表示范围时使用其他符号。
+3. **`ControlTemplate` 中的 `x:Name` 不是代码后置字段**，在代码中直接引用会产生编译错误。需要在代码中访问模板内的元素时，用模板绑定把值传进去，或者在模板应用之后使用 `Template.FindName`。
+
+### 样式与资源
+
+4. **隐式 `ListBox` 样式必须显式设置 `Foreground`**。否则列表文字使用系统默认的黑色，在夜间主题下会与背景颜色相同。
+5. **图标的描边颜色使用 `AncestorType=Control` 绑定**。绑定为 `FrameworkElement` 时，在 `ContentPresenter` 中取不到前景色，图标不显示。`Border` 内的图标需要显式设置为 `Ink.Text2`。
+6. **属性的本地值会覆盖样式触发器**。需要触发器生效的属性，在样式中设置基础值，不要在元素上直接写属性值。
+7. **主题画刷必须延迟创建**。`SolidColorBrush` 不能在构造函数中创建，使用 `=> field ??= new SolidColorBrush(...)` 的写法。
+8. **修改隐式 `Slider` 样式会影响整个应用**。只修改某一个滑块的外观时，新建一个基于隐式样式的样式（如 `InkSeekSlider`），只让用到它的滑块引用这个样式。
+
+### 布局
+
+9. **长度会变化的文本不要放在 `Auto` 列中**。文本长度变化时，相邻列的宽度会跟着变化。文本所在的位置使用固定宽度或等分的列，并设置最大宽度和省略号。
+10. **内容自适应宽度的容器中不要使用 `*` 列**。`*` 列在测量阶段会被压缩为 0，在排版阶段又按剩余空间重新分配，结果不稳定。这样的容器中使用固定宽度的列。
+11. **需要折行的分段选项使用 `WrapPanel`**。等分宽度并且不换行时，选项可能被挤出可见区域，无法点击。
+
+### 边栏与鼠标
+
+12. **不要在面板上设置 `Cursor`**。子元素会继承面板的指针设置，没有设置指针的子元素会显示为不可见的指针。指针由各个控件自己设置。
+13. **判断鼠标是否离开窗口时，要排除鼠标捕获和提示框的影响**。拖动滑块或显示提示框时，窗口会触发 `MouseLeave` 事件。判断鼠标是否真的离开，需要同时满足：左键没有按下，并且鼠标位置在窗口范围之外。
+14. **按住左键拖动的过程中，边栏不能自动收起**。拖动滑块时鼠标会离开边栏的范围，如果此时收起边栏，正在操作的滑块也会一起消失。
+15. **「进入方法时先停止计时器、中途返回、结束时重新启动」的结构要检查所有返回路径**。曾经有返回路径跳过了重新启动计时器，导致边栏的自动收起失效。
+16. **使用 `TranslatePoint` 得到的位置包含界面变换的位移**。边栏在隐藏时有 12px 的位移，此时量出的位置与边栏可见时不同。测量前先让边栏处于可见状态。
+17. **分页器在界面完成布局之前可能拿到 1px 的高度**。只有版心尺寸的变化超过 0.5px 时才重新分页，并在打开书之后补充一次重新分页。
+
+### 排版与进度条
+
+18. **行宽可能比版心宽度多出一个字符**。为了避免收尾标点出现在行首，折行规则允许一行多带一个字符。这不是排版错误，相关断言的容差按一个字宽计算。
+19. **关闭 `Slider` 的 `IsMoveToPointEnabled`，并把点击处理挂在它的上级元素上**。本项目的隐式 `Slider` 样式开启了 `IsMoveToPointEnabled`。WPF 滑块控件的处理逻辑在预览阶段先改变数值，然后把事件标记为已处理，挂在滑块自身的点击处理不会被调用。它只改变数值，不触发拖动，所以跳转不会发生。正确的做法是：显式设置 `IsMoveToPointEnabled="False"`；把点击处理挂在滑块的上级元素上（底栏进度条挂在 `ChromeBottom` 上）；点击到滑块圆头时不处理，留给滑块原生拖动；使用 `Track.ValueFromPoint` 把点击位置换算为数值。
+20. **不要在 Border 上用内边距或边框实现页眉页脚的边距和分隔线**。边距需要表示文字到窗口边缘、文字到分隔线之间的几何距离。使用 `Auto / * / Auto` 布局，分隔线使用独立的 `Rectangle`，文字与分隔线之间使用固定高度的间隔元素。
+21. **分隔线使用水平居中加代码设置宽度，不使用 `Margin` 左右内缩**。分隔线宽度 = min（窗口宽度 × 长度百分比，窗口宽度 − 2 × 左右间距中的较大值）。窗口宽度小于两侧间距之和时，宽度取 0，不能出现负值。
+22. **行宽跟随窗口宽度，不固定为某个字数对应的宽度**。行宽 = min（阅读区宽度 − 左右边距，字号 × 72）。只设置字数上限时，在较宽的窗口中调整边距不会改变行宽。
+
+### 文字对比度
+
+23. **选中状态下的次要文字需要提高对比度**。夜间主题下，次要文字颜色在普通背景上的对比度符合要求，在选中背景上不符合要求。选中状态下的次要文字使用正文文字颜色。
+
+## 9. 工程规则
+
+1. **提交前运行完整验证**：`bash tools/verify.sh`，三关全部通过。
+2. **提交信息**按「现象 / 根因（含诊断证据）/ 改动 / 验证」四段编写，带具体数字（测试数量、对比度等）。
+3. **文档中引用提交**时使用 tag 或功能名称，不写提交哈希。
+4. **已经推送的分支**不 rebase，不 force push。
+5. **只给用户带来可感知变化的改动**写入 `CHANGELOG.md`。
+6. **走查截图（`artifacts/`）和工作日志（`.workbuddy/`）**不纳入版本管理。
+7. **需求、分支、提交和发布**的流程规则见 `AGENTS.md` 和 `docs/release.md`。

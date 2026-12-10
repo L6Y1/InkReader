@@ -1,5 +1,8 @@
 # 踩坑清单（Pitfalls）
 
+> **历史文档（2026-12-10 归档）**：本文档已拆分到新的文档中，不再追加内容。
+> 仍然有效的实现规则已并入 `docs/conventions.md` 第 8 节；验证方法已并入 `docs/testing.md`；尚未解决的问题见 `docs/known-issues.md`；长期决策见 `docs/decisions.md`。本文档只作历史参考。
+
 > 由 HANDOFF §7 迁出。改代码前请读。新坑按编号追加到这里，不进 HANDOFF。
 > 最后更新：2026-12-08。
 

@@ -70,7 +70,7 @@ public sealed class SearchResultVm
 
 /// <summary>
 /// 主窗口（UI v2「墨·纸·印」）：令牌化主题 + 卡片书架 + 自动隐藏 chrome + 抽屉浮层。
-/// 视觉严格对齐 docs/ui-v2/prototype/index.html。
+/// 视觉严格对齐 docs/design/prototype/index.html。
 /// </summary>
 public partial class MainWindow : Window
 {

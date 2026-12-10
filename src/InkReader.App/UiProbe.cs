@@ -12,7 +12,7 @@ using Typo = InkReader.Core.Settings.Typography;
 namespace InkReader.App;
 
 /// <summary>
-/// 仅调试版：把关键界面状态自渲染成 PNG，用于与 docs/ui-v2 原型逐像素比对。
+/// 仅调试版：把关键界面状态自渲染成 PNG，用于与 docs/design/prototype 原型逐像素比对。
 /// 由环境变量 INKREADER_PROBE=&lt;输出目录&gt; 触发，发布版本不包含。
 /// </summary>
 public partial class MainWindow

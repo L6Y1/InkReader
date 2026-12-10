@@ -1,5 +1,8 @@
 # 墨阅（InkReader）— Windows TXT 小说阅读器 软件设计方案
 
+> **历史草案（2026-12-10 归档）**：这是项目启动时的设计方案草案，描述的是当时的设想，与最终实现有多处不同（例如：实际使用 .NET 10，数据层项目为 `InkReader.Data`，排版引擎位于 `InkReader.App/Text`）。本文档不再维护，不能作为当前设计的依据。
+> 当前有效的产品说明见 `docs/product.md`。
+
 > 版本：v0.1 草案
 > 目标平台：Windows 10 / 11（x64）
 > 技术栈：C# / .NET 8 / WPF / SQLite

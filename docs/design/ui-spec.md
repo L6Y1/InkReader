@@ -3,7 +3,8 @@
 > 版本：v2.3（各轮修订见下表，feat 提交时注明对齐的修订号）  
 > 设计目标：为已有 WPF 阅读器建立完整的视觉语言体系，替换 v1 的默认控件样式  
 > 关键词：墨 · 纸 · 印 ／ 沉浸式阅读 ／ 4px 网格 ／ WCAG AA  
-> 交付物：本文档 + `prototype/index.html` 高保真交互原型
+> 交付物：本文档 + `prototype/index.html` 高保真交互原型  
+> 文档位置：本文件是 UI 规则的权威文件，位于 `docs/design/ui-spec.md`；原型位于 `docs/design/prototype/index.html`。每条修订的实现状态见下表“状态”列。
 
 ## 修订记录
 
