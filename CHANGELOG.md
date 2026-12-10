@@ -10,7 +10,7 @@
 - 交接文档体系：HANDOFF 拆分为 HANDOFF / conventions / decisions / pitfalls 四件，新增本 CHANGELOG 与规范修订记录表；补 v1.0 / v1.1 tag
 - 流程约束固化：feat 前验证全绿（编译 / 测试 / 探针）、稳定点 ff 合 main + tag、对话归档前检查单
 
-## [Unreleased]
+## [v1.3] — 2026-12-10
 
 ### Added
 - `tools/verify.sh` 提交前门禁脚本：编译（警告视为错误）→ 测试 → 走查探针三关一体（HANDOFF §0 规则 3）
@@ -31,6 +31,9 @@
 - 隐藏页眉 / 页脚时整块收起（含分隔线），正文顶上来；正文区改为 `Auto / * / Auto`，不再固定 5 / 90 / 5 占比
 - 默认边距按旧观感折算（58 / 12 / 12 / 86 / 分隔线左右 202），旧库由 `typo.margins.v3` 标记键一次性迁移
 - `BookRepositoryTests.List_OrdersByLastReadDesc` 去掉墙钟依赖：三个测试项目并行跑时同一毫秒会被合并，排序断言曾偶发 FAIL
+
+### 备注
+- dev → main 快进合并并打 tag `v1.3`（2026-12-10）；对齐规范 v2.2 / v2.2.1。
 
 ## [v1.1] — 2026-12-08
 
