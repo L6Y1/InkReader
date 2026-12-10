@@ -204,9 +204,16 @@ input{font-family:inherit}
 
 .page-col{
   position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
-  padding:56px 24px 84px;z-index:1;
+  padding:0;z-index:1;
 }
-.page-inner{width:100%;max-width:40em;height:100%;display:flex;flex-direction:column;min-height:0}
+/* 正文列：行宽 = 阅读区宽 − 正文左右边距，上限 72em 只在超宽屏兜底（规范 v2.2.1）。
+   max-width 含左右 padding（border-box），所以文字实际宽 = min(窗口宽, 72em+左右边距) − 左右边距。
+   --col-cap 用 px 写死（字号 × 72），避免 em 落到继承来的 UI 字号上。 */
+.page-inner{
+  width:100%;flex:1;min-height:0;display:flex;flex-direction:column;margin:0 auto;
+  max-width:calc(var(--col-cap,1368px) + var(--body-ml,0px) + var(--body-mr,0px));
+  padding:0 var(--body-mr,0px) 0 var(--body-ml,0px);
+}
 #chapterTitle{
   font-family:var(--font-disp);font-size:calc(var(--read-size,19px)*1.25);font-weight:700;
   margin-bottom:1.6em;letter-spacing:1px;
@@ -220,16 +227,26 @@ input{font-family:inherit}
 #pageText p.indent{text-indent:var(--read-ind,2em)}
 #pageText .hl{background:var(--accent-soft);border-radius:3px;padding:0 1px}
 
-/* ---- 页眉页脚（常驻书页质感，chrome 浮现时淡出；竖向恒定占比 5 / 90 / 5） ---- */
-.phead,.pfoot{
-  display:flex;align-items:center;gap:12px;
-  font-family:var(--font-ui);font-size:var(--ph-size,11.5px);color:var(--text2);
-  letter-spacing:.5px;transition:opacity .2s var(--ease);flex:none;
+/* ---- 页眉页脚（常驻书页质感，chrome 浮现时淡出） ----
+   几何边距（规范 v2.2 §3.7）：页眉上边距 = 文字距窗口顶；页眉下边距 = 文字距分隔线；
+   页脚上边距 = 文字距分隔线；页脚下边距 = 文字距窗口底。正文占其余空间（Auto / * / Auto）。
+   分隔线是独立元素（不是 border），线宽由 JS 按窗口宽计算（规范 v2.2 §3.7）。 */
+.phead-band,.pfoot-band{flex:none;display:flex;flex-direction:column;align-items:center;width:100%}
+.phead-text,.pfoot-text{
+  display:flex;align-items:center;gap:12px;width:100%;margin:0 auto;
+  max-width:calc(var(--col-cap,1368px) + var(--body-ml,0px) + var(--body-mr,0px));
+  padding:0 var(--body-mr,0px) 0 var(--body-ml,0px);
+  font-family:var(--font-ui);font-size:var(--ph-size,11px);color:var(--text2);
+  letter-spacing:.5px;transition:opacity .2s var(--ease);
 }
-.phead{flex:0 0 5%;justify-content:flex-start;border-bottom:1px solid var(--border)}
-.body-zone{flex:0 0 90%;display:flex;flex-direction:column;overflow:hidden;min-height:0}
-.pfoot{flex:0 0 5%;justify-content:space-between;border-top:1px solid var(--border)}
-#reader.chrome-on .phead,#reader.chrome-on .pfoot{opacity:0}
+.phead-gap,.pfoot-gap{flex:none}
+.pdiv{flex:none;height:1px;background:var(--border);margin-left:auto;margin-right:auto}
+.pdiv[hidden]{display:none}
+/* hidden 属性默认只有 UA 的 [hidden]{display:none}，会被上面的 display:flex 盖掉，
+   显式补一条，否则「隐藏页眉」在原型里失效 */
+.phead-band[hidden],.pfoot-band[hidden]{display:none}
+.body-zone{flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+#reader.chrome-on .phead-text,#reader.chrome-on .pfoot-text{opacity:0}
 .seg-mini button{height:28px;font-size:11px;padding:0 2px;white-space:nowrap}
 .page-flip{animation:flip .25s var(--ease)}
 @keyframes flip{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
@@ -355,6 +372,9 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .set-row label{flex:none;width:66px;color:var(--text2);font-size:12.5px}
 .set-row input[type=range]{flex:1}
 .set-row .val{font-size:12px;color:var(--accent);width:46px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+/* 分隔线分组的子标题 */
+.set-sub{font-size:11.5px;color:var(--text);font-weight:600;padding:0 6px;margin:12px 0 8px;letter-spacing:.5px}
+.set-sub:first-of-type{margin-top:4px}
 .mini-input{
   flex:1;height:30px;padding:0 10px;min-width:0;background:var(--surface2);border:1px solid var(--border);
   border-radius:7px;font-size:12px;color:var(--text);outline:none;transition:border-color .15s;
@@ -501,13 +521,21 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
     <div class="page-zone right" id="zoneR"><div class="chev"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg></div></div>
 
     <div class="page-col">
+      <div class="phead-band" id="pheadBand">
+        <div class="phead-text" id="phead"></div>
+        <div class="phead-gap" id="pheadGap"></div>
+        <div class="pdiv" id="pheadDiv"></div>
+      </div>
       <div class="page-inner" id="pageInner">
-        <div class="phead" id="phead"></div>
         <div class="body-zone" id="bodyZone">
           <h2 id="chapterTitle"></h2>
           <div id="pageText"></div>
         </div>
-        <div class="pfoot" id="pfoot"></div>
+      </div>
+      <div class="pfoot-band" id="pfootBand">
+        <div class="pdiv" id="pfootDiv"></div>
+        <div class="pfoot-gap" id="pfootGap"></div>
+        <div class="pfoot-text" id="pfoot"></div>
       </div>
     </div>
 
@@ -623,10 +651,10 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
               </div>
             </div>
             <div class="set-row"><label>上边距</label>
-              <input type="range" id="thMt" min="0" max="24" step="1" value="0"><span class="val" id="thMtV">0</span>
+              <input type="range" id="thMt" min="0" max="160" step="1" value="58"><span class="val" id="thMtV">58</span>
             </div>
             <div class="set-row"><label>下边距</label>
-              <input type="range" id="thMb" min="0" max="24" step="1" value="10"><span class="val" id="thMbV">10</span>
+              <input type="range" id="thMb" min="0" max="64" step="1" value="12"><span class="val" id="thMbV">12</span>
             </div>
             <div class="set-row"><label>页眉脚字号</label>
               <div class="lh-seg seg-mini" id="phSizeSeg">
@@ -660,24 +688,42 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
               </div>
             </div>
             <div class="set-row"><label>上边距</label>
-              <input type="range" id="tfMt" min="0" max="24" step="1" value="10"><span class="val" id="tfMtV">10</span>
+              <input type="range" id="tfMt" min="0" max="64" step="1" value="12"><span class="val" id="tfMtV">12</span>
             </div>
             <div class="set-row"><label>下边距</label>
-              <input type="range" id="tfMb" min="0" max="24" step="1" value="0"><span class="val" id="tfMbV">0</span>
+              <input type="range" id="tfMb" min="0" max="160" step="1" value="86"><span class="val" id="tfMbV">86</span>
             </div>
           </div>
 
           <div class="set-group">
             <h4>分隔线</h4>
-            <div class="set-row"><label>分隔线</label>
-              <button class="toggle on" id="divToggle" aria-label="页眉页脚分隔线"></button>
-              <span style="font-size:11.5px;color:var(--text2)">页眉下缘 / 页脚上缘发丝线</span>
+
+            <div class="set-sub">页眉分隔线</div>
+            <div class="set-row"><label>显示</label>
+              <button class="toggle on" id="hdToggle" aria-label="页眉分隔线"></button>
             </div>
-            <div class="set-row"><label>左边距</label>
-              <input type="range" id="hfMl" min="0" max="40" step="1" value="0"><span class="val" id="hfMlV">0</span>
+            <div class="set-row"><label>长度</label>
+              <input type="range" id="hdLen" min="0" max="100" step="1" value="100"><span class="val" id="hdLenV">100%</span>
             </div>
-            <div class="set-row"><label>右边距</label>
-              <input type="range" id="hfMr" min="0" max="40" step="1" value="0"><span class="val" id="hfMrV">0</span>
+            <div class="set-row"><label>左间距</label>
+              <input type="range" id="hdMl" min="0" max="400" step="1" value="202"><span class="val" id="hdMlV">202</span>
+            </div>
+            <div class="set-row"><label>右间距</label>
+              <input type="range" id="hdMr" min="0" max="400" step="1" value="202"><span class="val" id="hdMrV">202</span>
+            </div>
+
+            <div class="set-sub">页脚分隔线</div>
+            <div class="set-row"><label>显示</label>
+              <button class="toggle on" id="fdToggle" aria-label="页脚分隔线"></button>
+            </div>
+            <div class="set-row"><label>长度</label>
+              <input type="range" id="fdLen" min="0" max="100" step="1" value="100"><span class="val" id="fdLenV">100%</span>
+            </div>
+            <div class="set-row"><label>左间距</label>
+              <input type="range" id="fdMl" min="0" max="400" step="1" value="202"><span class="val" id="fdMlV">202</span>
+            </div>
+            <div class="set-row"><label>右间距</label>
+              <input type="range" id="fdMr" min="0" max="400" step="1" value="202"><span class="val" id="fdMrV">202</span>
             </div>
           </div>
 
@@ -690,10 +736,10 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
               <input type="range" id="bodyMb" min="0" max="64" step="1" value="10"><span class="val" id="bodyMbV">10</span>
             </div>
             <div class="set-row"><label>左边距</label>
-              <input type="range" id="bodyMl" min="0" max="80" step="1" value="0"><span class="val" id="bodyMlV">0</span>
+              <input type="range" id="bodyMl" min="0" max="400" step="1" value="202"><span class="val" id="bodyMlV">202</span>
             </div>
             <div class="set-row"><label>右边距</label>
-              <input type="range" id="bodyMr" min="0" max="80" step="1" value="0"><span class="val" id="bodyMrV">0</span>
+              <input type="range" id="bodyMr" min="0" max="400" step="1" value="202"><span class="val" id="bodyMrV">202</span>
             </div>
           </div>
 
@@ -881,10 +927,14 @@ $('importBtn').onclick = ()=>toast('原型演示：此处唤起系统文件选�
 
 /* ================= 排版模型 TYPO（全部项即时作用于阅读页） ================= */
 const TYPO = {
-  headContent:'chapter', headCustom:'{book} · {chapter}', headAlign:'flex-start', headMt:0,  headMb:10,
-  footContent:'full',    footCustom:'{本章页码} / {本章页数} · 全书 {进度}', footAlign:'space-between', footMt:10, footMb:0,
-  divider:true, hfMl:0, hfMr:0, hfSize:11,
-  bodyMt:10, bodyMb:10, bodyMl:0, bodyMr:0,
+  headContent:'chapter', headCustom:'{book} · {chapter}', headAlign:'flex-start', headMt:58, headMb:12,
+  footContent:'full',    footCustom:'{本章页码} / {本章页数} · 全书 {进度}', footAlign:'space-between', footMt:12, footMb:86,
+  hfSize:11,
+  /* 分隔线：上下各自独立。len = 长度百分比；ml/mr = 线两侧的最小留白。
+     默认 100% + 202/202 ⇒ 线长 = 窗口宽 − 404，与改动前默认 UI 逐像素一致。 */
+  headDiv:true, headLen:100, headMl:202, headMr:202,
+  footDiv:true, footLen:100, footMl:202, footMr:202,
+  bodyMt:10, bodyMb:10, bodyMl:202, bodyMr:202,
   ls:0, lh:1.7, ps:0.55, indent:2, weight:400
 };
 const TYPO_DEFAULT = JSON.parse(JSON.stringify(TYPO));
@@ -896,14 +946,31 @@ function fillTokens(s){
     .replaceAll('{total}',String(PAGE_TOTAL)).replaceAll('{本章页数}',String(PAGE_TOTAL))
     .replaceAll('{progress}','62%').replaceAll('{进度}','62%');
 }
+/* 分隔线长度（规范 v2.2 §3.7）：
+   L = min( 窗口宽 × 长度百分比 , 窗口宽 − 2 × max(左间距, 右间距) )，线恒水平居中。
+   居中 ⇒ 两侧实际空白必相等，所以左右间距取较大者生效（较小者被抬高）；
+   百分比与间距冲突时以「间距留白」优先——间距是硬下限，百分比是期望长度。 */
+function dividerWidth(lenPct, ml, mr){
+  const W = window.innerWidth;
+  const byPct  = W * lenPct / 100;
+  const byGap  = W - 2 * Math.max(ml, mr);
+  return Math.max(0, Math.min(byPct, byGap));
+}
 function applyPhfStyle(){
   const ph=$('phead'), pf=$('pfoot');
   ph.style.justifyContent = TYPO.headAlign;
   pf.style.justifyContent = TYPO.footAlign;
-  ph.style.padding = `${TYPO.headMt}px ${TYPO.hfMr}px ${TYPO.headMb}px ${TYPO.hfMl}px`;
-  pf.style.padding = `${TYPO.footMt}px ${TYPO.hfMr}px ${TYPO.footMb}px ${TYPO.hfMl}px`;
-  const db = TYPO.divider ? '1px solid var(--border)' : 'none';
-  ph.style.borderBottom = db; pf.style.borderTop = db;
+  /* 竖向几何：上边距 = 文字距窗口顶 / 底；下边距 = 文字距分隔线 */
+  ph.style.marginTop = TYPO.headMt + 'px';
+  $('pheadGap').style.height = TYPO.headMb + 'px';
+  $('pfootGap').style.height = TYPO.footMt + 'px';
+  pf.style.marginBottom = TYPO.footMb + 'px';
+  /* 分隔线：独立元素，显隐 + 窗口基准长度 + 恒居中 */
+  const hd=$('pheadDiv'), fd=$('pfootDiv');
+  hd.hidden = !TYPO.headDiv;
+  fd.hidden = !TYPO.footDiv;
+  hd.style.width = dividerWidth(TYPO.headLen, TYPO.headMl, TYPO.headMr) + 'px';
+  fd.style.width = dividerWidth(TYPO.footLen, TYPO.footMl, TYPO.footMr) + 'px';
 }
 function renderPhf(){
   const chap = CHAPTERS[CUR_CHAP];
@@ -914,7 +981,8 @@ function renderPhf(){
   else if(TYPO.headContent==='bookchapter') ht = `长夜行舟 · ${chap}`;
   else if(TYPO.headContent==='custom') ht = fillTokens(TYPO.headCustom);
   ph.textContent = ht;
-  ph.hidden = TYPO.headContent==='none';
+  /* 隐藏页眉 = 整块收起（含分隔线），正文顶上来（规范 v2.2 §3.7） */
+  $('pheadBand').hidden = TYPO.headContent==='none';
   /* 页脚 */
   const pg = `${PAGE_START + S.page} / ${PAGE_TOTAL}`;
   const pf = $('pfoot');
@@ -926,7 +994,7 @@ function renderPhf(){
     none:''
   };
   pf.innerHTML = foots[TYPO.footContent] || '';
-  pf.hidden = TYPO.footContent==='none';
+  $('pfootBand').hidden = TYPO.footContent==='none';
   applyPhfStyle();
 }
 function applyTypo(){
@@ -937,8 +1005,12 @@ function applyTypo(){
   r.setProperty('--read-ind', TYPO.indent + 'em');
   r.setProperty('--read-w', TYPO.weight);
   r.setProperty('--ph-size', TYPO.hfSize + 'px');
+  /* 正文左右边距走 CSS 变量：页眉页脚文字与正文共用同一套左右内缩，二者始终两端对齐 */
+  r.setProperty('--body-ml', TYPO.bodyMl + 'px');
+  r.setProperty('--body-mr', TYPO.bodyMr + 'px');
+  /* 72em 上限按阅读字号换算成 px（超宽屏兜底，常规窗口不触发） */
+  r.setProperty('--col-cap', (S.fontSize * 72) + 'px');
   $('bodyZone').style.padding = `${TYPO.bodyMt}px 0 ${TYPO.bodyMb}px`;
-  $('pageInner').style.padding = `0 ${TYPO.bodyMr}px 0 ${TYPO.bodyMl}px`;
   renderPhf();
 }
 /* 控件接线工具 */
@@ -965,11 +1037,21 @@ bindRange('tfMt', v=>{ TYPO.footMt=v; applyPhfStyle(); });
 bindRange('tfMb', v=>{ TYPO.footMb=v; applyPhfStyle(); });
 $('thCustom').addEventListener('input', e=>{ TYPO.headCustom=e.target.value; renderPhf(); });
 $('tfCustom').addEventListener('input', e=>{ TYPO.footCustom=e.target.value; renderPhf(); });
-$('divToggle').onclick = function(){
-  TYPO.divider = !TYPO.divider; this.classList.toggle('on', TYPO.divider); applyPhfStyle();
+/* 分隔线：上下各自独立（规范 v2.2） */
+$('hdToggle').onclick = function(){
+  TYPO.headDiv = !TYPO.headDiv; this.classList.toggle('on', TYPO.headDiv); applyPhfStyle();
 };
-bindRange('hfMl', v=>{ TYPO.hfMl=v; applyPhfStyle(); });
-bindRange('hfMr', v=>{ TYPO.hfMr=v; applyPhfStyle(); });
+$('fdToggle').onclick = function(){
+  TYPO.footDiv = !TYPO.footDiv; this.classList.toggle('on', TYPO.footDiv); applyPhfStyle();
+};
+bindRange('hdLen', v=>{ TYPO.headLen=v; applyPhfStyle(); }, v=>v+'%');
+bindRange('hdMl',  v=>{ TYPO.headMl=v;  applyPhfStyle(); });
+bindRange('hdMr',  v=>{ TYPO.headMr=v;  applyPhfStyle(); });
+bindRange('fdLen', v=>{ TYPO.footLen=v; applyPhfStyle(); }, v=>v+'%');
+bindRange('fdMl',  v=>{ TYPO.footMl=v;  applyPhfStyle(); });
+bindRange('fdMr',  v=>{ TYPO.footMr=v;  applyPhfStyle(); });
+/* 窗口宽度变化时线长按窗口重算（线长是窗口基准，不是固定 px） */
+window.addEventListener('resize', applyPhfStyle);
 bindRange('bodyMt', v=>{ TYPO.bodyMt=v; applyTypo(); });
 bindRange('bodyMb', v=>{ TYPO.bodyMb=v; applyTypo(); });
 bindRange('bodyMl', v=>{ TYPO.bodyMl=v; applyTypo(); });
@@ -1077,8 +1159,12 @@ function syncTypoUI(){
   syncSeg('tfAlign', TYPO.footAlign);
   syncRange('tfMt', TYPO.footMt); syncRange('tfMb', TYPO.footMb);
   syncSeg('phSizeSeg', TYPO.hfSize);
-  $('divToggle').classList.toggle('on', TYPO.divider);
-  syncRange('hfMl', TYPO.hfMl); syncRange('hfMr', TYPO.hfMr);
+  $('hdToggle').classList.toggle('on', TYPO.headDiv);
+  $('fdToggle').classList.toggle('on', TYPO.footDiv);
+  syncRange('hdLen', TYPO.headLen, v=>v+'%');
+  syncRange('hdMl', TYPO.headMl); syncRange('hdMr', TYPO.headMr);
+  syncRange('fdLen', TYPO.footLen, v=>v+'%');
+  syncRange('fdMl', TYPO.footMl); syncRange('fdMr', TYPO.footMr);
   syncRange('bodyMt', TYPO.bodyMt); syncRange('bodyMb', TYPO.bodyMb);
   syncRange('bodyMl', TYPO.bodyMl); syncRange('bodyMr', TYPO.bodyMr);
   syncSeg('lhSeg2', TYPO.lh);
@@ -1270,6 +1356,7 @@ function setFont(px){
   S.fontSize = Math.max(14, Math.min(26, px));
   document.documentElement.style.setProperty('--read-size', S.fontSize+'px');
   $('setFont').value = S.fontSize; $('setFontVal').textContent = S.fontSize;
+  applyTypo(); /* 72em 上限随字号换算，需重算 --col-cap */
 }
 $('fontPlus').onclick = ()=>setFont(S.fontSize+1);
 $('fontMinus').onclick = ()=>setFont(S.fontSize-1);

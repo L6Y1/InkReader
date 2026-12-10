@@ -340,7 +340,10 @@
                                                   FontSize="11" LetterSpacing="0.5"/>
                     </Grid>
                     <Border x:Name="HeadGap" Grid.Row="1"/>
+                    <!-- 分隔线是独立元素：恒水平居中，Width 由 UpdateDividerGeometry 按窗口宽算
+                         （min(W × 长度%, W − 2 × max(左间距, 右间距))），不用 Margin 内缩 -->
                     <Rectangle x:Name="HeadDivider" Grid.Row="2" Height="1"
+                               HorizontalAlignment="Center"
                                Fill="{DynamicResource Ink.Border}"/>
                 </Grid>
 
@@ -362,6 +365,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <Rectangle x:Name="FootDivider" Grid.Row="0" Height="1"
+                               HorizontalAlignment="Center"
                                Fill="{DynamicResource Ink.Border}"/>
                     <Border x:Name="FootGap" Grid.Row="1"/>
                     <Grid x:Name="FootTextRow" Grid.Row="2" HorizontalAlignment="Center">
@@ -1119,25 +1123,30 @@
                                         </Grid>
                                     </StackPanel>
 
-                                    <!-- 分隔线 -->
+                                    <!-- 分隔线：页眉下缘 / 页脚上缘各自独立（显隐 · 长度 · 左右间距）。
+                                         线恒水平居中，长度 = min(窗口宽 × 长度%, 窗口宽 − 2 × max(左, 右))，
+                                         左右间距是硬下限、居中要求两侧相等，故左右不等时取较大者生效。 -->
                                     <StackPanel Margin="0,0,0,18">
                                         <TextBlock Text="分隔线" FontSize="12" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+
+                                        <TextBlock Text="页眉分隔线" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Ink.Text2}" Margin="6,2,6,8"/>
                                         <Grid Margin="6,0,6,10">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="66"/>
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="分隔线" FontSize="12.5"
+                                            <TextBlock Text="显示" FontSize="12.5"
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
-                                            <ToggleButton Grid.Column="1" x:Name="DividerToggle"
+                                            <ToggleButton Grid.Column="1" x:Name="HeadDividerToggle"
                                                           Style="{StaticResource ToggleSwitch}"
                                                           HorizontalAlignment="Left" IsChecked="True"
-                                                          ToolTip="页眉下缘 / 页脚上缘发丝线"
+                                                          ToolTip="页眉下缘发丝线"
                                                           Checked="OnDividerToggled" Unchecked="OnDividerToggled"/>
-                                            <TextBlock Grid.Column="2" Text="页眉下缘 / 页脚上缘发丝线" FontSize="11.5"
+                                            <TextBlock Grid.Column="2" Text="恒居中，长度按窗口宽算" FontSize="11.5"
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center" Margin="10,0,0,0"
                                                        TextTrimming="CharacterEllipsis"/>
@@ -1146,16 +1155,33 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="66"/>
                                                 <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="38"/>
+                                                <ColumnDefinition Width="44"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="左边距" FontSize="12.5"
+                                            <TextBlock Text="长度" FontSize="12.5"
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
-                                            <Slider Grid.Column="1" x:Name="HfMlSlider"
+                                            <Slider Grid.Column="1" x:Name="HeadLenSlider"
+                                                    Minimum="0" Maximum="100" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="100"
+                                                    ValueChanged="OnDividerSliderChanged"/>
+                                            <TextBlock Grid.Column="2" x:Name="HeadLenLabel" FontSize="12"
+                                                       TextAlignment="Right" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Ink.Accent}"/>
+                                        </Grid>
+                                        <Grid Margin="6,0,6,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="66"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="44"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="左间距" FontSize="12.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       VerticalAlignment="Center"/>
+                                            <Slider Grid.Column="1" x:Name="HeadMlSlider"
                                                     Minimum="0" Maximum="400" TickFrequency="1"
                                                     IsSnapToTickEnabled="True" Value="202"
-                                                    ValueChanged="OnTypoMarginChanged"/>
-                                            <TextBlock Grid.Column="2" x:Name="HfMlLabel" FontSize="12"
+                                                    ValueChanged="OnDividerSliderChanged"/>
+                                            <TextBlock Grid.Column="2" x:Name="HeadMlLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource Ink.Accent}"/>
                                         </Grid>
@@ -1163,16 +1189,89 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="66"/>
                                                 <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="38"/>
+                                                <ColumnDefinition Width="44"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="右边距" FontSize="12.5"
+                                            <TextBlock Text="右间距" FontSize="12.5"
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
-                                            <Slider Grid.Column="1" x:Name="HfMrSlider"
+                                            <Slider Grid.Column="1" x:Name="HeadMrSlider"
                                                     Minimum="0" Maximum="400" TickFrequency="1"
                                                     IsSnapToTickEnabled="True" Value="202"
-                                                    ValueChanged="OnTypoMarginChanged"/>
-                                            <TextBlock Grid.Column="2" x:Name="HfMrLabel" FontSize="12"
+                                                    ValueChanged="OnDividerSliderChanged"/>
+                                            <TextBlock Grid.Column="2" x:Name="HeadMrLabel" FontSize="12"
+                                                       TextAlignment="Right" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Ink.Accent}"/>
+                                        </Grid>
+
+                                        <TextBlock Text="页脚分隔线" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Ink.Text2}" Margin="6,14,6,8"/>
+                                        <Grid Margin="6,0,6,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="66"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="显示" FontSize="12.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       VerticalAlignment="Center"/>
+                                            <ToggleButton Grid.Column="1" x:Name="FootDividerToggle"
+                                                          Style="{StaticResource ToggleSwitch}"
+                                                          HorizontalAlignment="Left" IsChecked="True"
+                                                          ToolTip="页脚上缘发丝线"
+                                                          Checked="OnDividerToggled" Unchecked="OnDividerToggled"/>
+                                            <TextBlock Grid.Column="2" Text="恒居中，长度按窗口宽算" FontSize="11.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       VerticalAlignment="Center" Margin="10,0,0,0"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                        <Grid Margin="6,0,6,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="66"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="44"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="长度" FontSize="12.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       VerticalAlignment="Center"/>
+                                            <Slider Grid.Column="1" x:Name="FootLenSlider"
+                                                    Minimum="0" Maximum="100" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="100"
+                                                    ValueChanged="OnDividerSliderChanged"/>
+                                            <TextBlock Grid.Column="2" x:Name="FootLenLabel" FontSize="12"
+                                                       TextAlignment="Right" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Ink.Accent}"/>
+                                        </Grid>
+                                        <Grid Margin="6,0,6,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="66"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="44"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="左间距" FontSize="12.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       VerticalAlignment="Center"/>
+                                            <Slider Grid.Column="1" x:Name="FootMlSlider"
+                                                    Minimum="0" Maximum="400" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="202"
+                                                    ValueChanged="OnDividerSliderChanged"/>
+                                            <TextBlock Grid.Column="2" x:Name="FootMlLabel" FontSize="12"
+                                                       TextAlignment="Right" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Ink.Accent}"/>
+                                        </Grid>
+                                        <Grid Margin="6,0,6,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="66"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="44"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="右间距" FontSize="12.5"
+                                                       Foreground="{DynamicResource Ink.Text2}"
+                                                       VerticalAlignment="Center"/>
+                                            <Slider Grid.Column="1" x:Name="FootMrSlider"
+                                                    Minimum="0" Maximum="400" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="202"
+                                                    ValueChanged="OnDividerSliderChanged"/>
+                                            <TextBlock Grid.Column="2" x:Name="FootMrLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource Ink.Accent}"/>
                                         </Grid>

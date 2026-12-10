@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkReader.App.Text;
 using InkReader.Core.Settings;
+using Typo = InkReader.Core.Settings.Typography;
 
 namespace InkReader.App;
 
@@ -482,21 +483,24 @@ public partial class MainWindow
         lines.Add($"① 几何: 阅读区={hostH:0}/{frameH:0} 页眉块={headH:0} 正文={bodyH:0} 页脚块={footH:0} "
                   + $"页眉顶={headTop:0.0} 页脚底={footBottom:0.0} {(geoOk ? "OK" : "FAIL")}");
 
-        // ② 文字宽 = 版心宽；分隔线宽 = 窗口宽 − 左右边距；线在朝正文一侧
+        // ② 文字宽 = 版心宽；分隔线宽 = min(窗口宽 × 长度%, 窗口宽 − 2 × max(左, 右)) 且恒居中；线在朝正文一侧
         double cw = Page.ContentWidth;
-        double divLeft = HeadDivider.TranslatePoint(new Point(0, 0), this).X;
+        double panelLeft = ReaderPanel.TranslatePoint(new Point(0, 0), this).X;
+        double divLeft = HeadDivider.TranslatePoint(new Point(0, 0), this).X - panelLeft;
         double divW = HeadDivider.ActualWidth;
-        double expectW = ReaderPanel.ActualWidth - _typo.HfMl - _typo.HfMr;
+        double expectW = Typo.DividerLength(ReaderPanel.ActualWidth,
+            _typo.HeadLen, _typo.HeadMl, _typo.HeadMr);
         double headDivY = HeadDivider.TranslatePoint(new Point(0, 0), this).Y;
         double bodyTop = Page.TranslatePoint(new Point(0, 0), this).Y;
         double footDivY = FootDivider.TranslatePoint(new Point(0, 0), this).Y;
         double bodyBottom = bodyTop + Page.ActualHeight;
         bool widthOk = Math.Abs(HeadTextRow.ActualWidth - cw) < 1
                        && Math.Abs(FootTextRow.ActualWidth - cw) < 1;
-        bool lineOk = Math.Abs(divW - expectW) < 1 && Math.Abs(divLeft - _typo.HfMl) < 1
+        double expectLeft = (ReaderPanel.ActualWidth - expectW) / 2;   // 恒居中 ⇒ 两侧留白相等
+        bool lineOk = Math.Abs(divW - expectW) < 1 && Math.Abs(divLeft - expectLeft) < 1
                       && headDivY <= bodyTop - 0.5 && footDivY + FootDivider.ActualHeight >= bodyBottom + 0.5;
         lines.Add($"② 宽度: 文字={HeadTextRow.ActualWidth:0}/{FootTextRow.ActualWidth:0} 版心={cw:0} "
-                  + $"{(widthOk ? "OK" : "FAIL")}  线宽={divW:0} expect={expectW:0} 线左={divLeft:0} "
+                  + $"{(widthOk ? "OK" : "FAIL")}  线宽={divW:0} expect={expectW:0} 线左={divLeft:0}/{expectLeft:0} "
                   + $"线位 上={headDivY:0.0}≤{bodyTop:0.0} 下={footDivY:0.0}≥{bodyBottom:0.0} "
                   + $"{(lineOk ? "OK" : "FAIL")}");
 
@@ -646,7 +650,8 @@ public partial class MainWindow
                   + $"页脚居右={footAlign} 回分列={footSplit} {(alignOk ? "OK" : "FAIL")}");
 
         // ③ 分隔线开关（独立 Rectangle，不再靠 Border 厚度）
-        DividerToggle.IsChecked = false;
+        HeadDividerToggle.IsChecked = false;
+        FootDividerToggle.IsChecked = false;
         await Task.Delay(120);
         UpdateLayout();
         bool noLine = HeadDivider.Visibility == Visibility.Collapsed
@@ -665,7 +670,8 @@ public partial class MainWindow
         double expectFootGap = _typo.FootMt + _typo.BodyMb;
         bool gapOk = Math.Abs(gapHeadNoLine - expectHeadGap) < 1
                      && Math.Abs(gapFootNoLine - expectFootGap) < 1;
-        DividerToggle.IsChecked = true;
+        HeadDividerToggle.IsChecked = true;
+        FootDividerToggle.IsChecked = true;
         await Task.Delay(120);
         bool lineBack = HeadDivider.Visibility == Visibility.Visible
                         && FootDivider.Visibility == Visibility.Visible;
@@ -679,8 +685,14 @@ public partial class MainWindow
         HeadMbSlider.Value = 18;
         FootMtSlider.Value = 12;
         FootMbSlider.Value = 40;
-        HfMlSlider.Value = 60;
-        HfMrSlider.Value = 24;
+        // 分隔线：页眉 100% + 左 60 / 右 24（居中 ⇒ 取 60 生效，两侧各 60）；
+        // 页脚 50% + 202/202（百分比先撞线：L = W × 50%），用来验「上下各自独立」
+        HeadLenSlider.Value = 100;
+        HeadMlSlider.Value = 60;
+        HeadMrSlider.Value = 24;
+        FootLenSlider.Value = 50;
+        FootMlSlider.Value = 202;
+        FootMrSlider.Value = 202;
         await Task.Delay(250);
         UpdateLayout();
         double headTopY = RunningHeadText.TranslatePoint(new Point(0, 0), this).Y;
@@ -689,19 +701,55 @@ public partial class MainWindow
         double footDivTopY = FootDivider.TranslatePoint(new Point(0, 0), this).Y;
         double footTopY = RunningFootLeft.TranslatePoint(new Point(0, 0), this).Y;
         double footBottomY = footTopY + RunningFootLeft.ActualHeight;
-        double divLeft = HeadDivider.TranslatePoint(new Point(0, 0), this).X;
-        double divRightGap = ReaderPanel.ActualWidth - (divLeft + HeadDivider.ActualWidth);
+        double windowW = ReaderPanel.ActualWidth;
+        double hDivLeft = HeadDivider.TranslatePoint(new Point(0, 0), this).X
+                          - ReaderPanel.TranslatePoint(new Point(0, 0), this).X;
+        double hDivRightGap = windowW - (hDivLeft + HeadDivider.ActualWidth);
+        double fDivLeft = FootDivider.TranslatePoint(new Point(0, 0), this).X
+                          - ReaderPanel.TranslatePoint(new Point(0, 0), this).X;
+        double fDivRightGap = windowW - (fDivLeft + FootDivider.ActualWidth);
+        double hDivExpect = Math.Max(0, Math.Min(windowW, windowW - 2 * 60));       // 100% 撞间距上限 → W − 120
+        double fDivExpect = Math.Max(0, Math.Min(windowW * 0.5, windowW - 404));    // 50% 先撞线 → W / 2
         double gapHead = headDivTopY - headBottomY;
         double gapFoot = footTopY - (footDivTopY + FootDivider.ActualHeight);
         double gapBottom = ReaderPanel.ActualHeight - footBottomY;
+        // 居中守卫：左右间距不等（60 / 24）也必须两侧留白相等，取较大者生效
         bool geoOk = Math.Abs(headTopY - 34) < 1 && Math.Abs(gapHead - 18) < 1
                      && Math.Abs(gapFoot - 12) < 1 && Math.Abs(gapBottom - 40) < 1
-                     && Math.Abs(divLeft - 60) < 1 && Math.Abs(divRightGap - 24) < 1;
+                     && Math.Abs(HeadDivider.ActualWidth - hDivExpect) < 1
+                     && Math.Abs(hDivLeft - hDivRightGap) < 1 && Math.Abs(hDivLeft - 60) < 1
+                     && Math.Abs(FootDivider.ActualWidth - fDivExpect) < 1
+                     && Math.Abs(fDivLeft - fDivRightGap) < 1;
         lines.Add($"④a 边距几何: 页眉顶={headTopY:0.0}(34) 眉→线={gapHead:0.0}(18) "
                   + $"线→脚={gapFoot:0.0}(12) 脚→底={gapBottom:0.0}(40) "
-                  + $"线左={divLeft:0.0}(60) 线右距={divRightGap:0.0}(24) {(geoOk ? "OK" : "FAIL")}");
+                  + $"眉线宽={HeadDivider.ActualWidth:0}/{hDivExpect:0} 两侧={hDivLeft:0.0}/{hDivRightGap:0.0} "
+                  + $"脚线宽={FootDivider.ActualWidth:0}/{fDivExpect:0} 两侧={fDivLeft:0.0}/{fDivRightGap:0.0} "
+                  + $"{(geoOk ? "OK" : "FAIL")}");
+
+        // ④a2 上下线各自独立：只关页脚线，页眉线必须还在；线长随窗口宽变化（非固定 px）
+        FootDividerToggle.IsChecked = false;
+        await Task.Delay(150);
+        bool footOff = FootDivider.Visibility == Visibility.Collapsed
+                       && HeadDivider.Visibility == Visibility.Visible;
+        FootDividerToggle.IsChecked = true;
+        Width += 120;
+        await Task.Delay(450);
+        UpdateLayout();
+        double w2 = ReaderPanel.ActualWidth;
+        double hDivAfter = HeadDivider.ActualWidth;
+        bool lenFollows = Math.Abs(hDivAfter - Math.Max(0, Math.Min(w2, w2 - 120))) < 1.5
+                          && w2 - windowW > 100;
+        Width -= 120;
+        await Task.Delay(450);
+        UpdateLayout();
+        lines.Add($"④a2 线各自独立: 只关页脚线 页眉线在={footOff} 窗口 {windowW:0}->{w2:0} "
+                  + $"眉线宽 {HeadDivider.ActualWidth:0}->{hDivAfter:0} "
+                  + $"{(footOff && lenFollows ? "OK" : "FAIL")}");
 
         // ④b 正文边距 → PagePadding 与版心宽（版心宽受 40em 上限约束，故按 min 求期望；四向都要落到内边距）
+        // ④a2 改过窗口宽，等布局落定再取基线（曾因量到过渡帧的版心而误报）
+        await Task.Delay(200);
+        UpdateLayout();
         double cwBefore = Page.ContentWidth;
         BodyMtSlider.Value = 16;
         BodyMbSlider.Value = 18;
@@ -801,9 +849,11 @@ public partial class MainWindow
         bool resetOk = Math.Abs(Page.LetterSpacingEms) < 0.005
                        && Math.Abs(Page.ParagraphGapEms - 0.55) < 0.005
                        && _typo.HeadAlign == HeadAlign.Left && _typo.FootAlign == FootAlign.Split
-                       && _typo.Divider && _typo.FontWeight == 400
+                       && _typo.HeadDivider && _typo.FootDivider && _typo.FontWeight == 400
                        && Math.Abs(_typo.HeadMt - 58) < 0.01 && Math.Abs(_typo.HeadMb - 12) < 0.01
-                       && Math.Abs(_typo.FootMt - 12) < 0.01 && Math.Abs(_typo.HfMl - 202) < 0.01
+                       && Math.Abs(_typo.FootMt - 12) < 0.01
+                       && Math.Abs(_typo.HeadLen - 100) < 0.01 && Math.Abs(_typo.FootLen - 100) < 0.01
+                       && Math.Abs(_typo.HeadMl - 202) < 0.01 && Math.Abs(_typo.HeadMr - 202) < 0.01
                        && Math.Abs(_typo.BodyMt - 10) < 0.01 && Math.Abs(_typo.BodyMb - 10) < 0.01
                        && Math.Abs(_typo.BodyMl - 202) < 0.01 && Math.Abs(_typo.BodyMr - 202) < 0.01
                        && Math.Abs(Page.PagePadding.Left - 202) < 0.01

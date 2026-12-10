@@ -17,9 +17,14 @@ public class TypographyTests
         Assert.Equal(12, t.HeadMb);
         Assert.Equal(12, t.FootMt);
         Assert.Equal(86, t.FootMb);
-        Assert.True(t.Divider);
-        Assert.Equal(202, t.HfMl);
-        Assert.Equal(202, t.HfMr);
+        Assert.True(t.HeadDivider);
+        Assert.True(t.FootDivider);
+        Assert.Equal(100, t.HeadLen);
+        Assert.Equal(100, t.FootLen);
+        Assert.Equal(202, t.HeadMl);
+        Assert.Equal(202, t.HeadMr);
+        Assert.Equal(202, t.FootMl);
+        Assert.Equal(202, t.FootMr);
         Assert.Equal(10, t.BodyMt);
         Assert.Equal(10, t.BodyMb);
         Assert.Equal(202, t.BodyMl);
@@ -50,9 +55,14 @@ public class TypographyTests
             HeadMb = 14,
             FootMt = 4,
             FootMb = 8,
-            Divider = false,
-            HfMl = 12,
-            HfMr = 20,
+            HeadDivider = false,
+            HeadLen = 40,
+            HeadMl = 12,
+            HeadMr = 20,
+            FootDivider = true,
+            FootLen = 88,
+            FootMl = 30,
+            FootMr = 8,
             BodyMt = 18,
             BodyMb = 24,
             BodyMl = 40,
@@ -71,9 +81,14 @@ public class TypographyTests
         Assert.Equal(t.HeadMb, restored.HeadMb);
         Assert.Equal(t.FootMt, restored.FootMt);
         Assert.Equal(t.FootMb, restored.FootMb);
-        Assert.Equal(t.Divider, restored.Divider);
-        Assert.Equal(t.HfMl, restored.HfMl);
-        Assert.Equal(t.HfMr, restored.HfMr);
+        Assert.Equal(t.HeadDivider, restored.HeadDivider);
+        Assert.Equal(t.HeadLen, restored.HeadLen);
+        Assert.Equal(t.HeadMl, restored.HeadMl);
+        Assert.Equal(t.HeadMr, restored.HeadMr);
+        Assert.Equal(t.FootDivider, restored.FootDivider);
+        Assert.Equal(t.FootLen, restored.FootLen);
+        Assert.Equal(t.FootMl, restored.FootMl);
+        Assert.Equal(t.FootMr, restored.FootMr);
         Assert.Equal(t.BodyMt, restored.BodyMt);
         Assert.Equal(t.BodyMb, restored.BodyMb);
         Assert.Equal(t.BodyMl, restored.BodyMl);
@@ -136,6 +151,64 @@ public class TypographyTests
         Assert.Equal(10, bodyTop.BodyMt);
         Assert.Equal(10, bodyBottom.BodyMb);
         Assert.Equal(0.55, para.ParaSpacing);
+    }
+
+    [Fact]
+    public void FromStorage_LegacySharedDivider_FeedsBothBands()
+    {
+        // 旧版上下共用一套（divider / hfMl / hfMr）：迁移后两组取值必须与升级前一致
+        var t = Typography.FromStorage(
+        [
+            new(Typography.LegacyKeyDivider, "0"),
+            new(Typography.LegacyKeyHfMl, "120"),
+            new(Typography.LegacyKeyHfMr, "80"),
+        ]);
+
+        Assert.False(t.HeadDivider);
+        Assert.False(t.FootDivider);
+        Assert.Equal(120, t.HeadMl);
+        Assert.Equal(120, t.FootMl);
+        Assert.Equal(80, t.HeadMr);
+        Assert.Equal(80, t.FootMr);
+        Assert.Equal(100, t.HeadLen);   // 旧模型没有长度概念 → 100% 等价于「窗口宽 − 左右边距」
+        Assert.Equal(100, t.FootLen);
+    }
+
+    [Fact]
+    public void FromStorage_NewKeyWinsOverLegacy()
+    {
+        // 新键一旦写过，旧键不得再覆盖它（页眉页脚各自独立后可以只改一侧）
+        var t = Typography.FromStorage(
+        [
+            new(Typography.LegacyKeyHfMl, "120"),
+            new(Typography.KeyHeadMl, "30"),
+            new(Typography.KeyFootMl, "0"),
+        ]);
+
+        Assert.Equal(30, t.HeadMl);
+        Assert.Equal(0, t.FootMl);
+    }
+
+    [Theory]
+    [InlineData("-10", 0)]      // 负数 → 0
+    [InlineData("55", 55)]
+    [InlineData("180", 100)]    // 超 100% → 夹到 100
+    public void FromStorage_DividerLength_IsClamped(string stored, double expected)
+    {
+        Assert.Equal(expected, Typography.FromStorage([new(Typography.KeyHeadLen, stored)]).HeadLen);
+        Assert.Equal(expected, Typography.FromStorage([new(Typography.KeyFootLen, stored)]).FootLen);
+    }
+
+    [Theory]
+    [InlineData(1000, 100, 202, 202, 596)]   // 100% 撞间距上限：W − 2 × 202
+    [InlineData(1000, 50, 100, 100, 500)]    // 50% 先撞线：W × 50%
+    [InlineData(1000, 100, 400, 100, 200)]   // 左右不等 → 取较大者（400）
+    [InlineData(1000, 0, 0, 0, 0)]           // 0% → 无线
+    [InlineData(300, 100, 202, 202, 0)]      // 窗口比两侧留白还窄 → 0，不能出负宽
+    public void DividerLength_IsMinOfPercentAndGap(
+        double windowWidth, double lenPercent, double leftGap, double rightGap, double expected)
+    {
+        Assert.Equal(expected, Typography.DividerLength(windowWidth, lenPercent, leftGap, rightGap));
     }
 
     [Theory]

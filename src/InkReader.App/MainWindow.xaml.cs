@@ -184,6 +184,9 @@ public partial class MainWindow : Window
     /// <summary>正文行长迁移标记：左右边距默认从 0 改为 202（版心不再固定 40em，行长随窗口）。</summary>
     private const string KeyTypoBodySideMigrated = "typo.body.v5";
 
+    /// <summary>分隔线迁移标记：旧的上下共用一套（page.divider / hfMl / hfMr）拆成上下两组各自独立。</summary>
+    private const string KeyTypoDividerMigrated = "typo.divider.v6";
+
     private int _fontIndex;
     private string? _subPanel;   // null = 设置一级；"typo" / "voice" / "tap" = 二级
 
@@ -243,7 +246,11 @@ public partial class MainWindow : Window
             InvalidatePagerIfResized();
             UpdateRunningBands();   // 版心宽度变了，页眉页脚发丝线要跟着等宽
         };
-        ReaderPanel.SizeChanged += (_, _) => UpdateBottomBarMetrics();
+        ReaderPanel.SizeChanged += (_, _) =>
+        {
+            UpdateBottomBarMetrics();
+            UpdateRunningBands();   // 窗口宽变了：页眉页脚文字宽 + 分隔线长度都要重算（窗口基准）
+        };
         PreviewKeyDown += OnPreviewKeyDown;
         Drop += OnFileDrop;
         MouseMove += OnRootMouseMove;
@@ -278,10 +285,14 @@ public partial class MainWindow : Window
         var rows = new List<KeyValuePair<string, string?>>();
         foreach (string key in Typo.StorageKeys)
             rows.Add(new(key, await _library.GetSettingAsync<string>(key)));
+        // 旧键只读一次：上下共用的分隔线配置由 FromStorage 兜底补进新键，随后被迁移写死
+        foreach (string key in Typo.LegacyKeys)
+            rows.Add(new(key, await _library.GetSettingAsync<string>(key)));
         _typo = Typo.FromStorage(rows);
         await MigrateLegacyMarginsAsync();
         await MigrateBodyMarginsAsync();
         await MigrateBodySideMarginsAsync();
+        await MigrateDividerKeysAsync();
 
         int? rate = await _library.GetSettingAsync<int>(KeyTtsRate);
         TtsRateSlider.Value = Math.Clamp(rate ?? 0, -10, 10);
@@ -339,14 +350,16 @@ public partial class MainWindow : Window
         _typo.HeadMb = fresh.HeadMb;
         _typo.FootMt = fresh.FootMt;
         _typo.FootMb = fresh.FootMb;
-        _typo.HfMl = fresh.HfMl;
-        _typo.HfMr = fresh.HfMr;
+        _typo.HeadMl = fresh.HeadMl;
+        _typo.HeadMr = fresh.HeadMr;
+        _typo.FootMl = fresh.FootMl;
+        _typo.FootMr = fresh.FootMr;
 
         var saved = _typo.ToStorage();
         foreach (string key in new[]
                  {
                      Typo.KeyHeadMt, Typo.KeyHeadMb, Typo.KeyFootMt, Typo.KeyFootMb,
-                     Typo.KeyHfMl, Typo.KeyHfMr,
+                     Typo.KeyHeadMl, Typo.KeyHeadMr, Typo.KeyFootMl, Typo.KeyFootMr,
                  })
             await _library.SaveSettingAsync(key, saved[key]);
         await _library.SaveSettingAsync(KeyTypoMarginsMigrated, "1");
@@ -387,6 +400,25 @@ public partial class MainWindow : Window
         await _library.SaveSettingAsync(Typo.KeyBodyMl, saved[Typo.KeyBodyMl]);
         await _library.SaveSettingAsync(Typo.KeyBodyMr, saved[Typo.KeyBodyMr]);
         await _library.SaveSettingAsync(KeyTypoBodySideMigrated, "1");
+    }
+
+    /// <summary>
+    /// 一次性迁移（12-10 分隔线拆组）：旧版上下共用一条线（<c>page.divider</c> / <c>page.hfMl</c> /
+    /// <c>page.hfMr</c>，线长 = 窗口宽 − 左右边距）。拆成页眉 / 页脚两组后，把旧值同时写进两组的
+    /// 间距与显隐、长度置 100——结果与升级前逐像素一致，之后两组各调各的。
+    /// </summary>
+    private async Task MigrateDividerKeysAsync()
+    {
+        if (await _library.GetSettingAsync<string>(KeyTypoDividerMigrated) is not null) return;
+
+        var saved = _typo.ToStorage();
+        foreach (string key in new[]
+                 {
+                     Typo.KeyHeadDivider, Typo.KeyHeadLen, Typo.KeyHeadMl, Typo.KeyHeadMr,
+                     Typo.KeyFootDivider, Typo.KeyFootLen, Typo.KeyFootMl, Typo.KeyFootMr,
+                 })
+            await _library.SaveSettingAsync(key, saved[key]);
+        await _library.SaveSettingAsync(KeyTypoDividerMigrated, "1");
     }
 
     private async void OnClosed(object? sender, EventArgs e)
@@ -861,12 +893,9 @@ public partial class MainWindow : Window
         FootGap.Height = _typo.FootMt;
         FootTextRow.Margin = new Thickness(0, 0, 0, _typo.FootMb);
 
-        // 分隔线：显隐 + 左右距窗口边（不再借用文字的左右内缩）
-        var line = _typo.Divider ? Visibility.Visible : Visibility.Collapsed;
-        HeadDivider.Visibility = line;
-        FootDivider.Visibility = line;
-        HeadDivider.Margin = new Thickness(_typo.HfMl, 0, _typo.HfMr, 0);
-        FootDivider.Margin = new Thickness(_typo.HfMl, 0, _typo.HfMr, 0);
+        // 分隔线：上下各自独立显隐；长度按窗口宽算、恒居中（见 UpdateDividerGeometry）
+        HeadDivider.Visibility = _typo.HeadDivider ? Visibility.Visible : Visibility.Collapsed;
+        FootDivider.Visibility = _typo.FootDivider ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateRunningTexts();
         UpdateRunningBands();
@@ -939,16 +968,33 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 页眉/页脚文字拉成版心宽（对齐基准与正文一致）；分隔线不受此限，
-    /// 它的宽度由自身 Margin 决定（= 窗口宽 − 左右边距，规范 v2.2 §4.3）。
+    /// 页眉/页脚文字拉成版心宽（对齐基准与正文一致）；分隔线走窗口基准的独立长度模型，
+    /// 二者不是同一个量：正文撞上 72em 上限后线仍按窗口宽算，这是「线按窗口、正文按边距」的必然结果。
     /// </summary>
     private void UpdateRunningBands()
     {
         if (Page == null || RunningHeadText == null) return;
         double w = Page.ContentWidth;
-        if (w <= 1) return;   // 版心尚未布局（ReaderPanel 仍 Collapsed），等 SizeChanged 再同步
-        HeadTextRow.Width = w;
-        FootTextRow.Width = w;
+        if (w > 1)
+        {
+            HeadTextRow.Width = w;
+            FootTextRow.Width = w;
+        }
+        UpdateDividerGeometry();
+    }
+
+    /// <summary>
+    /// 分隔线长度（规范 v2.2 §3.7）：线是独立元素，<c>L = min(W × 长度%, W − 2 × max(左, 右))</c>，
+    /// <c>HorizontalAlignment=Center</c> 保证两侧空白相等（左右间距不等时较大者生效）。
+    /// W 取 ReaderPanel 宽（窗口基准）；尺寸变化时由 ReaderPanel.SizeChanged 重新调用。
+    /// </summary>
+    private void UpdateDividerGeometry()
+    {
+        if (HeadDivider == null || FootDivider == null) return;
+        double w = ReaderPanel.ActualWidth;
+        if (w <= 1) return;   // 尚未布局，等 SizeChanged 再同步
+        HeadDivider.Width = Typo.DividerLength(w, _typo.HeadLen, _typo.HeadMl, _typo.HeadMr);
+        FootDivider.Width = Typo.DividerLength(w, _typo.FootLen, _typo.FootMl, _typo.FootMr);
     }
 
     /// <summary>设置面板选中态跟随当前设置（加载期在 _loadingSettings 保护下调用）。</summary>
@@ -1220,8 +1266,6 @@ public partial class MainWindow : Window
             Slider { Name: "HeadMbSlider" } => Typo.KeyHeadMb,
             Slider { Name: "FootMtSlider" } => Typo.KeyFootMt,
             Slider { Name: "FootMbSlider" } => Typo.KeyFootMb,
-            Slider { Name: "HfMlSlider" } => Typo.KeyHfMl,
-            Slider { Name: "HfMrSlider" } => Typo.KeyHfMr,
             _ => string.Empty,
         };
         switch (key)
@@ -1230,8 +1274,6 @@ public partial class MainWindow : Window
             case Typo.KeyHeadMb: _typo.HeadMb = value; break;
             case Typo.KeyFootMt: _typo.FootMt = value; break;
             case Typo.KeyFootMb: _typo.FootMb = value; break;
-            case Typo.KeyHfMl: _typo.HfMl = value; break;
-            case Typo.KeyHfMr: _typo.HfMr = value; break;
             default: return;
         }
         SetSliderLabels();
@@ -1261,12 +1303,51 @@ public partial class MainWindow : Window
             System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    /// <summary>页眉 / 页脚分隔线的显隐各自独立（规范 v2.2 §3.7）。</summary>
     private async void OnDividerToggled(object sender, RoutedEventArgs e)
     {
         if (_loadingSettings || Page == null) return;
-        _typo.Divider = DividerToggle.IsChecked == true;
+        string key;
+        switch (sender)
+        {
+            case ToggleButton { Name: "HeadDividerToggle" }:
+                _typo.HeadDivider = HeadDividerToggle.IsChecked == true;
+                key = Typo.KeyHeadDivider;
+                break;
+            case ToggleButton { Name: "FootDividerToggle" }:
+                _typo.FootDivider = FootDividerToggle.IsChecked == true;
+                key = Typo.KeyFootDivider;
+                break;
+            default:
+                return;
+        }
         ApplyRunning();
-        await _library.SaveSettingAsync(Typo.KeyDivider, _typo.Divider ? "1" : "0");
+        await _library.SaveSettingAsync(key, sender is ToggleButton { IsChecked: true } ? "1" : "0");
+    }
+
+    /// <summary>
+    /// 分隔线的长度（占窗口宽 %）与左右间距（线两侧最小留白）：一组 handler 按控件名分发，
+    /// 页眉页脚各三个（规范 v2.2 §3.7「线恒居中，L = min(W × %, W − 2 × max(左, 右))」）。
+    /// </summary>
+    private async void OnDividerSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingSettings || Page == null) return;
+        double value = Math.Round(e.NewValue, MidpointRounding.AwayFromZero);
+        string key;
+        switch (sender)
+        {
+            case Slider { Name: "HeadLenSlider" }: _typo.HeadLen = value; key = Typo.KeyHeadLen; break;
+            case Slider { Name: "HeadMlSlider" }: _typo.HeadMl = value; key = Typo.KeyHeadMl; break;
+            case Slider { Name: "HeadMrSlider" }: _typo.HeadMr = value; key = Typo.KeyHeadMr; break;
+            case Slider { Name: "FootLenSlider" }: _typo.FootLen = value; key = Typo.KeyFootLen; break;
+            case Slider { Name: "FootMlSlider" }: _typo.FootMl = value; key = Typo.KeyFootMl; break;
+            case Slider { Name: "FootMrSlider" }: _typo.FootMr = value; key = Typo.KeyFootMr; break;
+            default: return;
+        }
+        SetSliderLabels();
+        ApplyRunning();
+        await _library.SaveSettingAsync(key, value.ToString(
+            System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private async void OnLetterSpacingChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1307,8 +1388,12 @@ public partial class MainWindow : Window
         HeadMbLabel.Text = $"{_typo.HeadMb:0}";
         FootMtLabel.Text = $"{_typo.FootMt:0}";
         FootMbLabel.Text = $"{_typo.FootMb:0}";
-        HfMlLabel.Text = $"{_typo.HfMl:0}";
-        HfMrLabel.Text = $"{_typo.HfMr:0}";
+        HeadLenLabel.Text = $"{_typo.HeadLen:0}%";
+        HeadMlLabel.Text = $"{_typo.HeadMl:0}";
+        HeadMrLabel.Text = $"{_typo.HeadMr:0}";
+        FootLenLabel.Text = $"{_typo.FootLen:0}%";
+        FootMlLabel.Text = $"{_typo.FootMl:0}";
+        FootMrLabel.Text = $"{_typo.FootMr:0}";
         BodyMtLabel.Text = $"{_typo.BodyMt:0}";
         BodyMbLabel.Text = $"{_typo.BodyMb:0}";
         BodyMlLabel.Text = $"{_typo.BodyMl:0}";
@@ -1334,15 +1419,20 @@ public partial class MainWindow : Window
         HeadMbSlider.Value = _typo.HeadMb;
         FootMtSlider.Value = _typo.FootMt;
         FootMbSlider.Value = _typo.FootMb;
-        HfMlSlider.Value = _typo.HfMl;
-        HfMrSlider.Value = _typo.HfMr;
+        HeadLenSlider.Value = _typo.HeadLen;
+        HeadMlSlider.Value = _typo.HeadMl;
+        HeadMrSlider.Value = _typo.HeadMr;
+        FootLenSlider.Value = _typo.FootLen;
+        FootMlSlider.Value = _typo.FootMl;
+        FootMrSlider.Value = _typo.FootMr;
         BodyMtSlider.Value = _typo.BodyMt;
         BodyMbSlider.Value = _typo.BodyMb;
         BodyMlSlider.Value = _typo.BodyMl;
         BodyMrSlider.Value = _typo.BodyMr;
         LetterSpacingSlider.Value = _typo.LetterSpacing;
         ParaSpacingSlider.Value = _typo.ParaSpacing;
-        DividerToggle.IsChecked = _typo.Divider;
+        HeadDividerToggle.IsChecked = _typo.HeadDivider;
+        FootDividerToggle.IsChecked = _typo.FootDivider;
 
         Wt300.IsChecked = _typo.FontWeight == 300;
         Wt400.IsChecked = _typo.FontWeight == 400;

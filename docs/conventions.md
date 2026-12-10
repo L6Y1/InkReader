@@ -60,10 +60,13 @@
 - **四个边距都是几何距离，不是 Border 内边距**：页眉上边距 = 文字距窗口顶；页眉下边距 = 文字距分隔线（线隐藏时即距正文）；页脚上边距 = 距分隔线（同上）；页脚下边距 = 文字距窗口底；分隔线左右边距 = 线与窗口左右边的距离。
 - **布局是 `Auto / * / Auto`，不是固定百分比**：`HeadHost` = 文字（顶部 `Margin=HeadMt`）+ 空 `Border`（`Height=HeadMb`）+ 1px `Rectangle`；`FootHost` 对称。空行永远存在，所以「文字→线」与「线隐藏时的文字→正文上缘」是同一个量；正文自身还有 `BodyMt` / `BodyMb`（默认各 10px，走 `Page.PagePadding`），线隐藏时**眉→文 = `HeadMb` + `BodyMt`**，写守卫要按两段之和算。
 - **分隔线是独立 `Rectangle`，不是 Border 边框**。挂在 Border 上时线的位置由容器行高钉死，调下边距只有文字动、线不动——这是 v2.2 实现最容易被误报成「设置无效」的地方。
-- **文字宽 = `Page.ContentWidth` = min(阅读区宽 − 正文左右边距, 字号 × `MaxContentEms`)**，线宽 = 窗口宽 − `HfMl` − `HfMr`。正文左右边距默认 202、与 `HfMl/HfMr` 同值，所以默认窗口下「线宽 = 正文宽」；72em 上限只在超宽屏兜底，别拿它当固定版心（见 pitfalls 21）。
+- **文字宽 = `Page.ContentWidth` = min(阅读区宽 − 正文左右边距, 字号 × `MaxContentEms`)**；72em 上限只在超宽屏兜底，别拿它当固定版心（见 pitfalls 21）。
+- **分隔线长度是窗口基准 + 恒居中**（规范 v2.2 §3.7）：`L = min(W × 长度%, W − 2 × max(左间距, 右间距))`，`W = ReaderPanel.ActualWidth`，`HeadDivider/FootDivider` 用 `HorizontalAlignment=Center` + 代码设 `Width`，**不要再用 `Margin` 左右内缩**。居中要求两侧空白相等，所以左右间距**取较大者生效**（较小一侧被抬高到同值）；间距是硬下限、百分比是期望长度。默认 `100% + 202/202 ⇒ L = W − 404`，与旧模型逐像素一致；正文撞上 72em 上限后线与正文不再等宽（线按窗口、正文按边距）。
+- **页眉线 / 页脚线各自一套**：显隐 `page.headDivider` / `page.footDivider`，长度 `…Len`，间距 `…Ml` / `…Mr`。旧键 `page.divider` / `page.hfMl` / `page.hfMr`（上下共用）只读一次：`Typography.FromStorage` 在「没写过新键」的那一侧用它兜底，`typo.divider.v6` 再一次性把 8 个新键写死——升级后与旧 UI 逐像素一致。
+- **线显隐与文字显隐是两件事**：隐藏页眉/页脚 = 整块 `Collapsed`（含该侧线，正文顶上来）；只关线 = 线 `Collapsed`、块高少 1px，`HeadMb` / `FootMt` 照旧生效。
 - **隐藏即整块 `Visibility=Collapsed`**（连分隔线一起），正文顶上来、每页行数变多。旧 v2.1 的「隐藏不重排」已废弃；重排由 `Page.SizeChanged → InvalidatePagerIfResized` 兜住，不需要在 `ApplyRunning` 里手动 `InvalidatePager`。
-- **默认值按旧观感折算**：`HeadMt 58 / HeadMb 12 / FootMt 12 / FootMb 86 / HfMl·HfMr 202`（≈ 1165 宽阅读区下 40em 版心的两侧留白），正文上下留白 `BodyMt·BodyMb 10`。旧库里的 0 值由 `typo.margins.v3`（页眉页脚六项）、`typo.body.v4`（正文上下两项，仅改仍是旧默认 0 的项）做一次性迁移，否则升级后页眉会贴到窗口顶、正文会贴到分隔线。
-- 滑杆上限相应放宽：上/下外边距 0–160、间隔 0–64、分隔线左右 0–400（`BandEdgeMarginMax` / `BandGapMarginMax` / `HfSideMarginMax`）。
+- **默认值按旧观感折算**：`HeadMt 58 / HeadMb 12 / FootMt 12 / FootMb 86`，分隔线 `长度 100% + 间距 202/202`（≈ 1165 宽阅读区下 40em 版心的两侧留白），正文上下留白 `BodyMt·BodyMb 10`。旧库里的 0 值由 `typo.margins.v3`（页眉页脚六项）、`typo.body.v4`（正文上下两项，仅改仍是旧默认 0 的项）做一次性迁移，否则升级后页眉会贴到窗口顶、正文会贴到分隔线。
+- 滑杆上限相应放宽：上/下外边距 0–160、间隔 0–64、分隔线间距 0–400、长度 0–100%（`BandEdgeMarginMax` / `BandGapMarginMax` / `DividerGapMax` / `DividerLenMax`）。
 
 ## 7. 版本与记录（规范 / 产品 / tag）
 

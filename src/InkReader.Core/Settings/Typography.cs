@@ -45,8 +45,11 @@ public sealed class Typography
     /// <summary>页眉下边距 / 页脚上边距上限（px，距分隔线）。</summary>
     public const double BandGapMarginMax = 64;
 
-    /// <summary>分隔线左右边距上限（px，距窗口左右边）。</summary>
-    public const double HfSideMarginMax = 400;
+    /// <summary>分隔线左右间距上限（px，线两侧的最小留白）。</summary>
+    public const double DividerGapMax = 400;
+
+    /// <summary>分隔线长度百分比上限（%）。</summary>
+    public const double DividerLenMax = 100;
 
     /// <summary>正文上下边距上限（px）。</summary>
     public const double BodyTbMarginMax = 64;
@@ -71,9 +74,20 @@ public sealed class Typography
     public const string KeyHeadMb = "page.headMb";
     public const string KeyFootMt = "page.footMt";
     public const string KeyFootMb = "page.footMb";
-    public const string KeyDivider = "page.divider";
-    public const string KeyHfMl = "page.hfMl";
-    public const string KeyHfMr = "page.hfMr";
+    public const string KeyHeadDivider = "page.headDivider";
+    public const string KeyHeadLen = "page.headLen";
+    public const string KeyHeadMl = "page.headMl";
+    public const string KeyHeadMr = "page.headMr";
+    public const string KeyFootDivider = "page.footDivider";
+    public const string KeyFootLen = "page.footLen";
+    public const string KeyFootMl = "page.footMl";
+    public const string KeyFootMr = "page.footMr";
+
+    /// <summary>旧键：页眉页脚共用一条线（线长 = 窗口宽 − 左右边距）。只读，仅作迁移源。</summary>
+    public const string LegacyKeyDivider = "page.divider";
+
+    public const string LegacyKeyHfMl = "page.hfMl";
+    public const string LegacyKeyHfMr = "page.hfMr";
     public const string KeyBodyMt = "typo.bodyMt";
     public const string KeyBodyMb = "typo.bodyMb";
     public const string KeyBodyMl = "typo.bodyMl";
@@ -86,10 +100,14 @@ public sealed class Typography
     public static readonly string[] StorageKeys =
     [
         KeyHeadAlign, KeyFootAlign, KeyHeadMt, KeyHeadMb, KeyFootMt, KeyFootMb,
-        KeyDivider, KeyHfMl, KeyHfMr,
+        KeyHeadDivider, KeyHeadLen, KeyHeadMl, KeyHeadMr,
+        KeyFootDivider, KeyFootLen, KeyFootMl, KeyFootMr,
         KeyBodyMt, KeyBodyMb, KeyBodyMl, KeyBodyMr,
         KeyLetterSpacing, KeyParaSpacing, KeyFontWeight,
     ];
+
+    /// <summary>旧键（不再写回，只在加载时读一次做兼容；见 <see cref="FromStorage"/>）。</summary>
+    public static readonly string[] LegacyKeys = [LegacyKeyDivider, LegacyKeyHfMl, LegacyKeyHfMr];
 
     // ---- 状态（字段初始值即默认快照，new Typography() == 恢复默认） ----
 
@@ -111,17 +129,33 @@ public sealed class Typography
     /// <summary>页脚下边距（px，文字距窗口底；默认 86，含原版心页边距 84）。</summary>
     public double FootMb { get; set; } = 86;
 
-    /// <summary>页眉下缘 / 页脚上缘发丝线（默认显示）。</summary>
-    public bool Divider { get; set; } = true;
-
     /// <summary>
-    /// 分隔线左/右边距（px，线与窗口左右边的距离）。
-    /// 默认 202 ≈ (阅读区 1165 − 40em 版心 760) / 2：默认窗口下线条与正文两端对齐；
-    /// 固定 px 不随窗口宽变化，窗口拉宽后线会比版心宽，这是「边距即距离」的必然结果。
+    /// 分隔线长度模型（规范 v2.2 §3.7）：线是独立元素，长度按**窗口宽 W** 计算、**恒水平居中**——
+    /// <c>L = min(W × 长度%, W − 2 × max(左间距, 右间距))</c>，两侧实际空白 = (W − L) / 2。
+    /// 居中在数学上要求两侧空白相等，所以左右间距取较大者生效（较小一侧被抬高），
+    /// 间距是硬下限、百分比是期望长度；默认 100% + 202/202 ⇒ L = W − 404，与旧模型逐像素一致。
+    /// 页眉线、页脚线各自一套显隐 / 长度 / 间距，默认取值相同。
     /// </summary>
-    public double HfMl { get; set; } = 202;
+    public bool HeadDivider { get; set; } = true;
 
-    public double HfMr { get; set; } = 202;
+    /// <summary>页眉分隔线长度（占窗口宽的百分比，默认 100）。</summary>
+    public double HeadLen { get; set; } = 100;
+
+    /// <summary>页眉分隔线左侧最小留白（px，默认 202）。</summary>
+    public double HeadMl { get; set; } = 202;
+
+    public double HeadMr { get; set; } = 202;
+
+    /// <summary>页脚分隔线显隐（默认显示）。</summary>
+    public bool FootDivider { get; set; } = true;
+
+    /// <summary>页脚分隔线长度（占窗口宽的百分比，默认 100）。</summary>
+    public double FootLen { get; set; } = 100;
+
+    /// <summary>页脚分隔线左侧最小留白（px，默认 202）。</summary>
+    public double FootMl { get; set; } = 202;
+
+    public double FootMr { get; set; } = 202;
 
     /// <summary>
     /// 正文上边距（px，默认 10）：正文首行距页眉块下缘（有分隔线即距线）。
@@ -160,9 +194,14 @@ public sealed class Typography
         [KeyHeadMb] = Format(HeadMb),
         [KeyFootMt] = Format(FootMt),
         [KeyFootMb] = Format(FootMb),
-        [KeyDivider] = Divider ? "1" : "0",
-        [KeyHfMl] = Format(HfMl),
-        [KeyHfMr] = Format(HfMr),
+        [KeyHeadDivider] = HeadDivider ? "1" : "0",
+        [KeyHeadLen] = Format(HeadLen),
+        [KeyHeadMl] = Format(HeadMl),
+        [KeyHeadMr] = Format(HeadMr),
+        [KeyFootDivider] = FootDivider ? "1" : "0",
+        [KeyFootLen] = Format(FootLen),
+        [KeyFootMl] = Format(FootMl),
+        [KeyFootMr] = Format(FootMr),
         [KeyBodyMt] = Format(BodyMt),
         [KeyBodyMb] = Format(BodyMb),
         [KeyBodyMl] = Format(BodyMl),
@@ -179,9 +218,13 @@ public sealed class Typography
     public static Typography FromStorage(IEnumerable<KeyValuePair<string, string?>> rows)
     {
         var typo = new Typography();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        double? legacyMl = null, legacyMr = null;
+        bool? legacyDivider = null;
         foreach (var (key, value) in rows)
         {
             if (value is null) continue;
+            seen.Add(key);
             switch (key)
             {
                 case KeyHeadAlign:
@@ -202,14 +245,38 @@ public sealed class Typography
                 case KeyFootMb:
                     typo.FootMb = ParseClamp(value, BandEdgeMarginMax, 86);
                     break;
-                case KeyDivider:
-                    typo.Divider = value.Trim() is "1" or "true" or "on";
+                case KeyHeadDivider:
+                    typo.HeadDivider = IsOn(value);
                     break;
-                case KeyHfMl:
-                    typo.HfMl = ParseClamp(value, HfSideMarginMax, 202);
+                case KeyHeadLen:
+                    typo.HeadLen = ParseClamp(value, DividerLenMax, 100);
                     break;
-                case KeyHfMr:
-                    typo.HfMr = ParseClamp(value, HfSideMarginMax, 202);
+                case KeyHeadMl:
+                    typo.HeadMl = ParseClamp(value, DividerGapMax, 202);
+                    break;
+                case KeyHeadMr:
+                    typo.HeadMr = ParseClamp(value, DividerGapMax, 202);
+                    break;
+                case KeyFootDivider:
+                    typo.FootDivider = IsOn(value);
+                    break;
+                case KeyFootLen:
+                    typo.FootLen = ParseClamp(value, DividerLenMax, 100);
+                    break;
+                case KeyFootMl:
+                    typo.FootMl = ParseClamp(value, DividerGapMax, 202);
+                    break;
+                case KeyFootMr:
+                    typo.FootMr = ParseClamp(value, DividerGapMax, 202);
+                    break;
+                case LegacyKeyDivider:
+                    legacyDivider = IsOn(value);
+                    break;
+                case LegacyKeyHfMl:
+                    legacyMl = ParseClamp(value, DividerGapMax, 202);
+                    break;
+                case LegacyKeyHfMr:
+                    legacyMr = ParseClamp(value, DividerGapMax, 202);
                     break;
                 case KeyBodyMt:
                     typo.BodyMt = ParseClamp(value, BodyTbMarginMax, 10);
@@ -234,8 +301,33 @@ public sealed class Typography
                     break;
             }
         }
+
+        // 旧键（上下共用一套）只补「没写过新键」的那一侧：升级后与旧 UI 逐像素一致
+        if (legacyMl is { } lml)
+        {
+            if (!seen.Contains(KeyHeadMl)) typo.HeadMl = lml;
+            if (!seen.Contains(KeyFootMl)) typo.FootMl = lml;
+        }
+        if (legacyMr is { } lmr)
+        {
+            if (!seen.Contains(KeyHeadMr)) typo.HeadMr = lmr;
+            if (!seen.Contains(KeyFootMr)) typo.FootMr = lmr;
+        }
+        if (legacyDivider is { } ldiv)
+        {
+            if (!seen.Contains(KeyHeadDivider)) typo.HeadDivider = ldiv;
+            if (!seen.Contains(KeyFootDivider)) typo.FootDivider = ldiv;
+        }
         return typo;
     }
+
+    /// <summary>
+    /// 分隔线长度（px，窗口基准）：<c>min(W × 长度%, W − 2 × max(左间距, 右间距))</c>。
+    /// 线恒水平居中，所以两侧实际留白都是 (W − L) / 2——左右间距不等时取较大者生效。
+    /// </summary>
+    public static double DividerLength(double windowWidth, double lenPercent, double leftGap, double rightGap)
+        => Math.Max(0, Math.Min(windowWidth * Math.Clamp(lenPercent, 0, DividerLenMax) / 100,
+                                windowWidth - 2 * Math.Max(leftGap, rightGap)));
 
     /// <summary>对齐 → 存储 id。</summary>
     public static string ToId(HeadAlign align) => align switch
@@ -312,6 +404,8 @@ public sealed class Typography
         }
         return best;
     }
+
+    private static bool IsOn(string value) => value.Trim() is "1" or "true" or "on";
 
     private static double ParseClamp(string value, double max, double fallback)
     {
