@@ -1,4 +1,4 @@
-﻿#if DEBUG
+#if DEBUG
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -456,12 +456,12 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 页眉页脚守卫（UI 规范 v2 §3.7）。六条硬约束：
-    /// ① 竖向恒定占比 页眉 5% / 正文 90% / 页脚 5%；
-    /// ② 带宽 = 版心宽（发丝线与正文等宽），发丝线 1px 且只在朝向正文的一侧；
+    /// 页眉页脚守卫（规范 v2.2 §3.7 / §4.3「窗口基准的几何边距」）。六条硬约束：
+    /// ① 三块纵向几何：页眉块贴窗口顶、正文紧随、页脚块贴窗口底，三块高之和 = 阅读区高；
+    /// ② 文字宽 = 版心宽；分隔线宽 = 窗口宽 − 左右边距，且都画在朝向正文的一侧；
     /// ③ chrome 浮现时淡出、隐去时恢复；
     /// ④ 页码随翻页实时更新，进度与底栏滑块同源；翻页后必须翻回原页（探针不得改变阅读位置）；
-    /// ⑤ 隐藏页眉/页脚只收内容、不改正文高度（不触发重排）；
+    /// ⑤ 隐藏页眉/页脚整块收起，正文顶上来（重排，正文变高）；
     /// ⑥ 字号三档生效并持久化；结束时恢复默认，避免污染本机配置。
     /// </summary>
     private async Task DumpRunningBands(string dir)
@@ -469,33 +469,48 @@ public partial class MainWindow
         var lines = new List<string>();
         UpdateLayout();
 
-        // ① 竖向占比
+        // ① 三块纵向几何
         double hostH = PageHost.ActualHeight;
-        double hp = RunningHead.ActualHeight / hostH;
-        double bp = Page.ActualHeight / hostH;
-        double fp = RunningFoot.ActualHeight / hostH;
-        bool ratioOk = Math.Abs(hp - 0.05) < 0.012 && Math.Abs(bp - 0.90) < 0.012 && Math.Abs(fp - 0.05) < 0.012;
-        lines.Add($"① 占比: host={hostH:0} head={hp:P1} body={bp:P1} foot={fp:P1} {(ratioOk ? "OK" : "FAIL")}");
+        double headH = HeadHost.ActualHeight;
+        double bodyH = Page.ActualHeight;
+        double footH = FootHost.ActualHeight;
+        double frameH = ReaderPanel.ActualHeight;
+        double headTop = HeadHost.TranslatePoint(new Point(0, 0), this).Y;
+        double footBottom = FootHost.TranslatePoint(new Point(0, 0), this).Y + footH;
+        bool geoOk = Math.Abs(headTop) < 0.6 && Math.Abs(headH + bodyH + footH - hostH) < 0.6
+                     && Math.Abs(footBottom - frameH) < 1.0;
+        lines.Add($"① 几何: 阅读区={hostH:0}/{frameH:0} 页眉块={headH:0} 正文={bodyH:0} 页脚块={footH:0} "
+                  + $"页眉顶={headTop:0.0} 页脚底={footBottom:0.0} {(geoOk ? "OK" : "FAIL")}");
 
-        // ② 带宽与发丝线
+        // ② 文字宽 = 版心宽；分隔线宽 = 窗口宽 − 左右边距；线在朝正文一侧
         double cw = Page.ContentWidth;
-        bool widthOk = Math.Abs(RunningHead.ActualWidth - cw) < 1 && Math.Abs(RunningFoot.ActualWidth - cw) < 1;
-        bool lineOk = RunningHead.BorderThickness.Bottom == 1 && RunningHead.BorderThickness.Top == 0
-                      && RunningFoot.BorderThickness.Top == 1 && RunningFoot.BorderThickness.Bottom == 0;
-        lines.Add($"② 带宽: head={RunningHead.ActualWidth:0} foot={RunningFoot.ActualWidth:0} 版心={cw:0} "
-                  + $"{(widthOk ? "OK" : "FAIL")}  发丝线: {(lineOk ? "OK" : "FAIL")}");
+        double divLeft = HeadDivider.TranslatePoint(new Point(0, 0), this).X;
+        double divW = HeadDivider.ActualWidth;
+        double expectW = ReaderPanel.ActualWidth - _typo.HfMl - _typo.HfMr;
+        double headDivY = HeadDivider.TranslatePoint(new Point(0, 0), this).Y;
+        double bodyTop = Page.TranslatePoint(new Point(0, 0), this).Y;
+        double footDivY = FootDivider.TranslatePoint(new Point(0, 0), this).Y;
+        double bodyBottom = bodyTop + Page.ActualHeight;
+        bool widthOk = Math.Abs(HeadTextRow.ActualWidth - cw) < 1
+                       && Math.Abs(FootTextRow.ActualWidth - cw) < 1;
+        bool lineOk = Math.Abs(divW - expectW) < 1 && Math.Abs(divLeft - _typo.HfMl) < 1
+                      && headDivY <= bodyTop - 0.5 && footDivY + FootDivider.ActualHeight >= bodyBottom + 0.5;
+        lines.Add($"② 宽度: 文字={HeadTextRow.ActualWidth:0}/{FootTextRow.ActualWidth:0} 版心={cw:0} "
+                  + $"{(widthOk ? "OK" : "FAIL")}  线宽={divW:0} expect={expectW:0} 线左={divLeft:0} "
+                  + $"线位 上={headDivY:0.0}≤{bodyTop:0.0} 下={footDivY:0.0}≥{bodyBottom:0.0} "
+                  + $"{(lineOk ? "OK" : "FAIL")}");
 
         // ③ chrome 联动（200ms 淡入淡出，等 350ms 落定再量）。
         //    量「浮现」那一侧必须先锁定 chrome：否则 320ms 后它会自动收起，
         //    页眉页脚正在淡回，量到的就是中途值（曾误报 FAIL）。
         HideChrome(force: true);
         await Task.Delay(350);
-        double headHidden = RunningHead.Opacity, footHidden = RunningFoot.Opacity;
+        double headHidden = HeadHost.Opacity, footHidden = FootHost.Opacity;
         Snap(dir, "12-running-bands.png");   // chrome 隐去时的常驻形态，供人眼确认
         _chromePinned = true;
         ShowChrome();
         await Task.Delay(350);
-        double headShown = RunningHead.Opacity;
+        double headShown = HeadHost.Opacity;
         bool chromeStillUp = _chromeVisible;
         _chromePinned = false;
         bool fadeOk = Math.Abs(headHidden - 1) < 0.05 && Math.Abs(footHidden - 1) < 0.05
@@ -526,22 +541,22 @@ public partial class MainWindow
         var mRight = RunningFootRight.DebugMetrics;
         bool noTrim = mHead is { Trimmed: false } && mLeft is { Trimmed: false } && mRight is { Trimmed: false };
         bool noOverlap = RunningFootLeft.ActualWidth == 0 || RunningFootRight.ActualWidth == 0
-                         || RunningFootLeft.ActualWidth + RunningFootRight.ActualWidth <= RunningFoot.ActualWidth + 0.5;
+                         || RunningFootLeft.ActualWidth + RunningFootRight.ActualWidth <= FootTextRow.ActualWidth + 0.5;
         lines.Add($"④b 截断/重叠: head={(mHead?.Trimmed ?? false ? "TRIM" : "none")} "
                   + $"left={(mLeft?.Trimmed ?? false ? "TRIM" : "none")} right={(mRight?.Trimmed ?? false ? "TRIM" : "none")} "
                   + $"{(noTrim ? "OK" : "FAIL")}  左右不重叠: {(noOverlap ? "OK" : "FAIL")}");
         lines.Add($"    实际绘制: 页眉=\"{mHead?.Shown}\" 左=\"{mLeft?.Shown}\" 右=\"{mRight?.Shown}\"");
 
-        // ⑤ 隐藏只收内容、正文高度不变（不触发重排）
+        // ⑤ 隐藏即整块收起、正文顶上来（块高可变，允许重排）
         double bodyBefore = Page.ActualHeight;
         await SetRunningAsync(_running.WithHead(RunningHeadMode.Hidden).WithFoot(RunningFootMode.Hidden));
         UpdateLayout();
         double bodyAfter = Page.ActualHeight;
-        bool hideOk = RunningHead.Visibility == Visibility.Collapsed
-                      && RunningFoot.Visibility == Visibility.Collapsed
-                      && Math.Abs(bodyAfter - bodyBefore) < 0.5;
-        lines.Add($"⑤ 隐藏: head={RunningHead.Visibility} foot={RunningFoot.Visibility} "
-                  + $"正文高 {bodyBefore:0}->{bodyAfter:0} {(hideOk ? "OK" : "FAIL")}");
+        bool hideOk = HeadHost.Visibility == Visibility.Collapsed
+                      && FootHost.Visibility == Visibility.Collapsed
+                      && bodyAfter > bodyBefore + 1;
+        lines.Add($"⑤ 隐藏: head={HeadHost.Visibility} foot={FootHost.Visibility} "
+                  + $"正文高 {bodyBefore:0}->{bodyAfter:0}（应变大） {(hideOk ? "OK" : "FAIL")}");
 
         // ⑥ 字号三档 + 持久化往返
         var sizes = new List<string>();
@@ -630,39 +645,100 @@ public partial class MainWindow
         lines.Add($"② 对齐: 页眉居中={headAlign} 页脚居左单行={footSingle}(\"{singleText}\") "
                   + $"页脚居右={footAlign} 回分列={footSplit} {(alignOk ? "OK" : "FAIL")}");
 
-        // ③ 分隔线
+        // ③ 分隔线开关（独立 Rectangle，不再靠 Border 厚度）
         DividerToggle.IsChecked = false;
-        await Task.Delay(80);
-        bool noLine = RunningHead.BorderThickness.Bottom == 0 && RunningFoot.BorderThickness.Top == 0;
-        DividerToggle.IsChecked = true;
-        await Task.Delay(80);
-        bool lineBack = RunningHead.BorderThickness.Bottom == 1 && RunningFoot.BorderThickness.Top == 1;
-        lines.Add($"③ 分隔线: 关={noLine} 开={lineBack} {(noLine && lineBack ? "OK" : "FAIL")}");
-
-        // ④a 页眉脚边距
-        HeadMbSlider.Value = 18;
-        FootMtSlider.Value = 4;
-        HfMlSlider.Value = 12;
         await Task.Delay(120);
-        var hp = RunningHead.Padding;
-        var fp = RunningFoot.Padding;
-        bool padOk = Math.Abs(hp.Bottom - 18) < 0.01 && Math.Abs(fp.Top - 4) < 0.01
-                     && Math.Abs(hp.Left - 12) < 0.01 && Math.Abs(fp.Left - 12) < 0.01;
-        lines.Add($"④a 页眉脚边距: head=({hp.Left:0},{hp.Top:0},{hp.Right:0},{hp.Bottom:0}) "
-                  + $"foot=({fp.Left:0},{fp.Top:0},{fp.Right:0},{fp.Bottom:0}) {(padOk ? "OK" : "FAIL")}");
+        UpdateLayout();
+        bool noLine = HeadDivider.Visibility == Visibility.Collapsed
+                      && FootDivider.Visibility == Visibility.Collapsed;
+        // 线关掉后，下/上边距必须变成「页眉文字→正文」「正文→页脚文字」的间距（同量，不能凭空多出 1px 的线）；
+        // 正文自带上下留白（PagePadding），所以文字侧还要再加上它，量的才是真正的字间距离
+        double bodyTopY = Page.TranslatePoint(new Point(0, 0), this).Y;
+        double bodyBottomY = bodyTopY + Page.ActualHeight;
+        double headTextBottomY = RunningHeadText.TranslatePoint(new Point(0, 0), this).Y
+                                 + RunningHeadText.ActualHeight;
+        double footTextTopY = RunningFootLeft.TranslatePoint(new Point(0, 0), this).Y;
+        var paperNoLine = Page.PagePadding;
+        double gapHeadNoLine = bodyTopY + paperNoLine.Top - headTextBottomY;
+        double gapFootNoLine = footTextTopY - (bodyBottomY - paperNoLine.Bottom);
+        double expectHeadGap = _typo.HeadMb + _typo.BodyMt;
+        double expectFootGap = _typo.FootMt + _typo.BodyMb;
+        bool gapOk = Math.Abs(gapHeadNoLine - expectHeadGap) < 1
+                     && Math.Abs(gapFootNoLine - expectFootGap) < 1;
+        DividerToggle.IsChecked = true;
+        await Task.Delay(120);
+        bool lineBack = HeadDivider.Visibility == Visibility.Visible
+                        && FootDivider.Visibility == Visibility.Visible;
+        lines.Add($"③ 分隔线: 关={noLine} 开={lineBack} 无线时间距 眉→文={gapHeadNoLine:0.0}/{expectHeadGap:0}"
+                  + $"(下边距{_typo.HeadMb:0}+正文留白{_typo.BodyMt:0}) "
+                  + $"文→脚={gapFootNoLine:0.0}/{expectFootGap:0} {(gapOk ? "OK" : "FAIL")} "
+                  + $"{(noLine && lineBack && gapOk ? "OK" : "FAIL")}");
 
-        // ④b 正文边距 → PagePadding 与版心宽（版心宽受 40em 上限约束，故按 min 求期望）
+        // ④a 边距是几何距离（窗口基准）：文字距顶 / 文字→线 / 线→文字 / 文字→底 / 线距左右边
+        HeadMtSlider.Value = 34;
+        HeadMbSlider.Value = 18;
+        FootMtSlider.Value = 12;
+        FootMbSlider.Value = 40;
+        HfMlSlider.Value = 60;
+        HfMrSlider.Value = 24;
+        await Task.Delay(250);
+        UpdateLayout();
+        double headTopY = RunningHeadText.TranslatePoint(new Point(0, 0), this).Y;
+        double headBottomY = headTopY + RunningHeadText.ActualHeight;
+        double headDivTopY = HeadDivider.TranslatePoint(new Point(0, 0), this).Y;
+        double footDivTopY = FootDivider.TranslatePoint(new Point(0, 0), this).Y;
+        double footTopY = RunningFootLeft.TranslatePoint(new Point(0, 0), this).Y;
+        double footBottomY = footTopY + RunningFootLeft.ActualHeight;
+        double divLeft = HeadDivider.TranslatePoint(new Point(0, 0), this).X;
+        double divRightGap = ReaderPanel.ActualWidth - (divLeft + HeadDivider.ActualWidth);
+        double gapHead = headDivTopY - headBottomY;
+        double gapFoot = footTopY - (footDivTopY + FootDivider.ActualHeight);
+        double gapBottom = ReaderPanel.ActualHeight - footBottomY;
+        bool geoOk = Math.Abs(headTopY - 34) < 1 && Math.Abs(gapHead - 18) < 1
+                     && Math.Abs(gapFoot - 12) < 1 && Math.Abs(gapBottom - 40) < 1
+                     && Math.Abs(divLeft - 60) < 1 && Math.Abs(divRightGap - 24) < 1;
+        lines.Add($"④a 边距几何: 页眉顶={headTopY:0.0}(34) 眉→线={gapHead:0.0}(18) "
+                  + $"线→脚={gapFoot:0.0}(12) 脚→底={gapBottom:0.0}(40) "
+                  + $"线左={divLeft:0.0}(60) 线右距={divRightGap:0.0}(24) {(geoOk ? "OK" : "FAIL")}");
+
+        // ④b 正文边距 → PagePadding 与版心宽（版心宽受 40em 上限约束，故按 min 求期望；四向都要落到内边距）
         double cwBefore = Page.ContentWidth;
+        BodyMtSlider.Value = 16;
+        BodyMbSlider.Value = 18;
         BodyMlSlider.Value = 24;
         BodyMrSlider.Value = 16;
         await Task.Delay(300);
         double cwAfter = Page.ContentWidth;
         var paper = Page.PagePadding;
-        double cwExpect = Math.Min(Math.Max(1, Page.ActualWidth - 40), cwBefore);
-        bool bodyOk = Math.Abs(paper.Left - 24) < 0.01 && Math.Abs(paper.Right - 16) < 0.01
-                      && Math.Abs(cwAfter - cwExpect) < 1.0;
-        lines.Add($"④b 正文边距: padding=({paper.Left:0},{paper.Top:0},{paper.Right:0},{paper.Bottom:0}) "
+        double cwExpect = Math.Min(Math.Max(1, Page.ActualWidth - paper.Left - paper.Right),
+                                   Page.FontSize * Page.MaxContentEms);
+        // 边距一旦生效，行长必须跟着变宽（收窄边距 = 放宽行长），这是「边距无用」的回归守卫
+        bool bodyOk = Math.Abs(paper.Left - 24) < 0.01 && Math.Abs(paper.Top - 16) < 0.01
+                      && Math.Abs(paper.Right - 16) < 0.01 && Math.Abs(paper.Bottom - 18) < 0.01
+                      && Math.Abs(cwAfter - cwExpect) < 1.0 && cwAfter > cwBefore + 100;
+        lines.Add($"④b 正文边距: padding=({paper.Left:0},{paper.Top:0},{paper.Right:0},{paper.Bottom:0})"
+                  + $"(24,16,16,18) "
                   + $"版心 {cwBefore:0}->{cwAfter:0} expect={cwExpect:0} {(bodyOk ? "OK" : "FAIL")}");
+
+        // ④c 窗口变宽 → 行长等量变宽（版心不再钉死 40em，只有撞上 72em 上限才封顶）
+        BodyMlSlider.Value = 202;
+        BodyMrSlider.Value = 202;
+        await Task.Delay(350);
+        double winW1 = Page.ActualWidth, cwW1 = Page.ContentWidth;
+        Width += 160;
+        await Task.Delay(450);
+        UpdateLayout();
+        double winW2 = Page.ActualWidth, cwW2 = Page.ContentWidth;
+        var sidePaper = Page.PagePadding;
+        double cwW2Expect = Math.Min(Math.Max(1, winW2 - sidePaper.Left - sidePaper.Right),
+                                     Page.FontSize * Page.MaxContentEms);
+        bool resizeOk = winW2 - winW1 > 150 && cwW2 - cwW1 > 150
+                        && Math.Abs(cwW2 - cwW2Expect) < 1.5;
+        Width -= 160;
+        await Task.Delay(450);
+        UpdateLayout();
+        lines.Add($"④c 窗口响应: 阅读区 {winW1:0}->{winW2:0} 版心 {cwW1:0}->{cwW2:0} "
+                  + $"expect={cwW2Expect:0} {(resizeOk ? "OK" : "FAIL")}");
 
         // ⑤ 字距：与分页器同口径（自然宽 + 字距 × 字符数）量最宽行
         LetterSpacingSlider.Value = 0.12;
@@ -726,8 +802,14 @@ public partial class MainWindow
                        && Math.Abs(Page.ParagraphGapEms - 0.55) < 0.005
                        && _typo.HeadAlign == HeadAlign.Left && _typo.FootAlign == FootAlign.Split
                        && _typo.Divider && _typo.FontWeight == 400
-                       && Math.Abs(_typo.HeadMb - 10) < 0.01 && Math.Abs(_typo.FootMt - 10) < 0.01
-                       && Math.Abs(_typo.BodyMl) < 0.01 && Math.Abs(Page.PagePadding.Left) < 0.01;
+                       && Math.Abs(_typo.HeadMt - 58) < 0.01 && Math.Abs(_typo.HeadMb - 12) < 0.01
+                       && Math.Abs(_typo.FootMt - 12) < 0.01 && Math.Abs(_typo.HfMl - 202) < 0.01
+                       && Math.Abs(_typo.BodyMt - 10) < 0.01 && Math.Abs(_typo.BodyMb - 10) < 0.01
+                       && Math.Abs(_typo.BodyMl - 202) < 0.01 && Math.Abs(_typo.BodyMr - 202) < 0.01
+                       && Math.Abs(Page.PagePadding.Left - 202) < 0.01
+                       && Math.Abs(Page.PagePadding.Right - 202) < 0.01
+                       && Math.Abs(Page.PagePadding.Top - 10) < 0.01
+                       && Math.Abs(Page.PagePadding.Bottom - 10) < 0.01;
         lines.Add($"⑧ 恢复默认: 确认框={overlayShown} 取消不落地={cancelKept} 全回初始={resetOk} "
                   + $"{(overlayShown && cancelKept && resetOk ? "OK" : "FAIL")}");
         Snap(dir, "13-typo-panel.png");

@@ -1,6 +1,6 @@
 # InkReader 交接说明（HANDOFF）
 
-> 本文档用于把项目上下文交接给新的对话 / 新的协作者，只保留状态与流程约束。最后更新：2026-12-09。
+> 本文档用于把项目上下文交接给新的对话 / 新的协作者，只保留状态与流程约束。最后更新：2026-12-10。
 > 阅读顺序：本文 → `docs/ui-v2/UI设计规范-v2.md` → `docs/conventions.md` → `docs/InkReader-软件设计方案.md`；遇到坑查 `docs/pitfalls.md`，查取舍查 `docs/decisions.md`，查版本史查 `CHANGELOG.md` 与 git tag。
 
 ## 0. 流程约束（硬规则）
@@ -10,7 +10,8 @@
 3. **feat 提交前必须验证全绿**：直接跑 `bash tools/verify.sh`（编译 0 警告 → 测试全过 → 走查探针 `diag-*.txt` 无 `FAIL`，三关一体）。
 4. 文档引用提交一律用 **tag 或功能名**，禁止裸哈希；已推送的分支永不 rebase / force push。
 5. 稳定点（本功能走查全绿且无待办）即 ff 合 main + 打 tag；dev 连续 2 个 feat 未合 main 视为违规。
-6. 对话归档前检查单：新坑已进 `pitfalls.md`、用户取舍已进 `decisions.md`、工作区无未提交改动、HANDOFF 状态表为最新一击——四条全勾才可归档。
+6. **版本号三层各记一段**（细则见 `conventions.md §7`）：规范大版本 = 设计批次，规范子号 = 同批次口径修正（首个 v2.2.1 已用于正文行长修正），产品版本 = 发布点且只有它打 tag；commit 只写规范号，CHANGELOG 只以产品号分节。
+7. 对话归档前检查单：新坑已进 `pitfalls.md`、用户取舍已进 `decisions.md`、工作区无未提交改动、HANDOFF 状态表为最新一击——四条全勾才可归档。
 
 ## 1. 项目与仓库
 
@@ -20,10 +21,10 @@
 |---|---|
 | 本地路径 | `D:/AI/WB/workspaces/2026-12-07-10-57-05` |
 | 远端 | https://github.com/L6Y1/InkReader |
-| 分支 | `dev`（日常开发）→ 稳定点 ff 合 `main` 并打 tag（当前 tag：v1.0 / v1.1） |
+| 分支 | `dev`（日常开发）→ 稳定点 ff 合 `main` 并打 tag（当前 tag：v1.0 / v1.1 / v1.2） |
 | 技术栈 | C# / .NET 10 / WPF / MVVM / SQLite / xUnit |
 | 解决方案 | `InkReader.slnx` |
-| 当前状态 | v1.0 / v1.1 / v1.2 已发布；规范 v2.2（排版自定义面板 + 回退提示）已在 dev 实现，待稳定点合 main |
+| 当前状态 | v1.0 / v1.1 / v1.2 已发布；规范 v2.2 / v2.2.1（排版自定义面板、回退提示、页眉页脚窗口基准几何边距、正文上下 10px 留白、行长随窗口）已在 dev 实现，待稳定点合 main |
 
 ```
 src/InkReader.Core   纯逻辑、可单测：IO 解析、分页、搜索、点击区模型、设置模型
@@ -71,7 +72,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 - 自渲染截图是 **DPI 1.48 倍（1748×1084）**，裁剪放大时按此换算。
 - 探针是**无值守**流程：`ProbeAsync` 收尾会 `Application.Current.Shutdown()`，`verify.sh` 第 3 关靠进程退出来往下走。想手工留界面看，把 `UiProbe.cs` `finally` 里的 Shutdown 注释掉。
-- 探针诊断文件：`diag.txt`（版心/行高/卡片宽）、`diag-foreground.txt`（列表生效前景色及来源）、`diag-contrast.txt`（抽屉前景色对比度守卫）、`diag-tapzones.txt`（九宫格结构/映射/锁定语义）、`diag-chrome.txt`（边栏唤出范围几何守卫）、`diag-bottom.txt`（底栏几何守卫）、`diag-running.txt`（页眉页脚占比/等宽/联动）、`diag-typo.txt`（排版二级面板：导航/分段不越界/对齐/分隔线/边距/字距/字重/自定义/恢复默认）、`diag-jumpback.txt`（回退提示：出现几何/点击回退/翻页隐藏）。
+- 探针诊断文件：`diag.txt`（版心/行高/卡片宽）、`diag-foreground.txt`（列表生效前景色及来源）、`diag-contrast.txt`（抽屉前景色对比度守卫）、`diag-tapzones.txt`（九宫格结构/映射/锁定语义）、`diag-chrome.txt`（边栏唤出范围几何守卫）、`diag-bottom.txt`（底栏几何守卫）、`diag-running.txt`（页眉页脚三块几何/文字与线宽/联动/隐藏重排）、`diag-typo.txt`（排版二级面板：导航/分段不越界/对齐/分隔线/边距几何/字距/字重/自定义/恢复默认）、`diag-jumpback.txt`（回退提示：出现几何/点击回退/翻页隐藏）。
 - 视觉回归：用 Pillow `ImageChops.difference(a, b).getbbox()`，`None` 表示逐像素一致。
 - 探针每次运行会给测试书加书签并推进进度，书架/书签截图在多次运行间存在非回归性差异；**探针自身不能改变阅读位置**，加翻页类断言必须把页码翻回去（现有 `pin+flip` 已这样做）。
 - 排版语义、自绘控件、九宫格、边栏、底栏几何等实现约定见 `docs/conventions.md`；改代码前先读 `docs/pitfalls.md`。

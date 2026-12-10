@@ -684,10 +684,10 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
           <div class="set-group">
             <h4>正文</h4>
             <div class="set-row"><label>上边距</label>
-              <input type="range" id="bodyMt" min="0" max="64" step="1" value="0"><span class="val" id="bodyMtV">0</span>
+              <input type="range" id="bodyMt" min="0" max="64" step="1" value="10"><span class="val" id="bodyMtV">10</span>
             </div>
             <div class="set-row"><label>下边距</label>
-              <input type="range" id="bodyMb" min="0" max="64" step="1" value="0"><span class="val" id="bodyMbV">0</span>
+              <input type="range" id="bodyMb" min="0" max="64" step="1" value="10"><span class="val" id="bodyMbV">10</span>
             </div>
             <div class="set-row"><label>左边距</label>
               <input type="range" id="bodyMl" min="0" max="80" step="1" value="0"><span class="val" id="bodyMlV">0</span>
@@ -884,7 +884,7 @@ const TYPO = {
   headContent:'chapter', headCustom:'{book} · {chapter}', headAlign:'flex-start', headMt:0,  headMb:10,
   footContent:'full',    footCustom:'{本章页码} / {本章页数} · 全书 {进度}', footAlign:'space-between', footMt:10, footMb:0,
   divider:true, hfMl:0, hfMr:0, hfSize:11,
-  bodyMt:0, bodyMb:0, bodyMl:0, bodyMr:0,
+  bodyMt:10, bodyMb:10, bodyMl:0, bodyMr:0,
   ls:0, lh:1.7, ps:0.55, indent:2, weight:400
 };
 const TYPO_DEFAULT = JSON.parse(JSON.stringify(TYPO));

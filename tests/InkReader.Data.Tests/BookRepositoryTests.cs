@@ -34,12 +34,25 @@ public class BookRepositoryTests
         long b = await books.UpsertAsync("/books/b.txt", "B", 1, 1, null);
         long c = await books.UpsertAsync("/books/c.txt", "C", 1, 1, null);
 
-        await books.TouchLastReadAsync(b);
-        await Task.Delay(5); // 保证时间戳有序
-        await books.TouchLastReadAsync(a);
+        // 时间戳直接写死：原来靠 Upsert/Touch + Task.Delay(5) 依赖墙钟，
+        // 三个测试项目并行跑时同一毫秒会被合并，排序退化成不稳定顺序（曾偶发 [a,c,b]）。
+        // 基准取当前毫秒 —— Upsert 会把 last_read_at 写成「现在」，写死 1970 的常量会被它压过。
+        long baseMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await SetLastReadAsync(db, c, baseMs + 1_000);
+        await SetLastReadAsync(db, b, baseMs + 2_000);
+        await SetLastReadAsync(db, a, baseMs + 3_000);
 
         var list = await books.ListAsync();
         Assert.Equal(new[] { a, b, c }, list.Select(x => x.Id).ToArray());
+    }
+
+    private static async Task SetLastReadAsync(AppDatabase db, long bookId, long unixMs)
+    {
+        await using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE book SET last_read_at = $t WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$t", unixMs);
+        cmd.Parameters.AddWithValue("$id", bookId);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     [Fact]

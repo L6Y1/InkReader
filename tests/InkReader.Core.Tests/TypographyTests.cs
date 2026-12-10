@@ -13,14 +13,17 @@ public class TypographyTests
 
         Assert.Equal(HeadAlign.Left, t.HeadAlign);
         Assert.Equal(FootAlign.Split, t.FootAlign);
-        Assert.Equal(0, t.HeadMt);
-        Assert.Equal(10, t.HeadMb);
-        Assert.Equal(10, t.FootMt);
-        Assert.Equal(0, t.FootMb);
+        Assert.Equal(58, t.HeadMt);
+        Assert.Equal(12, t.HeadMb);
+        Assert.Equal(12, t.FootMt);
+        Assert.Equal(86, t.FootMb);
         Assert.True(t.Divider);
-        Assert.Equal(0, t.HfMl);
-        Assert.Equal(0, t.HfMr);
-        Assert.Equal(0, t.BodyMt + t.BodyMb + t.BodyMl + t.BodyMr);
+        Assert.Equal(202, t.HfMl);
+        Assert.Equal(202, t.HfMr);
+        Assert.Equal(10, t.BodyMt);
+        Assert.Equal(10, t.BodyMb);
+        Assert.Equal(202, t.BodyMl);
+        Assert.Equal(202, t.BodyMr);
         Assert.Equal(0, t.LetterSpacing);
         Assert.Equal(0.55, t.ParaSpacing);
         Assert.Equal(400, t.FontWeight);
@@ -102,13 +105,13 @@ public class TypographyTests
 
         Assert.Equal(HeadAlign.Center, t.HeadAlign);
         Assert.Equal(FootAlign.Split, t.FootAlign);
-        Assert.Equal(0, t.BodyMl);
+        Assert.Equal(202, t.BodyMl);
     }
 
     [Theory]
     [InlineData("-5", 0)]        // 负数 → 夹到 0
     [InlineData("6", 6)]
-    [InlineData("999", 24)]      // 超上限 → 夹到上限
+    [InlineData("999", 160)]     // 超上限 → 夹到上限
     public void FromStorage_OutOfRange_IsClamped(string stored, double expected)
     {
         var t = Typography.FromStorage([new(Typography.KeyHeadMt, stored)]);
@@ -121,13 +124,17 @@ public class TypographyTests
     [InlineData("NaN")]
     public void FromStorage_GarbageNumber_FallsBackToItemDefault(string stored)
     {
-        // 页眉上边距默认 0、页眉下边距默认 10：非法值必须回各自默认而非 0
+        // 页眉上边距默认 58、页眉下边距默认 12、正文上下边距默认 10：非法值必须回各自默认而非 0
         var top = Typography.FromStorage([new(Typography.KeyHeadMt, stored)]);
         var bottom = Typography.FromStorage([new(Typography.KeyHeadMb, stored)]);
+        var bodyTop = Typography.FromStorage([new(Typography.KeyBodyMt, stored)]);
+        var bodyBottom = Typography.FromStorage([new(Typography.KeyBodyMb, stored)]);
         var para = Typography.FromStorage([new(Typography.KeyParaSpacing, stored)]);
 
-        Assert.Equal(0, top.HeadMt);
-        Assert.Equal(10, bottom.HeadMb);
+        Assert.Equal(58, top.HeadMt);
+        Assert.Equal(12, bottom.HeadMb);
+        Assert.Equal(10, bodyTop.BodyMt);
+        Assert.Equal(10, bodyBottom.BodyMb);
         Assert.Equal(0.55, para.ParaSpacing);
     }
 

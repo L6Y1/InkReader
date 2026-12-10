@@ -131,10 +131,10 @@ public sealed class PageView : Control
         set => SetValue(PagePaddingProperty, value);
     }
 
-    /// <summary>版心最大宽度（em 数，设计规范 §3.6：默认 40em ≈ 760px@19px）。</summary>
+    /// <summary>版心最大宽度（em 数，规范 §3.6：默认 72em，仅防超宽屏行长失控；常规窗口下由左右边距决定）。</summary>
     public static readonly DependencyProperty MaxContentEmsProperty = DependencyProperty.Register(
         nameof(MaxContentEms), typeof(double), typeof(PageView),
-        new FrameworkPropertyMetadata(40d, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(72d, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public double MaxContentEms
     {
@@ -165,7 +165,7 @@ public sealed class PageView : Control
         set => SetValue(DisplayFontFamilyProperty, value);
     }
 
-    /// <summary>版心实际宽度（受 40em 上限约束），分页器必须用同一值保持断点一致。</summary>
+    /// <summary>版心实际宽度 = min(阅读区宽 − 左右边距, 字号 × MaxContentEms)，分页器必须用同一值保持断点一致。</summary>
     public double ContentWidth
     {
         get

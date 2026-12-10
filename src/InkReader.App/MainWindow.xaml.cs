@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -174,6 +174,16 @@ public partial class MainWindow : Window
 
     // ---- 排版自定义面板（规范 v2.2 §4.3） ----
     private Typo _typo = new();
+
+    /// <summary>边距口径迁移标记：旧库的四向边距是 Border 内边距语义，升级后需换成几何距离默认值。</summary>
+    private const string KeyTypoMarginsMigrated = "typo.margins.v3";
+
+    /// <summary>正文留白迁移标记：正文上下边距默认从 0 改为 10px。</summary>
+    private const string KeyTypoBodyMigrated = "typo.body.v4";
+
+    /// <summary>正文行长迁移标记：左右边距默认从 0 改为 202（版心不再固定 40em，行长随窗口）。</summary>
+    private const string KeyTypoBodySideMigrated = "typo.body.v5";
+
     private int _fontIndex;
     private string? _subPanel;   // null = 设置一级；"typo" / "voice" / "tap" = 二级
 
@@ -269,6 +279,9 @@ public partial class MainWindow : Window
         foreach (string key in Typo.StorageKeys)
             rows.Add(new(key, await _library.GetSettingAsync<string>(key)));
         _typo = Typo.FromStorage(rows);
+        await MigrateLegacyMarginsAsync();
+        await MigrateBodyMarginsAsync();
+        await MigrateBodySideMarginsAsync();
 
         int? rate = await _library.GetSettingAsync<int>(KeyTtsRate);
         TtsRateSlider.Value = Math.Clamp(rate ?? 0, -10, 10);
@@ -309,6 +322,71 @@ public partial class MainWindow : Window
         if (Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 } probeDir)
             _ = ProbeAsync(probeDir);
 #endif
+    }
+
+    /// <summary>
+    /// 一次性迁移（12-10 边距语义）：旧版的四个边距是 Border 内边距（默认 0 / 10 / 10 / 0），
+    /// 左右两项是文字的左右内缩（默认 0）。改成「距窗口边 / 距分隔线」的几何距离后，
+    /// 旧值 0 会把页眉贴到窗口顶、页脚贴到窗口底，故首次升级按新默认重写这六个键；
+    /// 之后用户的调整照常保存，不再迁移。
+    /// </summary>
+    private async Task MigrateLegacyMarginsAsync()
+    {
+        if (await _library.GetSettingAsync<string>(KeyTypoMarginsMigrated) is not null) return;
+
+        var fresh = new Typo();
+        _typo.HeadMt = fresh.HeadMt;
+        _typo.HeadMb = fresh.HeadMb;
+        _typo.FootMt = fresh.FootMt;
+        _typo.FootMb = fresh.FootMb;
+        _typo.HfMl = fresh.HfMl;
+        _typo.HfMr = fresh.HfMr;
+
+        var saved = _typo.ToStorage();
+        foreach (string key in new[]
+                 {
+                     Typo.KeyHeadMt, Typo.KeyHeadMb, Typo.KeyFootMt, Typo.KeyFootMb,
+                     Typo.KeyHfMl, Typo.KeyHfMr,
+                 })
+            await _library.SaveSettingAsync(key, saved[key]);
+        await _library.SaveSettingAsync(KeyTypoMarginsMigrated, "1");
+    }
+
+    /// <summary>
+    /// 一次性迁移（12-10 正文留白）：正文上 / 下边距旧默认是 0（正文紧贴分隔线），新默认 10px。
+    /// 只改写仍是旧默认 0 的项；非 0 说明用户自己调过，保持不动。
+    /// </summary>
+    private async Task MigrateBodyMarginsAsync()
+    {
+        if (await _library.GetSettingAsync<string>(KeyTypoBodyMigrated) is not null) return;
+
+        var fresh = new Typo();
+        if (Math.Abs(_typo.BodyMt) < 0.01) _typo.BodyMt = fresh.BodyMt;
+        if (Math.Abs(_typo.BodyMb) < 0.01) _typo.BodyMb = fresh.BodyMb;
+
+        var saved = _typo.ToStorage();
+        await _library.SaveSettingAsync(Typo.KeyBodyMt, saved[Typo.KeyBodyMt]);
+        await _library.SaveSettingAsync(Typo.KeyBodyMb, saved[Typo.KeyBodyMb]);
+        await _library.SaveSettingAsync(KeyTypoBodyMigrated, "1");
+    }
+
+    /// <summary>
+    /// 一次性迁移（12-10 行长模型）：版心不再钉死 40em，行宽 = 阅读区 − 左右边距，
+    /// 左右边距默认从 0 改为 202（与分隔线默认同值，默认窗口下正文与线两端对齐）。
+    /// 只改写仍是旧默认 0 的项；非 0 说明用户自己调过，保持不动。
+    /// </summary>
+    private async Task MigrateBodySideMarginsAsync()
+    {
+        if (await _library.GetSettingAsync<string>(KeyTypoBodySideMigrated) is not null) return;
+
+        var fresh = new Typo();
+        if (Math.Abs(_typo.BodyMl) < 0.01) _typo.BodyMl = fresh.BodyMl;
+        if (Math.Abs(_typo.BodyMr) < 0.01) _typo.BodyMr = fresh.BodyMr;
+
+        var saved = _typo.ToStorage();
+        await _library.SaveSettingAsync(Typo.KeyBodyMl, saved[Typo.KeyBodyMl]);
+        await _library.SaveSettingAsync(Typo.KeyBodyMr, saved[Typo.KeyBodyMr]);
+        await _library.SaveSettingAsync(KeyTypoBodySideMigrated, "1");
     }
 
     private async void OnClosed(object? sender, EventArgs e)
@@ -737,21 +815,26 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---- 页眉页脚（UI 规范 v2 §3.7 + v2.2 §4.3 排版面板）：竖向恒定占比 5 / 90 / 5，chrome 浮现时淡出 ----
+    // ---- 页眉页脚（UI 规范 v2 §3.7 + v2.2 §4.3，12-10 修订为窗口基准的几何边距），chrome 浮现时淡出 ----
 
-    /// <summary>把当前设置落到控件：字号、显隐、内容、对齐、内边距与发丝线。</summary>
+    /// <summary>
+    /// 把当前设置落到控件。四个边距都是**几何距离**，不是 Border 内边距：
+    /// 页眉上边距 = 文字距窗口顶；下边距 = 文字距分隔线（线隐藏时即距正文）；
+    /// 页脚上边距 = 文字距分隔线（同上）；下边距 = 文字距窗口底；
+    /// 分隔线左右边距 = 线与窗口左右边的距离（两侧独立，线宽 = 窗口宽 − 左右边距）。
+    /// </summary>
     private void ApplyRunning()
     {
-        if (Page == null || RunningHead == null) return;
+        if (Page == null || HeadHost == null) return;
 
         RunningHeadText.FontSize = _running.FontSize;
         RunningFootLeft.FontSize = _running.FontSize;
         RunningFootRight.FontSize = _running.FontSize;
         RunningFootSingle.FontSize = _running.FontSize;
 
-        // 隐藏时只收起内容，行高仍由 5* / 90* / 5* 决定 —— 正文区高度不变，不触发重排
-        RunningHead.Visibility = _running.HeadVisible ? Visibility.Visible : Visibility.Collapsed;
-        RunningFoot.Visibility = _running.FootVisible ? Visibility.Visible : Visibility.Collapsed;
+        // 隐藏即整块收起（连分隔线一起）：正文上下边界随之外移，行数变多 —— 这是几何边距的必然结果
+        HeadHost.Visibility = _running.HeadVisible ? Visibility.Visible : Visibility.Collapsed;
+        FootHost.Visibility = _running.FootVisible ? Visibility.Visible : Visibility.Collapsed;
 
         // 对齐：页眉三档；页脚四档（两侧分列 = 双列布局，其余由单行承接）
         RunningHeadText.HorizontalAlignment = _typo.HeadAlign switch
@@ -771,14 +854,23 @@ public partial class MainWindow : Window
             _ => HorizontalAlignment.Left,
         };
 
-        // 内边距（文字与发丝线的间距）与发丝线显隐（排版·分隔线）
-        RunningHead.Padding = new Thickness(_typo.HfMl, _typo.HeadMt, _typo.HfMr, _typo.HeadMb);
-        RunningFoot.Padding = new Thickness(_typo.HfMl, _typo.FootMt, _typo.HfMr, _typo.FootMb);
-        RunningHead.BorderThickness = new Thickness(0, 0, 0, _typo.Divider ? 1 : 0);
-        RunningFoot.BorderThickness = new Thickness(0, _typo.Divider ? 1 : 0, 0, 0);
+        // 四个边距：上/下用 Margin，中间那道间隔用固定高的空行 —— 线隐藏时间隔照样生效，
+        // 于是「文字→分隔线」与「文字→正文」自动是同一个量（规范 v2.2 §4.3）。
+        HeadTextRow.Margin = new Thickness(0, _typo.HeadMt, 0, 0);
+        HeadGap.Height = _typo.HeadMb;
+        FootGap.Height = _typo.FootMt;
+        FootTextRow.Margin = new Thickness(0, 0, 0, _typo.FootMb);
+
+        // 分隔线：显隐 + 左右距窗口边（不再借用文字的左右内缩）
+        var line = _typo.Divider ? Visibility.Visible : Visibility.Collapsed;
+        HeadDivider.Visibility = line;
+        FootDivider.Visibility = line;
+        HeadDivider.Margin = new Thickness(_typo.HfMl, 0, _typo.HfMr, 0);
+        FootDivider.Margin = new Thickness(_typo.HfMl, 0, _typo.HfMr, 0);
 
         UpdateRunningTexts();
         UpdateRunningBands();
+        // 块高变化会改正文区高度 → Page.SizeChanged 里 InvalidatePagerIfResized 负责重排
     }
 
     /// <summary>
@@ -846,14 +938,17 @@ public partial class MainWindow : Window
             pageNo, pageCount, $"{ProgressSlider.Value:0}%");
     }
 
-    /// <summary>页眉页脚宽度 = 版心宽：发丝线必须与正文等宽（原型 .page-inner 限 40em）。</summary>
+    /// <summary>
+    /// 页眉/页脚文字拉成版心宽（对齐基准与正文一致）；分隔线不受此限，
+    /// 它的宽度由自身 Margin 决定（= 窗口宽 − 左右边距，规范 v2.2 §4.3）。
+    /// </summary>
     private void UpdateRunningBands()
     {
-        if (Page == null || RunningHead == null) return;
+        if (Page == null || RunningHeadText == null) return;
         double w = Page.ContentWidth;
         if (w <= 1) return;   // 版心尚未布局（ReaderPanel 仍 Collapsed），等 SizeChanged 再同步
-        RunningHead.Width = w;
-        RunningFoot.Width = w;
+        HeadTextRow.Width = w;
+        FootTextRow.Width = w;
     }
 
     /// <summary>设置面板选中态跟随当前设置（加载期在 _loadingSettings 保护下调用）。</summary>
@@ -2053,9 +2148,9 @@ public partial class MainWindow : Window
 
         // 页眉页脚与 chrome 互补：chrome 浮现时淡出、隐去时恢复（原型 #reader.chrome-on）
         double running = to == 0 ? 1 : 0;
-        RunningHead.BeginAnimation(OpacityProperty,
+        HeadHost.BeginAnimation(OpacityProperty,
             new DoubleAnimation(running, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-        RunningFoot.BeginAnimation(OpacityProperty,
+        FootHost.BeginAnimation(OpacityProperty,
             new DoubleAnimation(running, TimeSpan.FromMilliseconds(200)));
     }
 

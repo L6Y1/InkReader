@@ -37,19 +37,22 @@ public enum FootAlign
 /// </summary>
 public sealed class Typography
 {
-    // ---- 取值范围（与原型控件 min/max/step 一致） ----
+    // ---- 取值范围（与原型控件 min/max/step 一致；12-10 边距改为窗口基准几何后放宽） ----
 
-    /// <summary>页眉/页脚上下边距上限（px）。</summary>
-    public const double BandMarginMax = 24;
+    /// <summary>页眉上边距 / 页脚下边距上限（px，距窗口边）。</summary>
+    public const double BandEdgeMarginMax = 160;
 
-    /// <summary>分隔线（页眉页脚）左右边距上限（px）。</summary>
-    public const double HfSideMarginMax = 40;
+    /// <summary>页眉下边距 / 页脚上边距上限（px，距分隔线）。</summary>
+    public const double BandGapMarginMax = 64;
+
+    /// <summary>分隔线左右边距上限（px，距窗口左右边）。</summary>
+    public const double HfSideMarginMax = 400;
 
     /// <summary>正文上下边距上限（px）。</summary>
     public const double BodyTbMarginMax = 64;
 
-    /// <summary>正文左右边距上限（px）。</summary>
-    public const double BodyLrMarginMax = 80;
+    /// <summary>正文左右边距上限（px，默认 202；窗口基准，窗口变宽时行长随之变宽）。</summary>
+    public const double BodyLrMarginMax = 400;
 
     /// <summary>字间距上限（em）。</summary>
     public const double LetterSpacingMax = 0.30;
@@ -96,34 +99,48 @@ public sealed class Typography
     /// <summary>页脚对齐（默认两侧分列）。</summary>
     public FootAlign FootAlign { get; set; }
 
-    /// <summary>页眉上边距（px，默认 0）。</summary>
-    public double HeadMt { get; set; }
+    /// <summary>页眉上边距（px，文字距窗口顶；默认 58，沿用 5% 带子里原先的观感）。</summary>
+    public double HeadMt { get; set; } = 58;
 
-    /// <summary>页眉下边距（px，默认 10：文字与发丝线的间距，对齐 v1.2 基线）。</summary>
-    public double HeadMb { get; set; } = 10;
+    /// <summary>页眉下边距（px，文字距分隔线；线隐藏时即距正文。默认 12）。</summary>
+    public double HeadMb { get; set; } = 12;
 
-    /// <summary>页脚上边距（px，默认 10）。</summary>
-    public double FootMt { get; set; } = 10;
+    /// <summary>页脚上边距（px，文字距分隔线；线隐藏时即距正文。默认 12）。</summary>
+    public double FootMt { get; set; } = 12;
 
-    /// <summary>页脚下边距（px，默认 0）。</summary>
-    public double FootMb { get; set; }
+    /// <summary>页脚下边距（px，文字距窗口底；默认 86，含原版心页边距 84）。</summary>
+    public double FootMb { get; set; } = 86;
 
     /// <summary>页眉下缘 / 页脚上缘发丝线（默认显示）。</summary>
     public bool Divider { get; set; } = true;
 
-    /// <summary>页眉页脚文字左右内缩（px，页眉页脚共用，默认 0）。</summary>
-    public double HfMl { get; set; }
+    /// <summary>
+    /// 分隔线左/右边距（px，线与窗口左右边的距离）。
+    /// 默认 202 ≈ (阅读区 1165 − 40em 版心 760) / 2：默认窗口下线条与正文两端对齐；
+    /// 固定 px 不随窗口宽变化，窗口拉宽后线会比版心宽，这是「边距即距离」的必然结果。
+    /// </summary>
+    public double HfMl { get; set; } = 202;
 
-    public double HfMr { get; set; }
+    public double HfMr { get; set; } = 202;
 
-    /// <summary>正文上边距（px，默认 0；版心页边距仍由外层 Margin 承担）。</summary>
-    public double BodyMt { get; set; }
+    /// <summary>
+    /// 正文上边距（px，默认 10）：正文首行距页眉块下缘（有分隔线即距线）。
+    /// 线隐藏时页眉文字→正文 = <see cref="HeadMb"/> + 本值，两者是相邻的两段留白，不会互相顶替。
+    /// </summary>
+    public double BodyMt { get; set; } = 10;
 
-    public double BodyMb { get; set; }
+    /// <summary>正文下边距（px，默认 10）：正文末行距页脚块上缘（有分隔线即距线）。</summary>
+    public double BodyMb { get; set; } = 10;
 
-    public double BodyMl { get; set; }
+    /// <summary>
+    /// 正文左边距（px，默认 202）：文字距阅读区左缘。行宽 = 阅读区宽 − 左右边距（上限 72em），
+    /// 所以它和右边距一起直接决定行长，窗口拉宽/拉窄时行长跟着变。
+    /// 默认 202 与分隔线左右默认同值：默认窗口下正文与发丝线两端对齐。
+    /// </summary>
+    public double BodyMl { get; set; } = 202;
 
-    public double BodyMr { get; set; }
+    /// <summary>正文右边距（px，默认 202）。</summary>
+    public double BodyMr { get; set; } = 202;
 
     /// <summary>字间距（em，默认 0）。</summary>
     public double LetterSpacing { get; set; }
@@ -174,37 +191,37 @@ public sealed class Typography
                     if (TryParseFootAlign(value, out var fa)) typo.FootAlign = fa;
                     break;
                 case KeyHeadMt:
-                    typo.HeadMt = ParseClamp(value, BandMarginMax, 0);
+                    typo.HeadMt = ParseClamp(value, BandEdgeMarginMax, 58);
                     break;
                 case KeyHeadMb:
-                    typo.HeadMb = ParseClamp(value, BandMarginMax, 10);
+                    typo.HeadMb = ParseClamp(value, BandGapMarginMax, 12);
                     break;
                 case KeyFootMt:
-                    typo.FootMt = ParseClamp(value, BandMarginMax, 10);
+                    typo.FootMt = ParseClamp(value, BandGapMarginMax, 12);
                     break;
                 case KeyFootMb:
-                    typo.FootMb = ParseClamp(value, BandMarginMax, 0);
+                    typo.FootMb = ParseClamp(value, BandEdgeMarginMax, 86);
                     break;
                 case KeyDivider:
                     typo.Divider = value.Trim() is "1" or "true" or "on";
                     break;
                 case KeyHfMl:
-                    typo.HfMl = ParseClamp(value, HfSideMarginMax, 0);
+                    typo.HfMl = ParseClamp(value, HfSideMarginMax, 202);
                     break;
                 case KeyHfMr:
-                    typo.HfMr = ParseClamp(value, HfSideMarginMax, 0);
+                    typo.HfMr = ParseClamp(value, HfSideMarginMax, 202);
                     break;
                 case KeyBodyMt:
-                    typo.BodyMt = ParseClamp(value, BodyTbMarginMax, 0);
+                    typo.BodyMt = ParseClamp(value, BodyTbMarginMax, 10);
                     break;
                 case KeyBodyMb:
-                    typo.BodyMb = ParseClamp(value, BodyTbMarginMax, 0);
+                    typo.BodyMb = ParseClamp(value, BodyTbMarginMax, 10);
                     break;
                 case KeyBodyMl:
-                    typo.BodyMl = ParseClamp(value, BodyLrMarginMax, 0);
+                    typo.BodyMl = ParseClamp(value, BodyLrMarginMax, 202);
                     break;
                 case KeyBodyMr:
-                    typo.BodyMr = ParseClamp(value, BodyLrMarginMax, 0);
+                    typo.BodyMr = ParseClamp(value, BodyLrMarginMax, 202);
                     break;
                 case KeyLetterSpacing:
                     typo.LetterSpacing = ParseClamp(value, LetterSpacingMax, 0);

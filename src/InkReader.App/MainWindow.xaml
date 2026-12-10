@@ -312,43 +312,59 @@
         <!-- ══════════════════════════ 阅读器 ══════════════════════════ -->
         <Grid x:Name="ReaderPanel" Visibility="Collapsed" Background="{DynamicResource Ink.Bg}">
 
-            <!-- 版心 40em · 页边距 上 56 / 左右 24 / 下 84。
-                 外层三行 = 页眉 5% / 正文 90% / 页脚 5%（UI 规范 v2 §3.7：竖向恒定占比，
-                 窗口缩放时三部分比例不变）。页边距由外层 Margin 承担，PageView 自身
-                 PagePadding 归零——正文区高度天然就是 90%，分页器不用再改口径。 -->
-            <Grid x:Name="PageHost" Margin="24,56,24,84">
+            <!-- 版心宽度 = 阅读区宽 − 正文左/右边距（默认各 202），上限 72em 只防超宽屏；
+                 页眉页脚一律以窗口边界为基准：
+                   页眉上边距 = 文字距窗口顶；下边距 = 文字距分隔线（线隐藏时即距正文）；
+                   页脚上边距 = 距分隔线（线隐藏时即距正文）；下边距 = 文字距窗口底；
+                   分隔线左右边距 = 线与窗口左右边的距离（线宽 = 窗口宽 − 左右边距）。
+                 三行改 Auto / * / Auto：隐藏页眉或页脚时整块收起，正文顶上来（允许重排）。 -->
+            <Grid x:Name="PageHost">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="5*"/>
-                    <RowDefinition Height="90*"/>
-                    <RowDefinition Height="5*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- 页眉：文字贴版心左缘、垂直居中；下缘 1px 发丝线 + 10px 内边距。
-                     宽度由代码同步成版心宽（UpdateRunningBands），保证发丝线与正文等宽。 -->
-                <Border x:Name="RunningHead" Grid.Row="0" HorizontalAlignment="Center"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1"
-                        Padding="0,0,0,10">
-                    <controls:SpacedTextBlock x:Name="RunningHeadText" VerticalAlignment="Center"
-                                              Foreground="{DynamicResource Ink.Text2}"
-                                              FontFamily="{StaticResource Ink.UiFont}"
-                                              FontSize="11" LetterSpacing="0.5"/>
-                </Border>
+                <!-- 页眉块：文字（上边距写到 Margin）→ 间隔（= 下边距）→ 发丝线 -->
+                <Grid x:Name="HeadHost" Grid.Row="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="HeadTextRow" Grid.Row="0" HorizontalAlignment="Center">
+                        <controls:SpacedTextBlock x:Name="RunningHeadText" HorizontalAlignment="Left"
+                                                  VerticalAlignment="Top"
+                                                  Foreground="{DynamicResource Ink.Text2}"
+                                                  FontFamily="{StaticResource Ink.UiFont}"
+                                                  FontSize="11" LetterSpacing="0.5"/>
+                    </Grid>
+                    <Border x:Name="HeadGap" Grid.Row="1"/>
+                    <Rectangle x:Name="HeadDivider" Grid.Row="2" Height="1"
+                               Fill="{DynamicResource Ink.Border}"/>
+                </Grid>
 
                 <controls:PageView x:Name="Page" Grid.Row="1" FontSize="19" LineSpacing="1.7"
                                    ParagraphIndentChars="2" ParagraphGapEms="0.55"
-                                   MaxContentEms="40" PagePadding="0">
+                                   MaxContentEms="72" PagePadding="0">
                     <controls:PageView.RenderTransform>
                         <TranslateTransform x:Name="PageShift"/>
                     </controls:PageView.RenderTransform>
                 </controls:PageView>
 
-                <!-- 页脚：默认「两侧分列」（左「本章 N / M 页」右「全书 P%」）；对齐改为
-                     居左/居中/居右时收起两列、由单行 RunningFootSingle 承接（规范 v2.2 §4.3）。
-                     上缘发丝线 + 内边距，具体值由代码按排版设置写入。 -->
-                <Border x:Name="RunningFoot" Grid.Row="2" HorizontalAlignment="Center"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0"
-                        Padding="0,10,0,0">
-                    <Grid>
+                <!-- 页脚块：发丝线 → 间隔（= 上边距）→ 文字（下边距写到 Margin）。
+                     默认「两侧分列」（左「本章 N / M 页」右「全书 P%」）；对齐改为
+                     居左/居中/居右时收起两列、由单行 RunningFootSingle 承接（规范 v2.2 §4.3）。 -->
+                <Grid x:Name="FootHost" Grid.Row="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Rectangle x:Name="FootDivider" Grid.Row="0" Height="1"
+                               Fill="{DynamicResource Ink.Border}"/>
+                    <Border x:Name="FootGap" Grid.Row="1"/>
+                    <Grid x:Name="FootTextRow" Grid.Row="2" HorizontalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
@@ -371,7 +387,7 @@
                                                   FontFamily="{StaticResource Ink.UiFont}"
                                                   FontSize="11" LetterSpacing="0.5"/>
                     </Grid>
-                </Border>
+                </Grid>
             </Grid>
 
             <!-- 点击区：九宫格热区，动作由用户在「设置 · 点击区」里配置。
@@ -925,8 +941,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="HeadMtSlider"
-                                                    Minimum="0" Maximum="24" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    Minimum="0" Maximum="160" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="58"
                                                     ValueChanged="OnTypoMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="HeadMtLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -942,8 +958,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="HeadMbSlider"
-                                                    Minimum="0" Maximum="24" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="10"
+                                                    Minimum="0" Maximum="64" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="12"
                                                     ValueChanged="OnTypoMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="HeadMbLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1077,8 +1093,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="FootMtSlider"
-                                                    Minimum="0" Maximum="24" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="10"
+                                                    Minimum="0" Maximum="64" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="12"
                                                     ValueChanged="OnTypoMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="FootMtLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1094,8 +1110,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="FootMbSlider"
-                                                    Minimum="0" Maximum="24" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    Minimum="0" Maximum="160" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="86"
                                                     ValueChanged="OnTypoMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="FootMbLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1136,8 +1152,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="HfMlSlider"
-                                                    Minimum="0" Maximum="40" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    Minimum="0" Maximum="400" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="202"
                                                     ValueChanged="OnTypoMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="HfMlLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1153,8 +1169,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="HfMrSlider"
-                                                    Minimum="0" Maximum="40" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    Minimum="0" Maximum="400" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="202"
                                                     ValueChanged="OnTypoMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="HfMrLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1177,7 +1193,7 @@
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="BodyMtSlider"
                                                     Minimum="0" Maximum="64" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    IsSnapToTickEnabled="True" Value="10"
                                                     ValueChanged="OnBodyMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="BodyMtLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1194,7 +1210,7 @@
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="BodyMbSlider"
                                                     Minimum="0" Maximum="64" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    IsSnapToTickEnabled="True" Value="10"
                                                     ValueChanged="OnBodyMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="BodyMbLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1210,8 +1226,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="BodyMlSlider"
-                                                    Minimum="0" Maximum="80" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    Minimum="0" Maximum="400" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="202"
                                                     ValueChanged="OnBodyMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="BodyMlLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
@@ -1227,8 +1243,8 @@
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        VerticalAlignment="Center"/>
                                             <Slider Grid.Column="1" x:Name="BodyMrSlider"
-                                                    Minimum="0" Maximum="80" TickFrequency="1"
-                                                    IsSnapToTickEnabled="True" Value="0"
+                                                    Minimum="0" Maximum="400" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" Value="202"
                                                     ValueChanged="OnBodyMarginChanged"/>
                                             <TextBlock Grid.Column="2" x:Name="BodyMrLabel" FontSize="12"
                                                        TextAlignment="Right" VerticalAlignment="Center"
