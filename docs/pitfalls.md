@@ -28,8 +28,17 @@
 
 22. **「线恒居中」和「左右边距各自独立」不能同时满足**。居中的定义就是两侧空白相等，所以一旦让左右间距各自生效，线必然偏移；让线居中，左右必须相等。正确的做法是把左右间距定义成**两侧最小留白**（硬下限），`L = min(W × 长度%, W − 2 × max(左, 右))`，居中后两侧实际留白都是 `(W − L) / 2`——左 60 / 右 24 的结果是两侧各 60，不是「左边 60、右边 24」。别在 UI 上给用户「左右分别调能拉出不对称线」的暗示，也别忘了 0% 与「窗口比两侧留白还窄」时线宽要夹到 0（不能出负宽）。
 
-23. **`Slider` 点轨道不会「跳到你点的位置」**。原生行为是命中的 `RepeatButton` 发 `Slider.DecreaseLarge` / `IncreaseLarge`，步长 = `LargeChange`（默认 **0.1**）：0–100 的进度条上每次只挪 0.1%，且按住才会连续触发，用户感知就是「点了没反应」。三条别踩：
-    - 别开 `IsMoveToPointEnabled` 图省事——它会让 Track 在按下时直接把值改成点位并接管鼠标，和本项目已接线的 `Thumb.DragStarted/DragCompleted`（拖动预览 + 松手跳页 + 回退提示）叠在一起，一次点击会走两套提交；
-    - 换算落点要用 `Track.ValueFromPoint(pointInTrack)`，它自带 thumb 半宽的端点校正；手算 `x / ActualWidth` 会在两端偏半个 thumb 宽；
-    - 必须挂 `PreviewMouseLeftButtonDown`（隧道）并在命中 thumb 时**放行**：Track 里的 RepeatButton 在冒泡阶段就吃掉了事件，挂 `MouseLeftButtonDown` 已经晚了；反过来若对 thumb 也 `e.Handled = true`，拖动就彻底废了。
-    - 守：`diag-bottom.txt` ⑥ 用 `PercentAtPoint` 量轨道 25% / 75% 处应得 25 / 75。
+23. **`Slider` 的 `IsMoveToPointEnabled` 会把「点击」从你手里抢走**。本项目**隐式 `Slider` 样式就开了它**（`Styles.xaml`，`IsMoveToPointEnabled=True`），`InkSeekSlider` 是 `BasedOn` 继承，所以底栏进度条一直带着它。WPF 的实现（`Slider.OnPreviewMouseLeftButtonDown`）是：
+    ```csharp
+    if (IsMoveToPointEnabled && Track?.Thumb != null && !Track.Thumb.IsMouseOver)
+    {
+        UpdateValue(Track.ValueFromPoint(e.MouseDevice.GetPosition(Track)));
+        e.Handled = true;   // ← 类处理器，跑在实例处理器之前
+    }
+    ```
+    后果有三层，正是「点击无效」的完整成因：① 值立刻跳到点位（thumb 看着动了），但**没有 Thumb 拖动**，于是 `DragStarted/DragCompleted` 都不发，**不提交跳页**；② `e.Handled = true` 让挂在 **Slider 自己**上的 `PreviewMouseLeftButtonDown +=`（`handledEventsToo=false`）**永远不会被调用**——事件看起来"接好了"，其实从未触发；③ 下一次 `RenderPage` 按当前页重算 `Value`，滑块又弹回去。
+    正确做法（三条缺一不可）：
+    - 显式 `IsMoveToPointEnabled="False"`（本地值压过样式 setter），点击行为自己接管；
+    - 处理器挂在 **Slider 的祖先**（本项目挂 `ChromeBottom` 的 `PreviewMouseLeftButtonDown`）：祖先在隧道里先跑，顺带把热区从 4px 细轨扩到整条胶囊；命中 thumb 时**放行**，别抢拖动；
+    - 换算用 `Track.ValueFromPoint(pointInTrack)`（自带 thumb 半宽端点校正），不要手算 `x / ActualWidth`。
+    守：`diag-bottom.txt` ⑥ 三条一起看——`IsMoveToPointEnabled` 已关 / `InputHitTest` 能命中山进度条（没被浮层挡住）/ 按 70% 点位跳页真的生效并还原。**教训：只量换算的守卫会漏掉接线**，第一版就栽在这里。

@@ -72,7 +72,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 - 自渲染截图是 **DPI 1.48 倍（1748×1084）**，裁剪放大时按此换算。
 - 探针是**无值守**流程：`ProbeAsync` 收尾会 `Application.Current.Shutdown()`，`verify.sh` 第 3 关靠进程退出来往下走。想手工留界面看，把 `UiProbe.cs` `finally` 里的 Shutdown 注释掉。
-- 探针诊断文件：`diag.txt`（版心/行高/卡片宽）、`diag-foreground.txt`（列表生效前景色及来源）、`diag-contrast.txt`（抽屉前景色对比度守卫）、`diag-tapzones.txt`（九宫格结构/映射/锁定语义）、`diag-chrome.txt`（边栏唤出范围几何守卫）、`diag-bottom.txt`（底栏几何守卫 + 点击落点换算）、`diag-running.txt`（页眉页脚三块几何/文字与线宽/联动/隐藏重排）、`diag-typo.txt`（排版二级面板：导航/分段不越界/对齐/分隔线/边距几何/字距/字重/自定义/恢复默认）、`diag-jumpback.txt`（回退提示：出现几何/章内页码口径/点击回退/翻页隐藏）。
+- 探针诊断文件：`diag.txt`（版心/行高/卡片宽）、`diag-foreground.txt`（列表生效前景色及来源）、`diag-contrast.txt`（抽屉前景色对比度守卫）、`diag-tapzones.txt`（九宫格结构/映射/锁定语义）、`diag-chrome.txt`（边栏唤出范围几何守卫）、`diag-bottom.txt`（底栏几何守卫 + 点击定位接线：move-to-point 已关 / 热区命中 / 按点位跳页生效）、`diag-running.txt`（页眉页脚三块几何/文字与线宽/联动/隐藏重排）、`diag-typo.txt`（排版二级面板：导航/分段不越界/对齐/分隔线/边距几何/字距/字重/自定义/恢复默认）、`diag-jumpback.txt`（回退提示：出现几何/章内页码口径/点击回退/翻页隐藏）。
 - 视觉回归：用 Pillow `ImageChops.difference(a, b).getbbox()`，`None` 表示逐像素一致。
 - 探针每次运行会给测试书加书签并推进进度，书架/书签截图在多次运行间存在非回归性差异；**探针自身不能改变阅读位置**，加翻页类断言必须把页码翻回去（现有 `pin+flip` 已这样做）。
 - 排版语义、自绘控件、九宫格、边栏、底栏几何等实现约定见 `docs/conventions.md`；改代码前先读 `docs/pitfalls.md`。

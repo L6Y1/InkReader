@@ -54,7 +54,7 @@
 - **滑块宽度 = (版面宽 − 底栏左右边距 48) × `BottomProgressRatio`(0.48)**，由 `UpdateBottomBarMetrics()` 在 `ReaderPanel.SizeChanged` 时算，`Math.Clamp(…, 160, 500)` 兜底。挂 `ReaderPanel` 而不是 `ChromeBottom`，因为框贴合内容、量不到可用宽。上限 500 是为了别越过 40em 版心（约 808px）太多——滑块拉满时框宽 681（面板 1165），与顶栏胶囊（612）观感协调。
 - **已读段填充**用 `Track.DecreaseRepeatButton` 的模板实现（样式键 `InkTrackFill`）：它的宽度天然等于 thumb 左侧的轨道长度，跟着 `Value` 走，不需要绑定或换算。整条 Slider 用的是**键控样式 `InkSeekSlider`**（基于隐式样式，只换 Decrease 按钮），不是改隐式样式——否则设置面板的字号滑块也会长出填充色。
 - **页码左对齐**（`TextAlignment="Left"` + `HorizontalAlignment="Left"`），紧贴进度条右侧 `18px`。要点是**起笔位置不动**：位数变多只往右长，不会像右对齐那样把整串字往左拽、翻页时抖一下。
-- **点轨道与拖滑块是同一套落点逻辑**（规范 v2.3）：`PreviewMouseLeftButtonDown` → `PercentAtPoint`（`Track.ValueFromPoint`，自带 thumb 半宽端点校正）→ `SeekToPercentAsync`；拖动松手的 `OnProgressDragCommitted` 走同一个 `SeekToPercentAsync`。别去开 `IsMoveToPointEnabled`：它会顺带触发 Thumb 拖动事件，和已接线的 DragStarted/DragCompleted 打架；也别指望 `Slider.LargeChange`——0–100 区间下它是 0.1，点一下几乎不动（见 pitfalls 23）。
+- **点胶囊与拖滑块是同一套落点逻辑**（规范 v2.3）：处理器挂 `ChromeBottom.PreviewMouseLeftButtonDown`（祖先在隧道里先跑，热区 = 整条胶囊，不必点中 4px 细轨）→ `PercentAtPoint`（`Track.ValueFromPoint`，自带 thumb 半宽端点校正）→ `TrySeekAtBarPointAsync` / `SeekToPercentAsync`；拖动松手的 `OnProgressDragCommitted` 走同一个 `SeekToPercentAsync`。**`ProgressSlider` 必须显式 `IsMoveToPointEnabled="False"`**：隐式 `Slider` 样式默认开它，类处理器会在预览阶段改值并 `e.Handled = true`，挂在 Slider 自身的处理器收不到事件（见 pitfalls 23）。命中 thumb 时放行，别抢原生拖动。
 - **回退提示的页码是章内页码**（`from.Page + 1`，与底栏 `x / y` 的 x 同源），不是全书绝对页码；`AbsolutePageOf` 只作备用换算，别再拿它拼文案。
 
 ## 6. 页眉页脚与边距（窗口基准，规范 v2.2）

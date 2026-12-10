@@ -476,15 +476,19 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
+                    <!-- IsMoveToPointEnabled 必须显式关掉：隐式 Slider 样式默认 True，其类处理器
+                         会在预览阶段就改值并 e.Handled = true，把接入的点击处理器整个吞掉；
+                         点击定位由 OnBottomBarClicked 自己接管（见 pitfalls 23）。 -->
                     <Slider x:Name="ProgressSlider" Minimum="0" Maximum="100"
                             TickFrequency="0.1" Width="412"
                             Style="{StaticResource InkSeekSlider}"
+                            IsMoveToPointEnabled="False"
                             HorizontalAlignment="Center" VerticalAlignment="Center"
                             ValueChanged="OnProgressValueChanged"
                             ToolTip="点击或拖动跳转全书位置"/>
                     <!-- 拖动起止由 Thumb.DragStarted/DragCompleted 在代码里接线
-                         （拖动中页码槽只预览「目标 x%」，松手才真正跳页）；点击轨道由
-                         PreviewMouseLeftButtonDown 接线，落点换算走 Track.ValueFromPoint。 -->
+                         （拖动中页码槽只预览「目标 x%」，松手才真正跳页）；点击挂在底栏胶囊上
+                         （热区 = 整条胶囊，不必点中 4px 细轨），落点换算走 Track.ValueFromPoint。 -->
 
                     <!-- 页码：位数不定（「3 / 42 · 62%」→「12 / 108 · 100%」），槽宽 120
                          是它的最大长度，超长省略号截断；内容左对齐，位数变多只向右长、

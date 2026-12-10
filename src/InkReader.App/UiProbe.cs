@@ -78,7 +78,7 @@ public partial class MainWindow
             await Task.Delay(300);
             await DumpChromeTrigger(dir);
             await Task.Delay(30);
-            DumpBottomBar(dir);
+            await DumpBottomBar(dir);
             await DumpRunningBands(dir);
             await DumpTypoPanelAsync(dir);
             await DumpJumpBackAsync(dir);
@@ -323,15 +323,16 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 底栏几何守卫。五条硬约束：
+    /// 底栏几何守卫。六条硬约束：
     /// ① 进度条宽度 = (版面宽 − 底栏左右边距) × BottomProgressRatio，只随窗口走；
     /// ② 底栏背景框整体在版面里居中，且**紧贴内容**——框里除了内边距不该有闲置空白；
     /// ③ 页码长度不定但封顶槽宽，且内容左对齐——位数变多只向右长，起笔不动；
     /// ④ 页码长短不改变底栏背景框长度、也不挪动滑块（槽定宽，框贴合内容）；
     /// ⑤ 章节名已从底栏移除，XAML 里不许再挂回来；
+    /// ⑥ 点击定位（规范 v2.3）：换算正确 + 接线没被吃掉 + 真按点位跳页；
     /// 另测已读段填充（DecreaseRepeatButton）宽度是否与 Value 成比例。
     /// </summary>
-    private void DumpBottomBar(string dir)
+    private async Task DumpBottomBar(string dir)
     {
         string page = PageInfo.Text;
         double value = ProgressSlider.Value;
@@ -446,7 +447,7 @@ public partial class MainWindow
             lines.Add($"fill: track={trackW:0} thumb={thumbW:0} fill={fill:0} "
                       + $"expect={want:0} {(Math.Abs(fill - want) < 2 ? "OK" : "FAIL")}");
 
-            // ⑥ 点击落点换算（规范 v2.3）：轨道 25% / 75% 处点下去应得到约 25 / 75。
+            // ⑥a 点击落点换算（规范 v2.3）：轨道 25% / 75% 处点下去应得到约 25 / 75。
             //    点击定位走的就是 PercentAtPoint → Track.ValueFromPoint 这一条换算路径。
             double span = trackW - thumbW;
             double at25 = PercentAtPoint(new Point(thumbW / 2 + span * 0.25, track.ActualHeight / 2));
@@ -456,12 +457,60 @@ public partial class MainWindow
         }
         Snap(dir, "11-bottom-bar.png");   // 62% 下的底栏形态，供人眼确认填充与居中
 
+        // ⑥b 点击定位接线（规范 v2.3）。只量换算不够——第一版换算全对却点不动：
+        //     隐式 Slider 样式 IsMoveToPointEnabled=True，其类处理器在预览阶段改值并
+        //     e.Handled = true，挂在 Slider 上的实例处理器根本收不到事件。所以三条一起看：
+        //     属性已关 / 点位能命中进度条（没被浮层盖住）/ 按点位跳页真的生效。
+        var clickTrack = ProgressSlider.Template?.FindName("PART_Track", ProgressSlider) as Track;
+        bool moveToPointOff = !ProgressSlider.IsMoveToPointEnabled;
+        bool hotZone = false;
+        if (clickTrack != null)
+        {
+            Point onTrack = ProgressSlider.TranslatePoint(
+                new Point(clickTrack.ActualWidth / 2, ProgressSlider.ActualHeight / 2), ReaderPanel);
+            hotZone = ReaderPanel.InputHitTest(onTrack) is DependencyObject hit
+                      && IsWithinVisual(hit, ProgressSlider);
+        }
+        long offset0 = CurrentGlobalOffset();
+        int ch0 = _currentChapter, p0 = _currentPage;
+        if (clickTrack != null)
+        {
+            // 70% 处「点一下」：走的就是 OnBottomBarClicked 的内核（同一条 TrySeekAtBarPointAsync）
+            await TrySeekAtBarPointAsync(new Point(clickTrack.ActualWidth * 0.7, clickTrack.ActualHeight / 2));
+            await Task.Delay(500);
+        }
+        double clickedValue = ProgressSlider.Value;
+        bool moved = _currentChapter != ch0 || _currentPage != p0;
+        bool seekOk = clickTrack != null && Math.Abs(clickedValue - 70) < 3 && moved;
+        lines.Add($"⑥ 点击定位: moveToPointOff={(moveToPointOff ? "OK" : "FAIL")} "
+                  + $"热区命中={(hotZone ? "OK" : "FAIL")} "
+                  + $"70%处→value={clickedValue:0.0} 落点=ch{_currentChapter}p{_currentPage}(原 ch{ch0}p{p0}) "
+                  + $"{(seekOk ? "OK" : "FAIL")}");
+
+        // 还原阅读位置与回退提示，别把探针的位移留给后面的守卫
+        HideJumpBack();
+        await RepaginateAsync(offset0);
+        await Task.Delay(400);
+        bool backOk = _currentChapter == ch0 && _currentPage == p0;
+        lines.Add($"还原: ch{_currentChapter}p{_currentPage} (expect ch{ch0}p{p0}) {(backOk ? "OK" : "FAIL")}");
+
         PageInfo.Text = page;
         ProgressSlider.Value = value;
         UpdateLayout();
         lines.Add($"restored: page=\"{PageInfo.Text}\" value={ProgressSlider.Value:0.0}");
 
         File.WriteAllLines(Path.Combine(dir, "diag-bottom.txt"), lines);
+    }
+
+    /// <summary>node 是否落在 ancestor 的视觉子树里（点命中测试用）。</summary>
+    private static bool IsWithinVisual(DependencyObject node, DependencyObject ancestor)
+    {
+        while (node is Visual)
+        {
+            if (ReferenceEquals(node, ancestor)) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
     }
 
     /// <summary>

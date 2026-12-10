@@ -237,10 +237,11 @@ public partial class MainWindow : Window
         // 用 Thumb 事件而非 PreviewMouseUp：键盘微调不误触提交，与「普通翻页即消」不冲突。
         ProgressSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnProgressDragStarted));
         ProgressSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnProgressDragCommitted));
-        // 点击轨道直接定位：原生 Slider 点轨道走 RepeatButton 的 Slider.LargeChange（0–100 区间下
-        // 每次只挪 0.1，用户感知为「点了没反应」），故用 Preview 拦下并自己换算落点；
-        // 点在 thumb 上则原样放行，仍走上面接好的拖动流程（见 pitfalls 23）。
-        ProgressSlider.PreviewMouseLeftButtonDown += OnProgressSliderClicked;
+        // 点击定位挂在底栏胶囊上而不是滑块上：热区 = 整条胶囊（含细轨上下留白），
+        // 不必精确点中 4px 轨道；点在圆头 thumb 上则放行给原生拖动。
+        // 必须挂 Preview 且挂在 Slider 的祖先上——Slider 自己开着 IsMoveToPointEnabled 时，
+        // 它的类处理器会在预览阶段改值并 e.Handled = true，挂在 Slider 上的实例处理器收不到（pitfalls 23）。
+        ChromeBottom.PreviewMouseLeftButtonDown += OnBottomBarClicked;
 
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -2015,18 +2016,28 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 点击轨道：按点击位置直接定位，落点逻辑与拖动松手完全一致（同一个 SeekToPercentAsync）。
-    /// 原生行为是 Track 里 RepeatButton 的 LargeChange，0–100 区间下每点只挪 0.1。
+    /// 底栏点击定位：点胶囊里进度条那一段的任意位置都跳到该处百分比，落点逻辑与拖动松手
+    /// 完全一致（同一个 <see cref="SeekToPercentAsync"/>）。按在圆头 thumb 上则放行，
+    /// 交给原生拖动；点在页码槽 / 左内边距（进度条横向范围之外）不接管。
     /// </summary>
-    private async void OnProgressSliderClicked(object sender, MouseButtonEventArgs e)
+    private async void OnBottomBarClicked(object sender, MouseButtonEventArgs e)
     {
-        if (_ctx == null) return;
-        if (IsInsideThumb(e.OriginalSource as DependencyObject)) return;   // 按在滑块上：交给原生拖动
+        if (_ctx == null || _progressDragging) return;
+        if (IsInsideThumb(e.OriginalSource as DependencyObject)) return;
         if (ProgressSlider.Template.FindName("PART_Track", ProgressSlider) is not Track track) return;
 
-        e.Handled = true;   // 拦下 RepeatButton 的大步命令，统一走下面的定位
+        Point pt = e.GetPosition(track);
+        if (pt.X < 0 || pt.X > track.ActualWidth) return;
+
+        e.Handled = true;   // 拦下 Track 里 RepeatButton 的 LargeChange 命令，统一走下面的定位
+        await TrySeekAtBarPointAsync(pt);
+    }
+
+    /// <summary>按「进度条内的一点」定位：点击处理器与探针共用这条入口。</summary>
+    private async Task TrySeekAtBarPointAsync(Point pointInTrack)
+    {
         var from = (CurrentGlobalOffset(), _currentChapter, _currentPage);
-        double pct = PercentAtPoint(e.GetPosition(track));
+        double pct = PercentAtPoint(pointInTrack);
         ProgressSlider.Value = pct;   // 滑块先跟到点位（_progressDragging 为 false，不触发「目标 x%」预览）
         await SeekToPercentAsync(pct, from);
     }
@@ -2043,7 +2054,7 @@ public partial class MainWindow : Window
     /// <summary>命中滑块本体（圆头 thumb）时不接管点击：拖拽与点击定位不能同时生效。</summary>
     private bool IsInsideThumb(DependencyObject? node)
     {
-        while (node is Visual && !ReferenceEquals(node, ProgressSlider))
+        while (node is Visual && !ReferenceEquals(node, ChromeBottom))
         {
             if (node is Thumb) return true;
             node = VisualTreeHelper.GetParent(node);

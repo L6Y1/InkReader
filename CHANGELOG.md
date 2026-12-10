@@ -6,11 +6,12 @@
 ## [Unreleased]
 
 ### Added
-- 底栏进度条支持**点击定位**（对齐规范 v2.3）：点轨道任意位置即按该处百分比跳页，落点与拖动松手共用 `SeekToPercentAsync`（同样浮出回退提示）；按在 thumb 上则不接管，仍走原生拖动。原生 `Slider` 点轨道走 `Slider.LargeChange`，0–100 区间下每次只挪 **0.1**，用户感知为「点了没反应」
+- 底栏进度条支持**点击定位**（对齐规范 v2.3）：点胶囊里进度条那一段的任意位置即按该处百分比跳页，落点与拖动松手共用 `SeekToPercentAsync`（同样浮出回退提示）；热区是整条胶囊，不必点中 4px 细轨；按在圆头 thumb 上则不接管，仍走原生拖动
+- 探针守卫：`diag-bottom.txt` ⑥「点击定位」三条一起看——`IsMoveToPointEnabled` 已关 / `InputHitTest` 能命中进度条（没被浮层盖住）/ 按 70% 点位跳页真的生效并还原；`diag-jumpback.txt` 校验回退文案页码 = 章内页序 + 1 且不等于全书绝对页码
 
 ### Fixed
+- 点击进度条无响应：首版把处理器挂在 `Slider` 自己身上，被 `Slider.OnPreviewMouseLeftButtonDown` 抢先一步——隐式 `Slider` 样式默认 `IsMoveToPointEnabled=True`（被 `InkSeekSlider` 继承），该类处理器会把值改成点位并 `e.Handled = true`，挂在 Slider 上的实例处理器从未被调用；且它只改值不拖 Thumb，`DragStarted/DragCompleted` 不发，于是既不跳页、滑块又被下一次 `RenderPage` 弹回。改为显式 `IsMoveToPointEnabled="False"` + 处理器挂 `ChromeBottom`（祖先先跑，热区顺带扩到整条胶囊），命中 thumb 时放行（见 pitfalls 23）
 - 跳转回退提示的页码改为**章内第几页**（对齐规范 v2.3）：原实现用 `AbsolutePageOf` 逐章累计全书绝对页码，读到后段章节会出现「回到第二十章 第 218 页」这种与底栏 `x / y` 对不上的数；现在取章内页序 + 1，与底栏页码同源
-- 探针补两条守卫：`diag-jumpback.txt` 校验回退文案页码 = 章内页序 + 1 且不等于全书绝对页码；`diag-bottom.txt` ⑥ 校验轨道 25% / 75% 处的点击换算各自得 25 / 75
 
 ## [v1.2] — 2026-12-09
 
