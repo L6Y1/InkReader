@@ -445,6 +445,14 @@ public partial class MainWindow
                           * (trackW - thumbW);
             lines.Add($"fill: track={trackW:0} thumb={thumbW:0} fill={fill:0} "
                       + $"expect={want:0} {(Math.Abs(fill - want) < 2 ? "OK" : "FAIL")}");
+
+            // ⑥ 点击落点换算（规范 v2.3）：轨道 25% / 75% 处点下去应得到约 25 / 75。
+            //    点击定位走的就是 PercentAtPoint → Track.ValueFromPoint 这一条换算路径。
+            double span = trackW - thumbW;
+            double at25 = PercentAtPoint(new Point(thumbW / 2 + span * 0.25, track.ActualHeight / 2));
+            double at75 = PercentAtPoint(new Point(thumbW / 2 + span * 0.75, track.ActualHeight / 2));
+            lines.Add($"点击落点: 25%→{at25:0.0} 75%→{at75:0.0} "
+                      + $"{(Math.Abs(at25 - 25) < 2 && Math.Abs(at75 - 75) < 2 ? "OK" : "FAIL")}");
         }
         Snap(dir, "11-bottom-bar.png");   // 62% 下的底栏形态，供人眼确认填充与居中
 
@@ -875,10 +883,11 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 进度拖动回退提示守卫（规范 v2.2 §3.5）。三条硬约束：
+    /// 进度拖动回退提示守卫（规范 v2.2 §3.5 / v2.3）。四条硬约束：
     /// ① 出现：浮层可见、文案含「回到」、水平居中且距底 76px；
-    /// ② 点击：回到记录位置（此处即原地）并自行隐去；
-    /// ③ 普通翻页：提示立即消失，探针不改变阅读位置。
+    /// ② 页码：文案里的「第 N 页」是章内页码（N = 章内页序 + 1），不是全书绝对页码；
+    /// ③ 点击：回到记录位置（此处即原地）并自行隐去；
+    /// ④ 普通翻页：提示立即消失，探针不改变阅读位置。
     /// </summary>
     private async Task DumpJumpBackAsync(string dir)
     {
@@ -908,6 +917,13 @@ public partial class MainWindow
                         && Math.Abs(bottomGap - 76) < 1.5;
         lines.Add($"① 出现: {JumpBack.Visibility} opacity={JumpBack.Opacity:0.00} text=\"{text}\" "
                   + $"{(shown ? "OK" : "FAIL")}");
+
+        // 页码口径（规范 v2.3）：取章内第几页（= 底栏 x / y 的 x），不是全书绝对页码
+        int localPage = page + 1;
+        int absPage = AbsolutePageOf(chapter, page);
+        bool pageOk = text.Contains($"第 {localPage} 页", StringComparison.Ordinal)
+                      && (absPage == localPage || !text.Contains($"第 {absPage} 页", StringComparison.Ordinal));
+        lines.Add($"   页码: 章内=第 {localPage} 页 全书绝对={absPage} {(pageOk ? "OK" : "FAIL")}");
         lines.Add($"   几何: 中线={center:0.0}/{ReaderPanel.ActualWidth / 2:0.0} 距底={bottomGap:0} (expect 76) "
                   + $"{(geometry ? "OK" : "FAIL")}");
 

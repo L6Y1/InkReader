@@ -1,6 +1,6 @@
 # InkReader 交接说明（HANDOFF）
 
-> 本文档用于把项目上下文交接给新的对话 / 新的协作者，只保留状态与流程约束。最后更新：2026-12-10（v1.3 发布）。
+> 本文档用于把项目上下文交接给新的对话 / 新的协作者，只保留状态与流程约束。最后更新：2026-12-10（v2.3 实现，未发布）。
 > 阅读顺序：本文 → `docs/ui-v2/UI设计规范-v2.md` → `docs/conventions.md` → `docs/InkReader-软件设计方案.md`；遇到坑查 `docs/pitfalls.md`，查取舍查 `docs/decisions.md`，查版本史查 `CHANGELOG.md` 与 git tag。
 
 ## 0. 流程约束（硬规则）
@@ -24,7 +24,7 @@
 | 分支 | `dev`（日常开发）→ 稳定点 ff 合 `main` 并打 tag（当前 tag：v1.0 / v1.1 / v1.2 / v1.3） |
 | 技术栈 | C# / .NET 10 / WPF / MVVM / SQLite / xUnit |
 | 解决方案 | `InkReader.slnx` |
-| 当前状态 | v1.0 / v1.1 / v1.2 / v1.3 已发布；规范 v2.2 / v2.2.1（排版自定义面板、回退提示、页眉页脚窗口基准几何边距、正文上下 10px 留白、行长随窗口、分隔线长度模型与上下独立）已在 v1.3 发布（dev 与 main 同步） |
+| 当前状态 | v1.0 / v1.1 / v1.2 / v1.3 已发布；规范 v2.2 / v2.2.1（排版自定义面板、回退提示、页眉页脚窗口基准几何边距、正文上下 10px 留白、行长随窗口、分隔线长度模型与上下独立）已在 v1.3 发布（dev 与 main 同步）；规范 v2.3（进度条点击定位、回退提示改章内页码）已在 dev 实现，未发布 |
 
 ```
 src/InkReader.Core   纯逻辑、可单测：IO 解析、分页、搜索、点击区模型、设置模型
@@ -72,7 +72,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 - 自渲染截图是 **DPI 1.48 倍（1748×1084）**，裁剪放大时按此换算。
 - 探针是**无值守**流程：`ProbeAsync` 收尾会 `Application.Current.Shutdown()`，`verify.sh` 第 3 关靠进程退出来往下走。想手工留界面看，把 `UiProbe.cs` `finally` 里的 Shutdown 注释掉。
-- 探针诊断文件：`diag.txt`（版心/行高/卡片宽）、`diag-foreground.txt`（列表生效前景色及来源）、`diag-contrast.txt`（抽屉前景色对比度守卫）、`diag-tapzones.txt`（九宫格结构/映射/锁定语义）、`diag-chrome.txt`（边栏唤出范围几何守卫）、`diag-bottom.txt`（底栏几何守卫）、`diag-running.txt`（页眉页脚三块几何/文字与线宽/联动/隐藏重排）、`diag-typo.txt`（排版二级面板：导航/分段不越界/对齐/分隔线/边距几何/字距/字重/自定义/恢复默认）、`diag-jumpback.txt`（回退提示：出现几何/点击回退/翻页隐藏）。
+- 探针诊断文件：`diag.txt`（版心/行高/卡片宽）、`diag-foreground.txt`（列表生效前景色及来源）、`diag-contrast.txt`（抽屉前景色对比度守卫）、`diag-tapzones.txt`（九宫格结构/映射/锁定语义）、`diag-chrome.txt`（边栏唤出范围几何守卫）、`diag-bottom.txt`（底栏几何守卫 + 点击落点换算）、`diag-running.txt`（页眉页脚三块几何/文字与线宽/联动/隐藏重排）、`diag-typo.txt`（排版二级面板：导航/分段不越界/对齐/分隔线/边距几何/字距/字重/自定义/恢复默认）、`diag-jumpback.txt`（回退提示：出现几何/章内页码口径/点击回退/翻页隐藏）。
 - 视觉回归：用 Pillow `ImageChops.difference(a, b).getbbox()`，`None` 表示逐像素一致。
 - 探针每次运行会给测试书加书签并推进进度，书架/书签截图在多次运行间存在非回归性差异；**探针自身不能改变阅读位置**，加翻页类断言必须把页码翻回去（现有 `pin+flip` 已这样做）。
 - 排版语义、自绘控件、九宫格、边栏、底栏几何等实现约定见 `docs/conventions.md`；改代码前先读 `docs/pitfalls.md`。

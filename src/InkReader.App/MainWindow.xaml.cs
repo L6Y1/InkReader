@@ -237,6 +237,10 @@ public partial class MainWindow : Window
         // 用 Thumb 事件而非 PreviewMouseUp：键盘微调不误触提交，与「普通翻页即消」不冲突。
         ProgressSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnProgressDragStarted));
         ProgressSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnProgressDragCommitted));
+        // 点击轨道直接定位：原生 Slider 点轨道走 RepeatButton 的 Slider.LargeChange（0–100 区间下
+        // 每次只挪 0.1，用户感知为「点了没反应」），故用 Preview 拦下并自己换算落点；
+        // 点在 thumb 上则原样放行，仍走上面接好的拖动流程（见 pitfalls 23）。
+        ProgressSlider.PreviewMouseLeftButtonDown += OnProgressSliderClicked;
 
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -2006,19 +2010,60 @@ public partial class MainWindow : Window
         _progressDragging = false;
         var from = _jumpBackFrom;
         _jumpBackFrom = null;
+        if (from is not { } f) return;
+        await SeekToPercentAsync(ProgressSlider.Value, f);
+    }
 
+    /// <summary>
+    /// 点击轨道：按点击位置直接定位，落点逻辑与拖动松手完全一致（同一个 SeekToPercentAsync）。
+    /// 原生行为是 Track 里 RepeatButton 的 LargeChange，0–100 区间下每点只挪 0.1。
+    /// </summary>
+    private async void OnProgressSliderClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (_ctx == null) return;
+        if (IsInsideThumb(e.OriginalSource as DependencyObject)) return;   // 按在滑块上：交给原生拖动
+        if (ProgressSlider.Template.FindName("PART_Track", ProgressSlider) is not Track track) return;
+
+        e.Handled = true;   // 拦下 RepeatButton 的大步命令，统一走下面的定位
+        var from = (CurrentGlobalOffset(), _currentChapter, _currentPage);
+        double pct = PercentAtPoint(e.GetPosition(track));
+        ProgressSlider.Value = pct;   // 滑块先跟到点位（_progressDragging 为 false，不触发「目标 x%」预览）
+        await SeekToPercentAsync(pct, from);
+    }
+
+    /// <summary>把轨道内的一个点换算成百分比（含 thumb 半宽的端点校正），点击定位的唯一换算入口。</summary>
+    private double PercentAtPoint(Point pointInTrack)
+    {
+        if (ProgressSlider.Template.FindName("PART_Track", ProgressSlider) is not Track track)
+            return ProgressSlider.Value;
+        return Math.Clamp(track.ValueFromPoint(pointInTrack),
+                          ProgressSlider.Minimum, ProgressSlider.Maximum);
+    }
+
+    /// <summary>命中滑块本体（圆头 thumb）时不接管点击：拖拽与点击定位不能同时生效。</summary>
+    private bool IsInsideThumb(DependencyObject? node)
+    {
+        while (node is Visual && !ReferenceEquals(node, ProgressSlider))
+        {
+            if (node is Thumb) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
+    }
+
+    /// <summary>按全书百分比跳页；落点 ≠ 起点时浮出回退提示。拖动松手与点击轨道共用。</summary>
+    private async Task SeekToPercentAsync(double pct, (long Global, int Chapter, int Page) from)
+    {
         if (_ctx == null || _ctx.Index.TotalChars <= 0) return;
-        double pct = ProgressSlider.Value;
         long target = Math.Clamp((long)(_ctx.Index.TotalChars * pct / 100.0), 0, _ctx.Index.TotalChars - 1);
         _pendingHighlight = null;
         await RepaginateAsync(target);
 
-        if (from is { } f && _ctx != null &&
-            (_currentChapter != f.Chapter || _currentPage != f.Page))
+        if (_ctx != null && (_currentChapter != from.Chapter || _currentPage != from.Page))
         {
-            ShowJumpBack(f);
+            ShowJumpBack(from);
         }
-        ShowChrome(grace: ChromeWakeGrace);   // 松手后让底栏停留片刻，便于确认落点
+        ShowChrome(grace: ChromeWakeGrace);   // 松手 / 点击后让底栏停留片刻，便于确认落点
     }
 
     /// <summary>回退提示文本里的章序号：章标题首 token 形如「第二十四章」；否则按章序数生成。</summary>
@@ -2033,7 +2078,11 @@ public partial class MainWindow : Window
             ? head : $"第 {chapterIndex + 1} 章";
     }
 
-    /// <summary>全书绝对页码估算：前面的章取实际页数（未分页的用目录估算），加当前章内页序。</summary>
+    /// <summary>
+    /// 全书绝对页码估算：前面的章取实际页数（未分页的用目录估算），加当前章内页序。
+    /// 规范 v2.3 起回退提示改用章内页码，产品路径不再调用；仅探针拿它做对照，
+    /// 用来证明文案里的页码确实不是全书绝对页码。
+    /// </summary>
     private int AbsolutePageOf(int chapterIndex, int pageInChapter)
     {
         int abs = 0;
@@ -2048,7 +2097,9 @@ public partial class MainWindow : Window
     private void ShowJumpBack((long Global, int Chapter, int Page) from)
     {
         _jumpBackFrom = from;
-        JumpBack.Content = $"回到{ChapterOrdinalLabel(from.Chapter)} 第 {AbsolutePageOf(from.Chapter, from.Page)} 页";
+        // 页码取「章内第几页」（= 底栏「x / y」的 x），不是全书绝对页码：
+        // 章序号已在文案里给出，再叠一个跨章累计的数会读成「第二十四章 第 218 页」这种莫名的数。
+        JumpBack.Content = $"回到{ChapterOrdinalLabel(from.Chapter)} 第 {from.Page + 1} 页";
         if (JumpBack.Visibility != Visibility.Visible)
         {
             JumpBack.Visibility = Visibility.Visible;
