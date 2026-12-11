@@ -1,0 +1,19 @@
+<UserControl x:Class="InkReader.App.Views.ToastView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- toast：窗口底部居中的提示消息，2.2 秒后淡出 -->
+    <Border x:Name="Toast" Visibility="Collapsed" Opacity="0"
+            VerticalAlignment="Bottom" HorizontalAlignment="Center"
+            Margin="0,0,0,88" CornerRadius="9"
+            Background="{DynamicResource Ink.Text}"
+            Padding="20,9" MaxWidth="360"
+            Effect="{DynamicResource Ink.Shadow2}">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="ToastShift" Y="16"/>
+        </Border.RenderTransform>
+        <TextBlock x:Name="ToastText" FontSize="13"
+                   Foreground="{DynamicResource Ink.Bg}"
+                   TextWrapping="Wrap" TextAlignment="Center"
+                   Text="{Binding ToastMessage}"/>
+    </Border>
+</UserControl>

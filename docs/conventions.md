@@ -9,7 +9,7 @@
 - `line-height = 字号 × 倍数`，**不是**字体自然行高 × 倍数（早期实现按后者导致行高偏松约 30%）。
 - 段间距 `0.55em`；空行折叠，不占视觉行；页首要预留章标题高度；正文首行与章标题重复时跳过。
 - 字距 `em` 值 → `字距 = 字号 × ems`，行宽另加 `字距 × 字符数`（`TextLayoutEngine.Measure` 第五参）。字距 / 字重 / 段距 / 正文边距改动必须**同时**传给 `WpfTextPager`（见 `EnsurePager`）与 `PageView`，否则分页断点与渲染会错位。折行「避头」规则允许一行多带 1 个字符（见第 8 节第 16 条）。
-- 相关文件：`src/InkReader.Core/Text/WpfTextPager.cs`、`src/InkReader.Core/Text/VisualLine.cs`、`src/InkReader.App/Controls/PageView.cs`。
+- 相关文件：`src/InkReader.App/Text/WpfTextPager.cs`、`src/InkReader.App/Text/VisualLine.cs`、`src/InkReader.App/Controls/PageView.cs`。
 - CSS 几何映射：`max-width:860` → `Width={Binding ActualWidth, ElementName=ShelfBody} MaxWidth=860`；`aspect-ratio 2/3` → `AspectBox`；`auto-fill minmax(150px,1fr)` → `AutoFillPanel`。
 
 ## 2. 自绘控件（`src/InkReader.App/Controls/`）
@@ -27,7 +27,7 @@
 
 - 模型：`src/InkReader.Core/Settings/TapZoneMap.cs` —— 不可变 3×3，索引 = 行×3 + 列；动作以 id 字符串持久化（`prev` / `next` / `chrome` / `bookmark` / `none`）；`FromStorage` 对缺失、未知、长度不符的项逐格回退默认，配置损坏不阻塞启动。
 - 配置键：`reader.tap_zones`（string[9]）。
-- UI：`MainWindow.xaml` 中 `<Grid x:Name="TapZoneGrid"/>`，由 `BuildTapZones()` 按映射生成 9 格；上一页/下一页格保留原型那枚悬停才浮出的 44px 圆形箭头（纯装饰、不参与命中）。
+- UI：`Views/ReaderView.xaml` 中 `<Grid x:Name="TapZoneGrid"/>`，由 `ReaderView` 的 `BuildTapZones()` 按 `Settings.TapZones.Map` 生成 9 格，映射变化时重新生成；上一页/下一页格保留原型那枚悬停才浮出的 44px 圆形箭头（纯装饰、不参与命中）。
 - 默认映射：
 
 | | 左列 | 中列 | 右列 |
@@ -150,10 +150,24 @@
 
 ## 9. 工程规则
 
-1. **提交前运行完整验证**：`bash tools/verify.sh`，三关全部通过。
+1. **提交前运行完整验证**：`bash tools/verify.sh`，四关全部通过。
 2. **提交信息**按「现象 / 根因（含诊断证据）/ 改动 / 验证」四段编写，带具体数字（测试数量、对比度等）。
 3. **文档中引用提交**时使用 tag 或功能名称，不写提交哈希。
 4. **已经推送的分支**不 rebase，不 force push。
 5. **只给用户带来可感知变化的改动**写入 `CHANGELOG.md`。
 6. **走查截图（`artifacts/`）和工作日志（`.workbuddy/`）**不纳入版本管理。
 7. **需求、分支、提交和发布**的流程规则见 `AGENTS.md` 和 `docs/release.md`。
+
+## 10. 界面层（MVVM）
+
+1. **视图的代码后置只做视觉**。它只能读写视图模型的属性、调用视图模型的命令，以及动画、布局计算、焦点和计时这类不进入视图模型的行为。不得引用 `LibraryService`、`AppDatabase`、`BookContext` 和 `InkReader.Data` 命名空间，`tools/verify.sh` 会检查。
+2. **视图模型不引用控件，不直接读写数据库**。数据访问通过构造函数注入的 `LibraryService`；设置的键名只在 `Services/SettingsStore.cs` 中出现。
+3. **阅读位置只在 `ReaderSession` 中修改**。每次操作开始时它把操作序号加一并取消上一次操作，序号不一致的加载结果直接丢弃。新增会改变阅读位置的操作时走 `ReaderSession` 的方法，不在视图或视图模型里另存章序号和页序号。
+4. **不写 `async void`**。不等待完成的异步调用写成 `_ = 方法()`，并在方法内部捕获异常、写入崩溃日志。
+5. **用户可以编辑的控件使用双向绑定**。成组的单选状态（行距、抽屉页签等）各用一个布尔属性，视图模型在初始化读入期间不响应这些属性的变化，也不保存。
+6. **滑块类的设置延迟保存**。拖动过程中只更新界面，停止变化 400 毫秒后保存最后一次的值，程序退出时保存尚未写入的值。防抖用 `Task.Delay` + 版本号，到点后用 `Dispatcher.InvokeAsync` 回到界面线程写库：数据层的连接由界面线程创建，且测试线程没有消息循环时也要能走到写库。
+7. **视图模型单元测试不依赖 `Application` 对象**。使用 `LibraryService.OpenAt` 打开临时数据库，样书写入临时目录；公共环境见 `tests/InkReader.App.Tests/TestHost.cs`。
+8. **快捷键绑定在视图上**。翻页、`T`、`+`、`-` 绑定在 `ReaderView` 上，只在焦点位于阅读页内时生效；Ctrl+O、Ctrl+F、Esc 绑定在主窗口上。新增快捷键时先确定它应该在哪个视图内生效。
+9. **值类型的设置一律按可空类型读取**：`GetSettingAsync<double?>` / `<int?>`。仓储在键不存在时返回 `default`，传 `double` 得到的是 0，与「用户存了 0」分不出来（BUG-05：字号被夹成 14）。
+10. **成组单选的互斥由视图模型保证**。选中一项时把另外几项的标记清掉，取消选中不改变实际取值（BUG-07）。
+11. **视图模型里由绑定触发的异步操作留下任务引用**。绑定触发时无法 `await`，把任务存到内部属性（如 `ReaderViewModel.PendingChapterJump`）供测试和探针对齐时序，方法内部捕获异常并写崩溃日志。

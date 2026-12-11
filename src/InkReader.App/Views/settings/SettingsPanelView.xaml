@@ -1,0 +1,21 @@
+<UserControl x:Class="InkReader.App.Views.Settings.SettingsPanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="clr-namespace:InkReader.App.Views.Settings">
+    <!-- 设置（规范 v2.2 §4.3：一级 + 二级面板）
+         一级 = 阅读主题 / 常用字号 / 三个二级入口；
+         二级 = 排版（typo）· 朗读（voice）· 点击区（tap），
+         顶部「← 标题」返回条，切换页签自动回到一级。 -->
+    <ScrollViewer x:Name="PanelSet" VerticalScrollBarVisibility="Auto">
+        <Grid>
+            <settings:SettingsHomeView x:Name="SetHome"
+                                      Visibility="{Binding IsHomeOpen, Converter={StaticResource Bool2Vis}}"/>
+            <settings:TypographyPanelView x:Name="SubTypo"
+                                         Visibility="{Binding IsTypographyOpen, Converter={StaticResource Bool2Vis}}"/>
+            <settings:VoicePanelView x:Name="SubVoice"
+                                    Visibility="{Binding IsVoiceOpen, Converter={StaticResource Bool2Vis}}"/>
+            <settings:TapZonesPanelView x:Name="SubTap"
+                                        Visibility="{Binding IsTapZonesOpen, Converter={StaticResource Bool2Vis}}"/>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

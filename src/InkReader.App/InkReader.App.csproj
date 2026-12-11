@@ -5,7 +5,13 @@
     <ProjectReference Include="..\InkReader.Data\InkReader.Data.csproj" />
   </ItemGroup>
 
+  <!-- 视图模型的少量内部成员（探针、时序钩子）对测试项目可见 -->
   <ItemGroup>
+    <InternalsVisibleTo Include="InkReader.App.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Windows.Compatibility" Version="11.0.0" />
   </ItemGroup>
 

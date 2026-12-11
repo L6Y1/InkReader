@@ -262,7 +262,7 @@ Agent 按计划编码。**这一阶段不提交、不推送。**
 bash tools/verify.sh
 ```
 
-`tools/verify.sh` 依次执行三关：编译（警告视为错误）→ 全量测试 → 走查探针（检查 `diag-*.txt` 中是否有 `FAIL`）。三关全部通过，才能进入用户验收。
+`tools/verify.sh` 依次执行四关：编译（警告视为错误）→ 架构规则检查（`Views/` 下的代码后置不引用数据层类型、`src/InkReader.App` 中没有 `async void`、`MainWindow.xaml.cs` 不超过 150 行）→ 全量测试 → 走查探针（使用临时数据库和自动生成的测试书；8 个诊断文件齐全、没有 `probe-error.txt`、诊断内容中没有 `FAIL`、正式数据库没有被修改）。四关全部通过，才能进入用户验收。
 
 UI 探针的单独运行方式：
 
@@ -272,7 +272,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 注意事项：
 
-- 探针运行会修改测试书（添加书签、推进阅读位置）。新增探针断言如果涉及翻页，结束时要把页码翻回去。
+- 探针使用输出目录中的临时数据库和自动生成的测试书，不读写正式数据库。新增探针断言如果涉及翻页，结束时要把页码翻回去，否则后续的截图会变化。
 - 探针输出的自渲染截图按 1.48 倍 DPI 换算尺寸。
 - 比较窗口几何时使用 `ReaderPanel` 或 `PageHost` 的尺寸，不使用 `Window.ActualHeight` / `ActualWidth`（它们包含标题栏和边框）。
 

@@ -1,0 +1,267 @@
+<UserControl x:Class="InkReader.App.Views.ReaderView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InkReader.App.Controls"
+             xmlns:views="clr-namespace:InkReader.App.Views"
+             Focusable="True">
+    <!-- 阅读页：翻页、字号和工具栏锁定的快捷键只在本视图获得键盘焦点时生效，
+         焦点在抽屉的输入框里时按键仍然由输入框处理。 -->
+    <UserControl.InputBindings>
+        <KeyBinding Key="Right" Command="{Binding NextPageCommand}"/>
+        <KeyBinding Key="Space" Command="{Binding NextPageCommand}"/>
+        <KeyBinding Key="PageDown" Command="{Binding NextPageCommand}"/>
+        <KeyBinding Key="Left" Command="{Binding PrevPageCommand}"/>
+        <KeyBinding Key="PageUp" Command="{Binding PrevPageCommand}"/>
+        <KeyBinding Key="Add" Command="{Binding Settings.IncreaseFontCommand}"/>
+        <KeyBinding Key="OemPlus" Command="{Binding Settings.IncreaseFontCommand}"/>
+        <KeyBinding Key="Subtract" Command="{Binding Settings.DecreaseFontCommand}"/>
+        <KeyBinding Key="OemMinus" Command="{Binding Settings.DecreaseFontCommand}"/>
+        <KeyBinding Key="T" Command="{x:Static views:ReaderView.ToggleChromeLockCommand}"/>
+    </UserControl.InputBindings>
+
+    <Grid x:Name="ReaderPanel" Background="{DynamicResource Ink.Bg}">
+
+        <!-- 版心宽度 = 阅读区宽 − 正文左/右边距（默认各 202），上限 72em 只防超宽屏；
+             页眉页脚一律以窗口边界为基准：
+               页眉上边距 = 文字距窗口顶；下边距 = 文字距分隔线（线隐藏时即距正文）；
+               页脚上边距 = 距分隔线（线隐藏时即距正文）；下边距 = 文字距窗口底；
+               分隔线左右边距 = 线与窗口左右边的距离（线宽 = 窗口宽 − 左右边距）。
+             三行改 Auto / * / Auto：隐藏页眉或页脚时整块收起，正文顶上来（允许重排）。 -->
+        <Grid x:Name="PageHost">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 页眉块：文字（上边距写到 Margin）→ 间隔（= 下边距）→ 发丝线 -->
+            <Grid x:Name="HeadHost" Grid.Row="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid x:Name="HeadTextRow" Grid.Row="0" HorizontalAlignment="Center">
+                    <controls:SpacedTextBlock x:Name="RunningHeadText" HorizontalAlignment="Left"
+                                              VerticalAlignment="Top"
+                                              Foreground="{DynamicResource Ink.Text2}"
+                                              FontFamily="{StaticResource Ink.UiFont}"
+                                              FontSize="11" LetterSpacing="0.5"
+                                              Text="{Binding RunningHeadText}"/>
+                </Grid>
+                <Border x:Name="HeadGap" Grid.Row="1"/>
+                <!-- 分隔线是独立元素：恒水平居中，Width 由 UpdateDividerGeometry 按窗口宽算
+                     （min(W × 长度%, W − 2 × max(左间距, 右间距))），不用 Margin 内缩 -->
+                <Rectangle x:Name="HeadDivider" Grid.Row="2" Height="1"
+                           HorizontalAlignment="Center"
+                           Fill="{DynamicResource Ink.Border}"/>
+            </Grid>
+
+            <controls:PageView x:Name="Page" Grid.Row="1" FontSize="19" LineSpacing="1.7"
+                               ParagraphIndentChars="2" ParagraphGapEms="0.55"
+                               MaxContentEms="72" PagePadding="0"
+                               Background="{Binding DataContext.Settings.Theme.BackgroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Foreground="{Binding DataContext.Settings.Theme.ForegroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                               HighlightBrush="{Binding DataContext.Settings.Theme.AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                <controls:PageView.RenderTransform>
+                    <TranslateTransform x:Name="PageShift"/>
+                </controls:PageView.RenderTransform>
+            </controls:PageView>
+
+            <!-- 页脚块：发丝线 → 间隔（= 上边距）→ 文字（下边距写到 Margin）。
+                 默认「两侧分列」（左「本章 N / M 页」右「全书 P%」）；对齐改为
+                 居左/居中/居右时收起两列、由单行 RunningFootSingle 承接（规范 v2.2 §4.3）。 -->
+            <Grid x:Name="FootHost" Grid.Row="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Rectangle x:Name="FootDivider" Grid.Row="0" Height="1"
+                           HorizontalAlignment="Center"
+                           Fill="{DynamicResource Ink.Border}"/>
+                <Border x:Name="FootGap" Grid.Row="1"/>
+                <Grid x:Name="FootTextRow" Grid.Row="2" HorizontalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <controls:SpacedTextBlock x:Name="RunningFootLeft" Grid.Column="0"
+                                              VerticalAlignment="Center" HorizontalAlignment="Left"
+                                              Foreground="{DynamicResource Ink.Text2}"
+                                              FontFamily="{StaticResource Ink.UiFont}"
+                                              FontSize="11" LetterSpacing="0.5"
+                                              Text="{Binding RunningFootLeftText}"/>
+                    <controls:SpacedTextBlock x:Name="RunningFootRight" Grid.Column="1"
+                                              VerticalAlignment="Center" HorizontalAlignment="Right"
+                                              Foreground="{DynamicResource Ink.Text2}"
+                                              FontFamily="{StaticResource Ink.UiFont}"
+                                              FontSize="11" LetterSpacing="0.5"
+                                              Text="{Binding RunningFootRightText}"/>
+                    <!-- 单行承接（非分列模式）：内容合并为一段，对齐由代码设置 -->
+                    <controls:SpacedTextBlock x:Name="RunningFootSingle" Grid.Column="0"
+                                              Grid.ColumnSpan="2" Visibility="Collapsed"
+                                              VerticalAlignment="Center" HorizontalAlignment="Left"
+                                              Foreground="{DynamicResource Ink.Text2}"
+                                              FontFamily="{StaticResource Ink.UiFont}"
+                                              FontSize="11" LetterSpacing="0.5"
+                                              Text="{Binding RunningFootSingleText}"/>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- 点击区：九宫格热区，动作由用户在「设置 · 点击区」里配置。
+             默认左列上一页 / 右列下一页 / 正中格开合上下边栏；
+             具体格子与悬停箭头在 BuildTapZones() 里按映射生成。 -->
+        <Grid x:Name="TapZoneGrid" Background="Transparent"/>
+
+        <!-- ── 顶栏：居中悬浮胶囊 · 自动隐藏 ── -->
+        <Border x:Name="ChromeTop" VerticalAlignment="Top" HorizontalAlignment="Center"
+                Margin="0,14,0,0" CornerRadius="23" Padding="10,0"
+                Background="{DynamicResource Ink.Surface}"
+                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ChromeTopShift"/>
+            </Border.RenderTransform>
+            <StackPanel Orientation="Horizontal" Height="46">
+                <Button x:Name="DrawerButton" Style="{StaticResource IconButton}"
+                        ToolTip="目录 (Ctrl+D)"
+                        Command="{Binding DataContext.ToggleDrawerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Menu}"/>
+                </Button>
+                <Button x:Name="BackButton" Style="{StaticResource IconButton}"
+                        ToolTip="返回书架 (Esc)" Command="{Binding BackToShelfCommand}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
+                </Button>
+                <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
+                <TextBlock x:Name="ReaderTitle" FontSize="13" MaxWidth="280"
+                           VerticalAlignment="Center" Padding="10,0"
+                           TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding BookTitleLabel, Mode=OneWay}" Foreground="{DynamicResource Ink.Text2}"/><Run Text="{Binding ChapterTitle, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Ink.Text}"/>
+                </TextBlock>
+                <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
+                <Button x:Name="BookmarkButton" Style="{StaticResource IconButton}"
+                        ToolTip="书签" Command="{Binding OpenBookmarksCommand}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Bookmark}"/>
+                </Button>
+                <Button x:Name="SearchButton" Style="{StaticResource IconButton}"
+                        ToolTip="全文搜索 (Ctrl+F)" Command="{Binding OpenSearchCommand}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Search}"/>
+                </Button>
+                <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
+                <Button x:Name="FontMinusButton" Style="{StaticResource IconButton}"
+                        ToolTip="减小字号 (-)" Command="{Binding Settings.DecreaseFontCommand}">
+                    <TextBlock Text="A−" FontFamily="{StaticResource Ink.DisplayFont}"
+                               FontSize="13"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </Button>
+                <Button x:Name="FontPlusButton" Style="{StaticResource IconButton}"
+                        ToolTip="增大字号 (+)" Command="{Binding Settings.IncreaseFontCommand}">
+                    <TextBlock Text="A+" FontFamily="{StaticResource Ink.DisplayFont}"
+                               FontSize="17" FontWeight="Bold"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </Button>
+                <ToggleButton x:Name="TtsButton" Style="{StaticResource IconToggle}"
+                              ToolTip="朗读当前页"
+                              IsChecked="{Binding IsTtsActive, Mode=TwoWay}"
+                              Command="{Binding ToggleTtsCommand}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Speaker}"/>
+                </ToggleButton>
+                <Button x:Name="SettingsButton" Style="{StaticResource IconButton}"
+                        ToolTip="设置" Command="{Binding OpenSettingsCommand}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Settings}"/>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <!-- ── 底栏：贴内容的悬浮胶囊 · 自动隐藏 ──
+             背景框只包住「进度条 + 页码」，不多留一寸：HorizontalAlignment=Center、
+             无 MaxWidth，宽度 = 内边距 + 滑块 + 间距 + 页码槽。滑块宽度由代码按阅读
+             版面宽度的比例算（见 UpdateBottomBarMetrics），随窗口缩放。 -->
+        <Border x:Name="ChromeBottom" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                Margin="24,0,24,14"
+                CornerRadius="12" Padding="20,10"
+                Background="{DynamicResource Ink.Surface}"
+                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ChromeBottomShift"/>
+            </Border.RenderTransform>
+            <Grid>
+                <!-- 两列都是 Auto：框跟着内容走。左侧不留空槽——留了框就比内容
+                     长一截，正是要避免的「框过长」。滑块因此略偏胶囊中线左侧，
+                     但胶囊整体在窗口里居中，视觉重心不歪。 -->
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- IsMoveToPointEnabled 必须显式关掉：隐式 Slider 样式默认 True，其类处理器
+                     会在预览阶段就改值并 e.Handled = true，把接入的点击处理器整个吞掉；
+                     点击定位由 OnBottomBarClicked 自己接管（见 pitfalls 23）。
+                     Value 不做绑定：拖动过程中滑块的值只是预览，松手才交给视图模型跳页。 -->
+                <Slider x:Name="ProgressSlider" Minimum="0" Maximum="100"
+                        TickFrequency="0.1" Width="412"
+                        Style="{StaticResource InkSeekSlider}"
+                        IsMoveToPointEnabled="False"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        ValueChanged="OnProgressValueChanged"
+                        ToolTip="点击或拖动跳转全书位置"/>
+                <!-- 拖动起止由 Thumb.DragStarted/DragCompleted 在代码里接线
+                     （拖动中页码槽只预览「目标 x%」，松手才真正跳页）；点击挂在底栏胶囊上
+                     （热区 = 整条胶囊，不必点中 4px 细轨），落点换算走 Track.ValueFromPoint。 -->
+
+                <!-- 页码：位数不定（「3 / 42 · 62%」→「12 / 108 · 100%」），槽宽 120
+                     是它的最大长度，超长省略号截断；内容左对齐，位数变多只向右长、
+                     起笔不动。槽必须定宽：胶囊水平居中，槽一宽一窄整条滑块就会
+                     跟着左右挪。 -->
+                <TextBlock Grid.Column="1" x:Name="PageInfo" FontSize="12.5"
+                           Foreground="{DynamicResource Ink.Text2}"
+                           Width="120" TextTrimming="CharacterEllipsis"
+                           TextAlignment="Center" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" Margin="18,0,0,0"
+                           Text="{Binding PageInfoText, Mode=OneWay}"/>
+            </Grid>
+        </Border>
+
+        <!-- ── 跳转回退提示（规范 v2.2）：拖动进度条松手真正跳页后，目标页 ≠ 拖动前页时
+             浮出；距底 76px 水平居中的小胶囊，左弯箭头（朱砂）+「回到第X章 第 N 页」；
+             点击回到拖动前的页码，8s 未操作自动消失，普通翻页立即消失。 ── -->
+        <Button x:Name="JumpBack" Visibility="Collapsed" Opacity="0"
+                VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,76"
+                Height="32" Cursor="Hand" Command="{Binding JumpBackCommand}"
+                Content="{Binding JumpBackText}"
+                ToolTip="回到拖动前的页码" Focusable="False">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="16" Height="32" Padding="14,0"
+                            Background="{DynamicResource Ink.Surface}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            Effect="{DynamicResource Ink.Shadow2}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path x:Name="Ico" Style="{StaticResource IconPath}"
+                                  Width="14" Height="14" Data="{StaticResource Ico.Undo}"
+                                  Stroke="{DynamicResource Ink.Accent}" Margin="0,0,7,0"/>
+                            <TextBlock x:Name="JumpBackText" FontSize="12.5"
+                                       Text="{TemplateBinding Content}"
+                                       Foreground="{DynamicResource Ink.Text}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush"
+                                    Value="{DynamicResource Ink.Accent}"/>
+                            <Setter TargetName="JumpBackText" Property="Foreground"
+                                    Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+            <Button.RenderTransform>
+                <TranslateTransform x:Name="JumpBackShift" Y="8"/>
+            </Button.RenderTransform>
+        </Button>
+    </Grid>
+</UserControl>

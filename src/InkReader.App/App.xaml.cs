@@ -1,7 +1,11 @@
-﻿using System.IO;
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Threading;
+using CommunityToolkit.Mvvm.Messaging;
+using InkReader.App.Services;
+using InkReader.App.ViewModels;
+using InkReader.Data.Services;
 
 namespace InkReader.App;
 
@@ -15,12 +19,65 @@ public partial class App : Application
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "InkReader", "logs");
 
+    /// <summary>
+    /// 创建数据层服务。Debug 版本在设置了 INKREADER_PROBE 时使用探针输出目录中的临时数据库，
+    /// 每次运行前清空，走查探针因此不会读写正式数据库（ISS-002）。
+    /// </summary>
+    internal static LibraryService OpenLibrary()
+    {
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 } probeDir)
+        {
+            string dataDir = Path.Combine(probeDir, "data");
+            if (Directory.Exists(dataDir))
+                Directory.Delete(dataDir, recursive: true);
+            Directory.CreateDirectory(dataDir);
+            return LibraryService.OpenAt(Path.Combine(dataDir, "inkreader.db"));
+        }
+#endif
+        return LibraryService.OpenDefault();
+    }
+
+    /// <summary>组装入口：创建数据层服务、设置存储和视图模型，再把主窗口显示出来。</summary>
     protected override void OnStartup(StartupEventArgs e)
     {
         DispatcherUnhandledException += OnDispatcherException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
         AppDomain.CurrentDomain.UnhandledException += OnAppDomainException;
         base.OnStartup(e);
+
+        var library = OpenLibrary();
+        var messenger = WeakReferenceMessenger.Default;
+        var shell = new ShellViewModel(
+            library,
+            new SettingsStore(library),
+            new TtsService(),
+            new DialogService(),
+            messenger);
+        var window = new MainWindow { DataContext = shell };
+        MainWindow = window;
+        window.Show();
+        _ = InitializeAsync(shell, window, library);
+    }
+
+    /// <summary>读入设置、刷新书架；调试版在设置了 INKREADER_PROBE 时接着运行走查探针。</summary>
+    private static async Task InitializeAsync(ShellViewModel shell, MainWindow window, LibraryService library)
+    {
+        try
+        {
+            await shell.InitializeAsync();
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 } probeDir)
+                await new Diagnostics.UiProbe(window, shell, library).RunAsync(probeDir);
+#endif
+        }
+        catch (Exception ex)
+        {
+            WriteCrashLog("Startup", ex);
+            MessageBox.Show(
+                "启动时发生异常，已写入崩溃日志。\n\n" + ex.Message,
+                "墨阅 · 异常", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     // UI 线程异常：记录并阻止进程直接退出，给用户保存状态的机会
@@ -47,7 +104,7 @@ public partial class App : Application
             WriteCrashLog("AppDomain", ex);
     }
 
-    private static void WriteCrashLog(string source, Exception ex)
+    internal static void WriteCrashLog(string source, Exception ex)
     {
         try
         {

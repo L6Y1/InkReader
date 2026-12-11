@@ -1,0 +1,282 @@
+using System.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using InkReader.App.Services;
+using InkReader.App.Themes;
+using InkReader.App.ViewModels.Settings;
+using InkReader.Data.Services;
+
+namespace InkReader.App.ViewModels;
+
+/// <summary>
+/// 外壳：书架和阅读页的切换、抽屉、提示消息、确认框和窗口标题。
+/// </summary>
+public partial class ShellViewModel : ObservableObject
+{
+    private readonly LibraryService _library;
+    private readonly SettingsStore _store;
+    private readonly TtsService _tts;
+    private readonly IMessenger _messenger;
+    private Action? _confirmAction;
+
+    public ShellViewModel(
+        LibraryService library,
+        SettingsStore store,
+        TtsService tts,
+        IDialogService dialog,
+        IMessenger messenger)
+    {
+        _library = library;
+        _store = store;
+        _tts = tts;
+        _messenger = messenger;
+
+        Settings = new SettingsViewModel(store, tts, messenger);
+        Shelf = new ShelfViewModel(library, dialog, messenger);
+        Reader = new ReaderViewModel(library, Settings, tts, messenger);
+
+        _messenger.Register<Messages.Toast>(this, (_, message) => ShowToast(message.Text));
+        _messenger.Register<Messages.OpenBook>(this, (_, message) => _ = OpenBookAsync(message.FilePath));
+        _messenger.Register<Messages.ReaderOpened>(this, (_, message) =>
+        {
+            WindowTitle = message.WindowTitle;
+            IsReaderOpen = true;
+            _ = Shelf.RefreshAsync();
+        });
+        _messenger.Register<Messages.BackToShelf>(this, (_, _) => _ = CloseReaderAsync());
+        _messenger.Register<Messages.OpenDrawer>(this, (_, message) => OpenDrawer(message.Tab));
+        _messenger.Register<Messages.Confirm>(this, (_, message) => AskConfirm(
+            message.Title, message.Body, message.OkText, message.OnOk));
+    }
+
+    public const string DefaultWindowTitle = "墨阅 InkReader";
+
+    public ShelfViewModel Shelf { get; }
+
+    public ReaderViewModel Reader { get; }
+
+    public SettingsViewModel Settings { get; }
+
+    /// <summary>启动：读入设置并刷新书架。</summary>
+    public async Task InitializeAsync()
+    {
+        await Settings.LoadAsync();
+        await Shelf.RefreshAsync();
+    }
+
+    // ---- 页面切换 ----
+
+    /// <summary>正在显示阅读页（已经打开一本书）。</summary>
+    [ObservableProperty]
+    private bool _isReaderOpen;
+
+    [ObservableProperty]
+    private string _windowTitle = DefaultWindowTitle;
+
+    /// <summary>打开一本书；阅读页在书打开之后显示。</summary>
+    public async Task<bool> OpenBookAsync(string path)
+    {
+        Shelf.IsBusy = true;
+        try
+        {
+            return await Reader.OpenBookAsync(path);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("OpenBook", ex);
+            ShowToast("打开失败：" + ex.Message);
+            return false;
+        }
+        finally
+        {
+            Shelf.IsBusy = false;
+        }
+    }
+
+    /// <summary>关闭当前的书，回到书架。</summary>
+    [RelayCommand]
+    private async Task CloseReaderAsync()
+    {
+        if (!IsReaderOpen) return;
+        CloseDrawer();
+        await Reader.CloseBookAsync();
+        IsReaderOpen = false;
+        WindowTitle = DefaultWindowTitle;
+        await Shelf.RefreshAsync();
+    }
+
+    /// <summary>程序退出之前调用：保存阅读位置和尚未写入的设置，释放资源。</summary>
+    public async Task ShutdownAsync()
+    {
+        await Reader.ShutdownAsync();
+        await _store.FlushAsync();
+        _tts.Dispose();
+        await _library.DisposeAsync();
+    }
+
+    // ---- 抽屉 ----
+
+    private DrawerTab _tab = DrawerTab.Toc;
+
+    /// <summary>抽屉是否展开。</summary>
+    [ObservableProperty]
+    private bool _isDrawerOpen;
+
+    partial void OnIsDrawerOpenChanged(bool value) => NotifyTabs();
+
+    public bool IsTocTab => IsDrawerOpen && _tab == DrawerTab.Toc;
+    public bool IsBookmarksTab => IsDrawerOpen && _tab == DrawerTab.Bookmarks;
+    public bool IsSearchTab => IsDrawerOpen && _tab == DrawerTab.Search;
+    public bool IsSettingsTab => IsDrawerOpen && _tab == DrawerTab.Settings;
+
+    public bool IsTocPanelVisible => IsTocTab;
+    public bool IsBookmarksPanelVisible => IsBookmarksTab;
+    public bool IsSearchPanelVisible => IsSearchTab;
+    public bool IsSettingsPanelVisible => IsSettingsTab;
+
+    [ObservableProperty] private bool _tocTabSelected;
+    [ObservableProperty] private bool _bookmarksTabSelected;
+    [ObservableProperty] private bool _searchTabSelected;
+    [ObservableProperty] private bool _settingsTabSelected;
+
+    // 用户在分段控件里点选页签（同步回写分段控件时不重复处理）
+    partial void OnTocTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Toc); }
+    partial void OnBookmarksTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Bookmarks); }
+    partial void OnSearchTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Search); }
+    partial void OnSettingsTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Settings); }
+
+    private void SetTab(DrawerTab tab)
+    {
+        if (tab == _tab) return;
+        _tab = tab;
+        Settings.CloseSubPage();
+        NotifyTabs();
+    }
+
+    /// <summary>页签状态变化：刷新面板的可见性，并把分段控件里选中的那一段同步过来。</summary>
+    private void NotifyTabs()
+    {
+        OnPropertyChanged(nameof(IsTocTab));
+        OnPropertyChanged(nameof(IsBookmarksTab));
+        OnPropertyChanged(nameof(IsSearchTab));
+        OnPropertyChanged(nameof(IsSettingsTab));
+        OnPropertyChanged(nameof(IsTocPanelVisible));
+        OnPropertyChanged(nameof(IsBookmarksPanelVisible));
+        OnPropertyChanged(nameof(IsSearchPanelVisible));
+        OnPropertyChanged(nameof(IsSettingsPanelVisible));
+
+        _syncingTabs = true;
+        try
+        {
+            TocTabSelected = IsTocTab;
+            BookmarksTabSelected = IsBookmarksTab;
+            SearchTabSelected = IsSearchTab;
+            SettingsTabSelected = IsSettingsTab;
+        }
+        finally
+        {
+            _syncingTabs = false;
+        }
+    }
+
+    private bool _syncingTabs;
+
+    /// <summary>展开抽屉并切到指定的页签；不指定页签时保留当前的页签。</summary>
+    public void OpenDrawer(DrawerTab? tab = null)
+    {
+        if (tab is { } next && next != _tab)
+        {
+            _tab = next;
+            Settings.CloseSubPage();
+        }
+        NotifyTabs();
+        IsDrawerOpen = true;
+    }
+
+    [RelayCommand]
+    public void CloseDrawer() => IsDrawerOpen = false;
+
+    [RelayCommand]
+    private void ToggleDrawer()
+    {
+        if (IsDrawerOpen) CloseDrawer();
+        else OpenDrawer();
+    }
+
+    /// <summary>Ctrl+F：打开抽屉的搜索页签。</summary>
+    [RelayCommand]
+    private void OpenSearch() => OpenDrawer(DrawerTab.Search);
+
+    /// <summary>Ctrl+O：选择并打开一个 TXT 文件。</summary>
+    [RelayCommand]
+    private void Import() => Shelf.ImportCommand.Execute(null);
+
+    // ---- 提示消息 ----
+
+    [ObservableProperty]
+    private string _toastMessage = string.Empty;
+
+    /// <summary>提示消息是否处于显示状态。淡出动画结束后由界面调用 <see cref="HideToast"/>。</summary>
+    [ObservableProperty]
+    private bool _isToastVisible;
+
+    public void ShowToast(string message)
+    {
+        ToastMessage = message;
+        IsToastVisible = true;
+    }
+
+    /// <summary>界面上的提示消息开始淡出之后调用。</summary>
+    public void HideToast() => IsToastVisible = false;
+
+    // ---- 确认框 ----
+
+    [ObservableProperty]
+    private bool _isConfirmVisible;
+
+    [ObservableProperty]
+    private string _confirmTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _confirmBody = string.Empty;
+
+    [ObservableProperty]
+    private string _confirmOkText = string.Empty;
+
+    private void AskConfirm(string title, string body, string okText, Action onOk)
+    {
+        ConfirmTitle = title;
+        ConfirmBody = body;
+        ConfirmOkText = okText;
+        _confirmAction = onOk;
+        IsConfirmVisible = true;
+    }
+
+    [RelayCommand]
+    private void ConfirmOk()
+    {
+        Action? action = _confirmAction;
+        IsConfirmVisible = false;
+        _confirmAction = null;
+        action?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ConfirmCancel()
+    {
+        IsConfirmVisible = false;
+        _confirmAction = null;
+    }
+
+    // ---- Esc：分级退出。确认框 → 二级面板 → 抽屉 → 阅读页 ----
+
+    [RelayCommand]
+    private void Escape()
+    {
+        if (IsConfirmVisible) { ConfirmCancel(); return; }
+        if (IsDrawerOpen && IsSettingsTab && !Settings.IsHomeOpen) { Settings.CloseSubPage(); return; }
+        if (IsDrawerOpen) { CloseDrawer(); return; }
+        if (IsReaderOpen) _ = CloseReaderAsync();
+    }
+}

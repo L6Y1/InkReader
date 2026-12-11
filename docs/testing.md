@@ -1,6 +1,6 @@
 # 测试与验证
 
-> 只记录当前可以执行的验证方法。最后更新：2026-12-10。
+> 只记录当前可以执行的验证方法。最后更新：2026-12-11。
 
 ## 1. 完整验证
 
@@ -10,13 +10,14 @@
 bash tools/verify.sh
 ```
 
-脚本在仓库根目录运行，依次执行三关，任何一关失败都会以非零状态退出：
+脚本在仓库根目录运行，依次执行四关，任何一关失败都会以非零状态退出：
 
 | 关卡 | 内容 | 通过条件 |
 |---|---|---|
 | 1 | `dotnet build InkReader.slnx -c Debug -warnaserror` | 编译成功，0 个警告 |
-| 2 | `dotnet test InkReader.slnx -c Debug --no-build` | 全部测试通过 |
-| 3 | 走查探针（见第 4 节） | 诊断文件存在，其中没有 `FAIL` |
+| 2 | 架构规则检查 | `Views/` 下的代码后置不引用 `LibraryService`、`AppDatabase`、`BookContext` 和 `InkReader.Data` 命名空间；`src/InkReader.App` 中没有 `async void`；`MainWindow.xaml.cs` 不超过 150 行 |
+| 3 | `dotnet test InkReader.slnx -c Debug --no-build` | 全部测试通过 |
+| 4 | 走查探针（见第 4 节） | 8 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库没有被修改 |
 
 探针的输出目录是 `artifacts/verify/`，每次运行前会先清空。`artifacts/` 不纳入版本管理。
 
@@ -43,6 +44,8 @@ bash tools/verify.sh
 
 - Core 测试不依赖界面，可以直接运行。
 - Data 测试使用临时数据库，不读取用户的书架数据。
+- App 测试分为两类：WPF 文本分页测试，以及界面层迁移到 MVVM 之后新增的视图模型测试（`ReaderSessionTests`、`ReaderViewModelTests`、`SettingsStoreTests`、`SettingsViewModelTests`、`ShelfViewModelTests`）。视图模型测试使用临时数据库和临时生成的样书，不需要 `Application` 对象，公共环境在 `TestHost.cs` 中。
+- `SearchViewModel` 通过 `Application.Current.Dispatcher` 把搜索结果送回界面线程，没有 `Application` 对象时无法测试，目前没有单元测试，见 `docs/known-issues.md` 的 ISS-006。
 
 ## 4. 界面走查探针
 
@@ -73,7 +76,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ### 4.3 编写探针断言时要注意的规则
 
-- 探针运行结束时必须关闭窗口（`Application.Shutdown()`），否则 `tools/verify.sh` 的第 3 关会一直等待。
+- 探针运行结束时必须关闭主窗口，否则 `tools/verify.sh` 的第 4 关会一直等待。
 - 比较窗口几何时使用 `ReaderPanel` 或 `PageHost` 的尺寸。不要使用 `Window.ActualHeight` 和 `ActualWidth`，这两个值包含标题栏和边框。
 - 分页器可能在界面完成布局前拿到 1px 的高度。断言前要等待布局完成。
 - 折行的避头规则允许一行多出一个字符。给字距或行宽写断言时，容差按一个字宽计算，不使用 0.5px。
@@ -90,6 +93,8 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 3. 逐项比对尺寸、间距、组件结构和配色；
 4. 需要判断是否逐像素一致时，使用 Pillow 的 `ImageChops.difference(a, b).getbbox()`，结果为 `None` 表示两张图一致。
 
+探针使用临时数据库和自动生成的测试书。连续运行探针时，输出是稳定的。书签的时间和“上次读到”的时间包含分钟数，跨分钟后这两处文字会不同。
+
 ## 6. 手工验收
 
 自动化验证通过后，由用户按工作项中的验收步骤进行手工验收。
@@ -101,8 +106,8 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ## 7. 测试数据
 
-- 探针运行时使用一本自动生成的测试书，以及合成的书架数据。
-- 探针目前使用正式数据库（`%LOCALAPPDATA%\InkReader\inkreader.db`）。运行探针会给测试书添加书签并推进阅读位置。见 `docs/known-issues.md` 的 ISS-002。
+- 探针运行时使用自动生成的测试书。`ProbeTestData` 在输出目录的 `testdata/` 中生成 3 本内容固定的测试书：`灯下漫记`（30 章，探针打开的是这一本）、`山河旧事`、`纸上随笔`。
+- 探针使用输出目录中的临时数据库（`artifacts/verify/data/inkreader.db`），每次运行前清空，不读写正式数据库（`%LOCALAPPDATA%\InkReader\inkreader.db`）。`tools/verify.sh` 在运行前后比较正式数据库和它的日志文件，发现变化时返回失败。
 
 ## 8. 已知环境限制
 
@@ -117,7 +122,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 | 编译（警告视为错误） | 可以 | |
 | Core 单元测试 | 可以 | |
 | Data 单元测试 | 可以 | 使用临时数据库 |
-| App 单元测试 | 可以 | 需要 Windows 运行环境 |
+| App 单元测试 | 可以 | 需要 Windows 运行环境；视图模型测试使用临时数据库 |
 | 界面走查探针 | 需要桌面会话 | 见 `docs/known-issues.md` 的 ISS-002、ISS-003 |
 | 视觉回归对比 | 需要桌面会话和 Chrome | |
 | 手工验收 | 不可以 | 由用户执行 |

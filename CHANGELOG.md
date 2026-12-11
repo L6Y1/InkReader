@@ -8,6 +8,13 @@
 ### Added
 - 底栏进度条支持**点击定位**（对齐规范 v2.3）：点胶囊里进度条那一段的任意位置即按该处百分比跳页，落点与拖动松手共用 `SeekToPercentAsync`（同样浮出回退提示）；热区是整条胶囊，不必点中 4px 细轨；按在圆头 thumb 上则不接管，仍走原生拖动
 - 探针守卫：`diag-bottom.txt` ⑥「点击定位」三条一起看——`IsMoveToPointEnabled` 已关 / `InputHitTest` 能命中进度条（没被浮层盖住）/ 按 70% 点位跳页真的生效并还原；`diag-jumpback.txt` 校验回退文案页码 = 章内页序 + 1 且不等于全书绝对页码
+- 阅读过程中内存中保留的分页结果设置上限：最多保留最近访问的 7 章，回到被淘汰的章时重新分页
+- `tools/verify.sh` 增加架构规则检查：视图的代码后置不引用数据层类型、没有 `async void`、`MainWindow.xaml.cs` 不超过 150 行
+
+### Changed
+- 界面层的实现结构迁移到 MVVM（CommunityToolkit.Mvvm）：窗口拆成书架、阅读页、抽屉和设置面板几个视图，业务逻辑进入视图模型和阅读会话。外观、排版和交互与迁移前一致，差异以工作项中的清单为准
+- 快捷键只在阅读页内生效：方向键、空格、PageUp、PageDown、`T`、`+`、`-` 在搜索框和页眉页脚模板框中输入时不再触发翻页、锁定工具栏或调整字号；`+` 和 `-` 在书架页不再生效
+- 滑块类设置改为停止变化 400 毫秒后保存，程序退出时保存尚未写入的值
 
 ### Fixed
 - 点击进度条无响应：首版把处理器挂在 `Slider` 自己身上，被 `Slider.OnPreviewMouseLeftButtonDown` 抢先一步——隐式 `Slider` 样式默认 `IsMoveToPointEnabled=True`（被 `InkSeekSlider` 继承），该类处理器会把值改成点位并 `e.Handled = true`，挂在 Slider 上的实例处理器从未被调用；且它只改值不拖 Thumb，`DragStarted/DragCompleted` 不发，于是既不跳页、滑块又被下一次 `RenderPage` 弹回。改为显式 `IsMoveToPointEnabled="False"` + 处理器挂 `ChromeBottom`（祖先先跑，热区顺带扩到整条胶囊），命中 thumb 时放行（见 pitfalls 23）

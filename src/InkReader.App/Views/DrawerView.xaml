@@ -1,0 +1,260 @@
+<UserControl x:Class="InkReader.App.Views.DrawerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InkReader.App.Controls"
+             xmlns:settings="clr-namespace:InkReader.App.Views.Settings"
+             xmlns:conv="clr-namespace:InkReader.App.Converters">
+    <UserControl.Resources>
+        <conv:EmptyCountToVisibilityConverter x:Key="EmptyCount"/>
+    </UserControl.Resources>
+    <!-- 抽屉（覆盖式浮层，宽 322，250ms 推入）：遮罩 + 抽屉面板。
+         遮罩和面板放在同一个视图里，保证它们的层级顺序与迁移前一致（面板在阅读页之上、提示消息之下）。 -->
+    <Grid>
+        <Rectangle x:Name="Scrim" Fill="{DynamicResource Ink.Scrim}"
+                   Visibility="Collapsed" Opacity="0">
+            <Rectangle.InputBindings>
+                <MouseBinding MouseAction="LeftClick" Command="{Binding CloseDrawerCommand}"/>
+            </Rectangle.InputBindings>
+        </Rectangle>
+
+        <Border x:Name="DrawerPanel" Width="322" HorizontalAlignment="Left"
+                Background="{DynamicResource Ink.Surface}"
+                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,1,0"
+                Effect="{DynamicResource Ink.Shadow2}">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="DrawerTransform" X="-330"/>
+            </Border.RenderTransform>
+
+            <DockPanel>
+                <!-- 分段控件头（44px） -->
+                <Border DockPanel.Dock="Top" Margin="18,16,18,10"
+                        CornerRadius="9" Background="{DynamicResource Ink.Surface2}" Padding="3">
+                    <UniformGrid Rows="1">
+                        <RadioButton x:Name="SegToc" Style="{StaticResource SegRadio}"
+                                     GroupName="DrawerSeg"
+                                     IsChecked="{Binding TocTabSelected, Mode=TwoWay}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
+                                      Data="{StaticResource Ico.Toc}" Margin="0,0,6,0"/>
+                                <TextBlock Text="目录"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="SegBm" Style="{StaticResource SegRadio}"
+                                     GroupName="DrawerSeg"
+                                     IsChecked="{Binding BookmarksTabSelected, Mode=TwoWay}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
+                                      Data="{StaticResource Ico.Bookmark}" Margin="0,0,6,0"/>
+                                <TextBlock Text="书签"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="SegSearch" Style="{StaticResource SegRadio}"
+                                     GroupName="DrawerSeg"
+                                     IsChecked="{Binding SearchTabSelected, Mode=TwoWay}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
+                                      Data="{StaticResource Ico.Search}" Margin="0,0,6,0"/>
+                                <TextBlock Text="搜索"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="SegSet" Style="{StaticResource SegRadio}"
+                                     GroupName="DrawerSeg"
+                                     IsChecked="{Binding SettingsTabSelected, Mode=TwoWay}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
+                                      Data="{StaticResource Ico.Settings}" Margin="0,0,6,0"/>
+                                <TextBlock Text="设置"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </UniformGrid>
+                </Border>
+
+                <Grid Margin="12,8,12,16">
+                    <!-- 目录 -->
+                    <Grid x:Name="PanelToc"
+                          DataContext="{Binding Reader}"
+                          Visibility="{Binding DataContext.IsTocPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}">
+                        <ListBox x:Name="ChapterList" Margin="0"
+                                 ItemContainerStyle="{StaticResource TocRow}"
+                                 ItemsSource="{Binding Chapters}"
+                                 SelectedItem="{Binding SelectedChapter, Mode=TwoWay}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Rectangle Width="3" RadiusX="2" RadiusY="2"
+                                                   Fill="{DynamicResource Ink.Accent}"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                                   Margin="-12,9,0,9"
+                                                   Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                                        <TextBlock Text="{Binding Title}" FontSize="13.5"
+                                                   VerticalAlignment="Center" Margin="0,0,44,0"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground"
+                                                            Value="{DynamicResource Ink.Text}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{DynamicResource Ink.Accent}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding PageCount}" FontSize="11"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground"
+                                                            Value="{DynamicResource Ink.Text2}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{DynamicResource Ink.Accent}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+
+                    <!-- 书签 -->
+                    <DockPanel x:Name="PanelBm"
+                               DataContext="{Binding Reader}"
+                               Visibility="{Binding DataContext.IsBookmarksPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}">
+                        <Button DockPanel.Dock="Top" x:Name="AddBookmarkButton"
+                                Style="{StaticResource SoftButton}" Margin="0,0,0,10"
+                                Command="{Binding AddBookmarkCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
+                                      Data="{StaticResource Ico.Bookmark}" Margin="0,0,6,0"/>
+                                <TextBlock Text="添加当前位置" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="BookmarkEmpty" DockPanel.Dock="Top" Text="暂无书签"
+                                   FontSize="12.5" Foreground="{DynamicResource Ink.Text2}"
+                                   HorizontalAlignment="Center" Margin="0,28,0,0"
+                                   Visibility="{Binding Bookmarks.Count, Converter={StaticResource EmptyCount}}"/>
+                        <ListBox x:Name="BookmarkList"
+                                 ItemContainerStyle="{StaticResource BmRow}"
+                                 ItemsSource="{Binding Bookmarks}"
+                                 SelectedItem="{Binding SelectedBookmark, Mode=TwoWay}">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="删除书签"
+                                              Command="{Binding PlacementTarget.DataContext.RemoveBookmarkCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                              CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- 双击跳到书签：InputBindings 挂在模板根元素上，命令从列表框的 DataContext（阅读页视图模型）取 -->
+                                    <StackPanel>
+                                        <StackPanel.InputBindings>
+                                            <MouseBinding MouseAction="LeftDoubleClick"
+                                                          Command="{Binding DataContext.JumpToBookmarkCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                          CommandParameter="{Binding}"/>
+                                        </StackPanel.InputBindings>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
+                                                   FontSize="13" Margin="0,0,0,3"
+                                                   Foreground="{DynamicResource Ink.Text}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Excerpt}" FontSize="11.5"
+                                                   Style="{StaticResource ListSecondaryText}"
+                                                   TextWrapping="Wrap" LineHeight="17"
+                                                   MaxHeight="34" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Meta}" FontSize="11"
+                                                   Style="{StaticResource ListSecondaryText}"
+                                                   Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <!-- 搜索 -->
+                    <DockPanel x:Name="PanelSearch"
+                               DataContext="{Binding Reader}"
+                               Visibility="{Binding DataContext.IsSearchPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}">
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <Border Height="32" CornerRadius="8"
+                                    Background="{DynamicResource Ink.Surface}"
+                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                                <Grid Margin="12,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="15"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                          Width="15" Height="15" Data="{StaticResource Ico.Search}"
+                                          Stroke="{DynamicResource Ink.Text2}"/>
+                                    <!-- 输入框内的回车触发搜索；焦点在这里时，阅读页的翻页快捷键不生效 -->
+                                    <TextBox Grid.Column="2" x:Name="SearchBox"
+                                             Style="{StaticResource BareTextBox}"
+                                             ToolTip="全文搜索"
+                                             Text="{Binding Search.Keyword, UpdateSourceTrigger=PropertyChanged}">
+                                        <TextBox.InputBindings>
+                                            <KeyBinding Key="Return" Command="{Binding Search.SearchCommand}"/>
+                                        </TextBox.InputBindings>
+                                    </TextBox>
+                                    <TextBlock Grid.Column="2" Text="全文搜索，如：灯" IsHitTestVisible="False"
+                                               Foreground="{DynamicResource Ink.Text2}" FontSize="13"
+                                               VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        <TextBlock x:Name="SearchStatus" DockPanel.Dock="Top" FontSize="11.5"
+                                   Foreground="{DynamicResource Ink.Text2}" Margin="12,0,12,8"
+                                   Text="{Binding Search.StatusText}"/>
+                        <ListBox x:Name="SearchList"
+                                 ItemContainerStyle="{StaticResource HitRow}"
+                                 ItemsSource="{Binding Search.Results}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <StackPanel.InputBindings>
+                                            <MouseBinding MouseAction="LeftDoubleClick"
+                                                          Command="{Binding DataContext.JumpToSearchResultCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                          CommandParameter="{Binding}"/>
+                                        </StackPanel.InputBindings>
+                                        <TextBlock Text="{Binding ChapterTitle}" FontWeight="SemiBold"
+                                                   FontSize="12" Margin="0,0,0,3"
+                                                   Foreground="{DynamicResource Ink.Text}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <controls:HighlightTextBlock SourceText="{Binding Excerpt}"
+                                                                     Keyword="{Binding Keyword}"
+                                                                     FontSize="12.5" LineHeight="19"
+                                                                     Style="{StaticResource ListSecondaryText}"
+                                                                     TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <!-- 设置 -->
+                    <settings:SettingsPanelView x:Name="PanelSetHost" DataContext="{Binding Settings}"
+                                                Visibility="{Binding DataContext.IsSettingsPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}"/>
+                </Grid>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,35 @@
+using InkReader.App.Themes;
+
+namespace InkReader.App.ViewModels;
+
+/// <summary>视图模型之间、视图模型和外壳之间传递的请求。发送方不关心由谁处理。</summary>
+public static class Messages
+{
+    /// <summary>在窗口底部显示一条提示消息。</summary>
+    public sealed record Toast(string Text);
+
+    /// <summary>打开抽屉并切到指定的页签。</summary>
+    public sealed record OpenDrawer(DrawerTab Tab);
+
+    /// <summary>显示确认框；用户点击确认后执行 OnOk。</summary>
+    public sealed record Confirm(string Title, string Body, string OkText, Action OnOk);
+
+    /// <summary>请求打开一本书。</summary>
+    public sealed record OpenBook(string FilePath);
+
+    /// <summary>一本书已经打开，阅读页可以显示。参数是窗口标题。</summary>
+    public sealed record ReaderOpened(string WindowTitle);
+
+    /// <summary>请求从阅读页返回书架。</summary>
+    public sealed record BackToShelf;
+}
+
+/// <summary>抽屉的页签。</summary>
+public enum DrawerTab
+{
+    None,
+    Toc,
+    Bookmarks,
+    Search,
+    Settings,
+}
