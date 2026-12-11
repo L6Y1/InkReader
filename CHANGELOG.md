@@ -19,6 +19,12 @@
 ### Fixed
 - 点击进度条无响应：首版把处理器挂在 `Slider` 自己身上，被 `Slider.OnPreviewMouseLeftButtonDown` 抢先一步——隐式 `Slider` 样式默认 `IsMoveToPointEnabled=True`（被 `InkSeekSlider` 继承），该类处理器会把值改成点位并 `e.Handled = true`，挂在 Slider 上的实例处理器从未被调用；且它只改值不拖 Thumb，`DragStarted/DragCompleted` 不发，于是既不跳页、滑块又被下一次 `RenderPage` 弹回。改为显式 `IsMoveToPointEnabled="False"` + 处理器挂 `ChromeBottom`（祖先先跑，热区顺带扩到整条胶囊），命中 thumb 时放行（见 pitfalls 23）
 - 跳转回退提示的页码改为**章内第几页**（对齐规范 v2.3）：原实现用 `AbsolutePageOf` 逐章累计全书绝对页码，读到后段章节会出现「回到第二十章 第 218 页」这种与底栏 `x / y` 对不上的数；现在取章内页序 + 1，与底栏页码同源
+- 全新数据库启动时字号被夹成 14px（最小值），行距和缩进被当成用户改过的值：设置仓储对缺失的键返回 `default`，值类型拿到的是 0 而不是空，`Math.Clamp(0, 14, 26)` 于是给出 14。设置读入改为按可空类型取
+- 旧库里的行距 1.55 吸附档位结果随浮点误差摇摆（落 1.7）：距离改为按 6 位小数比较，两侧等距时取低的一档
+- 拖动进度条时底栏页码仍显示当前页码，不显示「目标 x%」：预览值只写进了字段，页码文字没有重新计算
+
+### 备注
+- `work/CHG-20261211-01-mvvm-migration` → main 快进合并（2026-12-11）；CHG-20261211-01 的界面部分待用户手工验收，本次不提升版本号。
 
 ## [v1.3] — 2026-12-10
 
