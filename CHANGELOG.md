@@ -21,6 +21,7 @@
 
 ### Changed
 - 抽屉页签由 4 个增至 5 个（新增「朗读」）：5 项时图标 14px、文字 12.5px，322 宽内单行不换行
+- 设置 · 朗读选「系统朗读」时，「在线服务 / 默认音色 / 缓存」整块收起，只留朗读方式与播放：这三组只对 AI 分角色有意义（规范 v2.4 §3.9 同步）
 - 顶栏喇叭按朗读方式分流：系统朗读保持原行为；AI 分角色时开始朗读并自动切到朗读页签
 - 腾讯云密钥用 DPAPI 按当前 Windows 用户加密后存本地，界面只显示末 4 位；密钥不写日志、不进异常消息
 - 新增依赖 NAudio 2.2.1（mp3 内存流播放）
@@ -29,6 +30,7 @@
 - 滑块类设置改为停止变化 400 毫秒后保存，程序退出时保存尚未写入的值
 
 ### Fixed
+- 设置 · 朗读的「默认音色」下拉显示成 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }` 这样的对象文本：隐式 `ComboBox` 样式换了自定义模板，`DisplayMemberPath` 不给选中项生成模板，`ContentPresenter` 直接把项 `ToString()`。改用 `ItemTemplate` 显示音色名
 - 目录里跳到别的章后，正文是新的、正文上方的大字章标题还是上一次停留的章（点第 7 章显示「第6章 精血来源」），顶栏章节名同样滞后，翻页跨进新章时首屏章标题还会缺失：`ApplyCurrentPage` 先发布 `CurrentPage`、后算 `HeaderText`，界面收到 `CurrentPage` 就渲染，读到的还是上一页的标题。改为派生文本全部算好再发布当前页
 - 在任意输入框粘贴时弹出异常、粘贴不生效：`Microsoft.Windows.Compatibility` 元包带进的 `System.Drawing.Common` 在输出目录附了一份 `System.Private.Windows.Core.dll`，盖掉了 WPF 自带的同名程序集，而它引用 `System.Reflection.Metadata 11.0.0.0`（.NET 10 只有 10.0.0.0），`Clipboard.GetDataObject()` 直接抛 `FileNotFoundException`。改为只引用 `System.Speech` 与 `System.Security.Cryptography.ProtectedData`，不再使用兼容元包
 - 顶栏朗读按钮点一次之后被禁用，无法再点一次停止：命令 await 了整个朗读循环，`AsyncRelayCommand` 执行期间 `CanExecute` 为 false。改为命令只负责启动 / 停止，循环在后台跑

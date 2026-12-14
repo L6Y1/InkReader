@@ -62,7 +62,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ### 4.1 截图
 
-截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`、`15b-settings-voice-service.png`、`15c-settings-voice-night.png`。
+截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`（系统朗读，下半个面板收起）、`15b-settings-voice-service.png`（AI 分角色，完整面板）、`15c-settings-voice-night.png`（夜间）、`15d-settings-voice-voices.png`（默认音色的三个下拉）。
 
 ### 4.2 诊断文件
 
@@ -79,7 +79,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 | `diag-typo.txt` | 排版二级面板的导航、分段不越界、对齐、分隔线、边距、字距、字重、自定义、恢复默认 |
 | `diag-jumpback.txt` | 回退提示的出现位置、页码口径、点击回退、翻页后隐藏 |
 | `diag-tts.txt` | 抽屉五个页签的几何关系、朗读页在未开始与播放状态下显示的内容、角色行展开音色列表、未配置密钥时的错误提示 |
-| `diag-voice.txt` | 设置内朗读页的朗读方式、预设项、默认音色项、密钥掩码行 |
+| `diag-voice.txt` | 设置内朗读页的朗读方式、预设项、默认音色项、密钥掩码行；系统朗读时在线服务块是否收起、切到 AI 分角色后是否出现、默认音色下拉是否用了 `ItemTemplate`（不露出对象的 `ToString`）、换音色后视图模型与存储是否同步 |
 
 ### 4.3 编写探针断言时要注意的规则
 

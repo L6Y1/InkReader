@@ -343,6 +343,13 @@ public interface ITextAnalysisProvider
 2. 预期：正文上方的大字章标题、页眉、顶栏胶囊里的章节名、页脚「本章 1 / N 页」全部换成点的那一章；
 3. 再翻到上一章最后一页、继续翻到下一章第一页，预期大字章标题正常出现，既不残留上一章，也不缺失。
 
+### 场景 K：设置 · 朗读的两处界面（BUG-04 / BUG-05 复验）
+
+1. 设置 → 朗读，朗读方式选「系统朗读」：预期「在线服务 / 默认音色 / 缓存」整块不出现，面板只剩下朗读方式与播放；
+2. 切到「AI 分角色」：预期三组一起出现；
+3. 看「默认音色」的三个下拉：预期显示「云大渊」「云大围」「云小团」这样的名字，不是 `DefaultVoiceOption { Id = … }` 或 `403015`；
+4. 在下拉里换一个音色、关掉设置再进来：预期下拉保持新选的音色，仍显示名字。
+
 
 ## 缺陷记录
 
@@ -417,6 +424,54 @@ public interface ITextAnalysisProvider
 新增回归测试 `CurrentPage通知时章标题已经是新章的`：订阅 `CurrentPage` 的变更，在通知回调里读 `HeaderText`，断言已经是「第三章 归途」。修复前该断言读到「第一章 启程」，与用户看到的现象一致。走查探针在跳章后新增 `chapterHeader` 检查（比较 `PageView.HeaderText` 与 `CurrentPage.ChapterTitle`），写入 `diag.txt`。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145），`diag.txt` 中 `chapterHeader=OK`。
 
 状态：已复验通过（12-14）
+
+## BUG-04
+
+复现：
+1. 设置 → 朗读 → 选「AI 分角色」（或任意方式，面板可见时）
+2. 看「默认音色」一行的三个下拉框
+3. 在下拉里换一个音色再看
+
+实际：
+下拉框里显示的是 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }` 这样的整串对象文本，换音色后变成另一串。
+
+期望：
+显示音色名（云大渊 / 云大围 / 云小团）。
+
+根因：
+三个下拉写的是 `DisplayMemberPath="Name"`。WPF 默认模板会用 `DisplayMemberPath` 给选中项生成一个只显示该字段的模板并放进 `SelectionBoxItemTemplate`；本项目的隐式 `ComboBox` 样式换了自己的 `ControlTemplate`，绑定的是 `SelectionBoxItem` + `SelectionBoxItemTemplate`——在自定义模板这条路径上拿不到那个自动模板，`ContentPresenter` 于是把项对象直接 `ToString()`。`DefaultVoiceOption` 是 `record`，`ToString()` 会把两个字段全打出来。
+
+改动：
+`src/InkReader.App/Views/settings/VoicePanelView.xaml`：三个下拉去掉 `DisplayMemberPath`，改用 `ItemTemplate`（一个 `TextBlock` 绑 `Name`），下拉项与选中项共用同一个模板。`SelectedValuePath="Id"` 与双向绑定保持不变。
+
+验证：
+探针 `diag-voice.txt` 新增第 ④ 项：断言三个下拉的 `SelectionBoxItemTemplate` 都不为 null（修复前为 null，正是露出 ToString 的原因），并打印选中项的名字；第 ⑤ 项换一个音色，断言视图模型与存储同步。截图 `15d-settings-voice-voices.png`（纸白）与 `15c-settings-voice-night.png`（夜间）确认显示「云大渊」。
+注意：`ComboBox.Text` 在改用 `ItemTemplate` 之后仍然返回 `ToString()`，不能拿它当判据。
+
+状态：已修复，待用户复验
+
+## BUG-05
+
+复现：
+1. 设置 → 朗读，朗读方式选「系统朗读」
+2. 往下看面板
+
+实际：
+「在线服务」（AI 服务预设、接口地址、模型名、API Key、腾讯云 SecretId / SecretKey、保存按钮）、「默认音色」、「缓存」全部照常显示，看起来系统朗读也能选音色、填密钥。
+
+期望：
+选「系统朗读」时这三组整块收起，只留「朗读方式」与「播放」（语速、暂停）。
+
+根因：
+面板把这几组平铺在同一个 `StackPanel` 里，没有跟朗读方式挂钩。规范 v2.4 §3.9 没有写明两者的关系，实现时按「全部显示」做了，验收时暴露出三个分组只对「AI 分角色」有意义。
+
+改动：
+`src/InkReader.App/Views/settings/VoicePanelView.xaml`：把「在线服务 / 默认音色 / 缓存」包进一个 `StackPanel x:Name="CloudBlock"`，`Visibility` 绑 `VoicePanel.IsCloudMode`（资源 `Bool2Vis`）。「播放」区保留——系统朗读同样有语速和暂停。`docs/design/ui-spec.md` §3.9 补上这条规则。
+
+验证：
+探针 `diag-voice.txt` 第 ① 项断言系统朗读下 `CloudBlock` 为 `Collapsed`；第 ③ 项切到「AI 分角色」后断言变为 `Visible`，并各截一张图（`15-settings-voice.png` 只剩朗读方式与播放，`15b-settings-voice-service.png` 完整）。探针结尾还原为系统朗读，不影响后续检查。
+
+状态：已修复，待用户复验
 
 ## 验收记录
 

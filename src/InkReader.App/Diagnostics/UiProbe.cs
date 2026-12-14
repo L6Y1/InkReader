@@ -426,21 +426,56 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool voices = panel.Voices.Count == Settings.SpeechSettings!.Catalog.Voices.Count
                       && panel.NarratorVoiceId is { Length: > 0 };
         bool presets = panel.Presets.Count == AiServicePresets.All.Count;
+        bool cloudHidden = voice.CloudBlock.Visibility == Visibility.Collapsed;
         lines.Add($"① 面板: 系统方式={panel.IsSystemMode} 云端方式={panel.IsCloudMode} "
                   + $"默认音色项={panel.Voices.Count} 预设项={panel.Presets.Count} "
-                  + $"{(mode && voices && presets ? "OK" : "FAIL")}");
+                  + $"在线服务块={voice.CloudBlock.Visibility} "
+                  + $"{(mode && voices && presets && cloudHidden ? "OK" : "FAIL")}");
         lines.Add($"② 密钥: 腾讯云={panel.TencentMaskText} AI={panel.AiKeyMaskText} "
                   + $"{(panel.TencentMaskText.Length > 0 && panel.AiKeyMaskText.Length > 0 ? "OK" : "FAIL")}");
+
+        // 切到 AI 分角色：在线服务 / 默认音色 / 缓存这一块才出现
+        panel.IsCloudMode = true;
+        await Task.Delay(500);
+        bool cloudShown = voice.CloudBlock.Visibility == Visibility.Visible;
+        lines.Add($"③ AI 分角色: 在线服务块={voice.CloudBlock.Visibility} "
+                  + $"{(cloudShown ? "OK" : "FAIL")}");
 
         voice.SaveServiceButton.BringIntoView();
         await Task.Delay(400);
         Snap(dir, "15b-settings-voice-service.png");
+
+        // 默认音色：下拉框要把音色名画出来。DisplayMemberPath 在这套自定义模板下不作用于
+        // 选中项（会露出 record 的 ToString），必须用 ItemTemplate —— 判据就是
+        // SelectionBoxItemTemplate 有没有值（Text 对 ItemTemplate 走 ToString，不能当判据）。
+        voice.NarratorVoiceBox.BringIntoView();
+        await Task.Delay(400);
+        Snap(dir, "15d-settings-voice-voices.png");
+        ComboBox[] boxSet = [voice.NarratorVoiceBox, voice.MaleVoiceBox, voice.FemaleVoiceBox];
+        bool templated = boxSet.All(b => b.SelectionBoxItemTemplate is not null);
+        lines.Add($"④ 默认音色显示: 选中={string.Join("/", boxSet.Select(b => (b.SelectedItem as ViewModels.Settings.DefaultVoiceOption)?.Name ?? "null"))} "
+                  + $"模板={(templated ? "有 ItemTemplate" : "无，会显示 ToString")} "
+                  + $"{(templated ? "OK" : "FAIL")}");
+
+        // 模拟在下拉里挑另一个音色：显示文本必须跟着变成名字
+        int before = voice.NarratorVoiceBox.SelectedIndex;
+        voice.NarratorVoiceBox.SelectedIndex = before == 4 ? 5 : 4;
+        await Task.Delay(400);
+        lines.Add($"⑤ 换音色后: 选中={(voice.NarratorVoiceBox.SelectedItem as ViewModels.Settings.DefaultVoiceOption)?.Name ?? "null"} "
+                  + $"VM={panel.NarratorVoiceId} 存储={Settings.SpeechSettings!.NarratorVoiceId} "
+                  + $"{(panel.NarratorVoiceId == Settings.SpeechSettings!.NarratorVoiceId ? "OK" : "FAIL")}");
+        voice.NarratorVoiceBox.SelectedIndex = before;
+        await Task.Delay(300);
 
         SetThemeForProbe("夜间");
         await Task.Delay(300);
         Snap(dir, "15c-settings-voice-night.png");
         SetThemeForProbe("纸白");
         await Task.Delay(200);
+
+        // 还原为系统朗读，后面的探针按默认方式继续
+        panel.IsSystemMode = true;
+        await Task.Delay(300);
 
         Settings.BackToHomeCommand.Execute(null);
         await Task.Delay(200);

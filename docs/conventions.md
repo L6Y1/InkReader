@@ -158,6 +158,10 @@
 
 26. **页签数量变化后要重新核算每个页签的宽度与字号**。抽屉顶部的 `SegBar` 是等分列，第五个页签加入后单个页签从约 68px 降到 55px，图标缩到 14px、文字 12.5px、右间距 4px 才放得下。改动页签数量时，同步检查最右页签的右边界是否越过 `SegBar` 的实际宽度（探针 `diag-tts.txt` 会断言这一项）。
 
+### 下拉框
+
+27. **自定义 `ComboBox` 模板下，`DisplayMemberPath` 对选中项不生效**。隐式样式把模板换成了自己的 `ContentPresenter`，选中项区域拿不到 `DisplayMemberPath` 生成的模板，于是退化成 `object.ToString()`——`record` 类型的项就露出一整串 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }`（BUG-04）。要显示某个字段就用 `ItemTemplate`（`<DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>`），下拉项与选中项共用它。排查时不要读 `ComboBox.Text`：用 `ItemTemplate` 之后它也返回 `ToString()`，判据是 `SelectionBoxItemTemplate` 是否为 null（探针 `diag-voice.txt` 第 ④ 项就是这么判的）。
+
 ## 9. 工程规则
 
 1. **提交前运行完整验证**：`bash tools/verify.sh`，四关全部通过。
