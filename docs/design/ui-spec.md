@@ -189,7 +189,7 @@ hover：封面阴影加深，translateY(-2px)
 | 3 | 控制行   | 34×34 图标按钮：上一句 / 暂停·继续 / 下一句，间距 6；停止按钮靠右（`margin-left:auto`）；暂停·继续为**主按钮**：`--accent-soft` 底 + `--accent` 图标、无边框                                                          |
 | 4 | 语速    | 行高 34；`label 32px + slider + 值 34px 右对齐`（沿用设置行范式），范围 -10…+10、默认 0，即时生效并记忆                                                                                                 |
 | 5 | 角色列表  | 表头 12px `--text2`：`本章角色 · 4`；行高 40：26px 圆形首字头像（`--surface2` 底、`--text2` 字）+ 角色名 12.5 + 音色名 11.5 `--text2`（单行省略）+ 右侧 11px `正在读`                                            |
-| 6 | 音色选择器 | 点角色行**就地展开在行下方**（不弹窗、不新增页签）：搜索框 30 高（占位「搜索音色，如『俏皮』『男声』」）+ 音色项 44 高（名称 12.5 / 元信息 11.5 `--text2`：性别·场景·语言·采样率 / 右侧「试听」26 高描边按钮）；列表最大高 264（6 项），超出在列表内滚动；当前音色右侧显示 11px `当前` |
+| 6 | 音色选择器 | 点角色行**就地展开在行下方**（不弹窗、不新增页签）：搜索框 30 高（占位「搜索音色，如『俏皮』『男声』」）+ 音色项 40 高（名称 12 / 元信息 11 `--text2`：性别·场景·语言·采样率 / 右侧「试听」描边小按钮）；列表**固定高 240（6 项 × 40）**，不足 6 项也留白、不随筛选伸缩，超出在列表内滚动（23 个音色全展开会把整页顶长）；当前音色右侧显示 11px `当前` |
 | 7 | 底注    | 11px `--text2`：`点角色可就地更换音色；修改后从下一句起生效。`                                                                                                                                   |
 
 **当前朗读角色**：`--accent-soft` 行底 + 左侧 2px `--accent` 竖条 + 角色名 / `正在读` 用 `--accent`，头像反白为 `--surface`；高亮同时用底色、竖条和文字色，**不只靠颜色**（夜间主题可辨）。
@@ -209,7 +209,7 @@ hover：封面阴影加深，translateY(-2px)
 
 - 暂停 / 继续共用同一个按钮，不新增按钮；
 - 点角色行 = 展开 / 收起音色选择器，同一时间只展开一个；点音色项立即生效并收起，提示「下一句生效」；
-- 试听单飞：再次点另一个音色的试听会先停掉上一条；试听不写缓存、不计入朗读进度；
+- 试听单飞：再次点另一个音色的试听会先停掉上一条；试听**独占播放器**，正在朗读时点试听会先停止朗读（页签回到「开始朗读」），不再两路声音叠在一起；试听不写缓存、不计入朗读进度；
 - 停止不关闭页签，保留角色列表与当前段位置，便于继续。
 
 **键盘与鼠标**
@@ -355,7 +355,7 @@ hover：封面阴影加深，translateY(-2px)
 | chrome 显隐 | 现有 `PageView` 外层包 `Grid`，DispatcherTimer 2.8s + 鼠标热区判断，动画改 `DoubleAnimation` 透明度                                                                                                                                                                                                                                          |
 | 图标        | `Icons.xaml` 存 `PathGeometry`（24 网格），`PathIcon` 自定义控件                                                                                                                                                                                                                                                                     |
 | 进度条       | 底栏 `Slider` 重模板：细轨 4px、已读段 `AccentBrush` 填充（`Track` 内填充矩形宽 = 轨道宽 × Value/Maximum，绑定 `Value`/`Maximum` 重算）、圆头 thumb、整条热区扩大；拖动中预览、`ValueChanged` 提交时先记录 `dragFromPage` 再 `GoToPage`，跨页则弹出回退 `Button`（`RenderTransform` 淡入，8s `DispatcherTimer` 自隐），点击 `GoToPage(dragFromPage)`；点击轨道由 `PreviewMouseLeftButtonDown` + `Track.ValueFromPoint` 换算落点（原生 `LargeChange` 在 0–100 区间每次只挪 0.1，等于没反应），命中 thumb 时不接管 |
-| 朗读页签（v2.4） | 抽屉第 5 个面板：`ItemsControl` 角色列表（行高 40，`VirtualizingStackPanel`）+ 行下方就地展开的音色 `ListBox`（最大高 264）；控制行复用 `IconButton`；播放交给 `Services/Speech/CloudSpeechService`（NAudio `WaveOutEvent` + 内存流），页签与代码后置不引用数据层 |
+| 朗读页签（v2.4） | 抽屉第 5 个面板：`ItemsControl` 角色列表（行高 40，`VirtualizingStackPanel`）+ 行下方就地展开的音色 `ListBox`（固定高 240，内部滚动）；控制行复用 `IconButton`；播放交给 `Services/Speech/CloudSpeechService`（NAudio `WaveOutEvent` + 内存流），页签与代码后置不引用数据层 |
 | 音色目录（v2.4） | 由语音平台实现提供只读目录（`VoiceCatalog`），界面只按 `VoiceId` 展示与选择，**不硬编码音色 ID**；新增平台或新增音色不改 XAML |
 | 密钥输入（v2.4） | 密码框不双向绑定明文：输入 → `ProtectedData.Protect` → 存 base64；读回只取末 4 位生成 `已保存 · ****xxxx`；不写 toast、不写崩溃日志 |
 | 朗读状态（v2.4） | 视图模型暴露 `IsTtsActive / IsTtsPaused`（系统与云端共用）与 `IsSpeechPlaying / SpeechStageText / HasSpeechError / SpeechErrorText`，并用 `SpeechErrorCanRetry` / `SpeechErrorCanOpenSettings` 决定提示条上的按钮；页签按状态切换卡片、禁用控制行、显示提示条（对应 §3.8 六种状态），不用模态框 |

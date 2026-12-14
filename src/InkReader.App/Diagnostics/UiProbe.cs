@@ -375,8 +375,20 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool stageOk = panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
         bool rowsOk = panel.SpeechRoleList.Items.Count == 3 && role.IsCurrent;
         bool pickerOk = role.IsExpanded && Reader.Speech.Voices.Count == catalog.Voices.Count;
+
+        // 音色选择器固定高 240（6 项）：23 个音色全展开会把整页顶长，筛选后高度也不该跳
+        // 搜索框的 TextBox 模板里也有 ScrollViewer，得从音色 ItemsControl 往上找它所在的那一个
+        var pickerRow = panel.SpeechRoleList.ItemContainerGenerator.ContainerFromIndex(1);
+        var voiceList = FindDescendant<ItemsControl>(pickerRow);
+        double pickerHeight = 0;
+        for (DependencyObject? node = voiceList; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is ScrollViewer scroller) { pickerHeight = scroller.ActualHeight; break; }
+        }
+        bool pickerHeightOk = Math.Abs(pickerHeight - 240) < 1.5;
         lines.Add($"③ 播放态: 状态行=\"{panel.SpeechStageLabel.Text}\" 角色数={panel.SpeechRoleList.Items.Count} "
                   + $"当前角色={role.IsCurrent} 可选音色={Reader.Speech.Voices.Count} "
+                  + $"列表高={pickerHeight:0} {(pickerHeightOk ? "OK" : "FAIL")} "
                   + $"{(stageOk && rowsOk && pickerOk ? "OK" : "FAIL")}");
         Snap(dir, "14b-drawer-tts-playing.png");
 
@@ -741,6 +753,19 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         lines.Add($"restored: page=\"{pageInfo.Text}\" value={slider.Value:0.0}");
 
         File.WriteAllLines(Path.Combine(dir, "diag-bottom.txt"), lines);
+    }
+
+    /// <summary>在视觉子树里找第一个指定类型的子元素（DataTemplate 里的控件没有 x:Name 句柄）。</summary>
+    private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
+    {
+        if (root is null) return null;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T hit) return hit;
+            if (FindDescendant<T>(child) is { } deeper) return deeper;
+        }
+        return null;
     }
 
     /// <summary>node 是否落在 ancestor 的视觉子树里（点命中测试用）。</summary>

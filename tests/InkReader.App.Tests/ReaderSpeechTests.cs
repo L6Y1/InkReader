@@ -155,6 +155,31 @@ public sealed class ReaderSpeechTests : IDisposable
     }
 
     [Fact]
+    public async Task 试听音色会先停掉正在进行的云端朗读()
+    {
+        var player = new BlockingPlayer();
+        var (reader, speech) = await CreateAsync(
+            () => new SpeechServices(new EchoTts(), null, new NoCache()), player);
+        await speech.SetTencentSecretAsync("secret-id", "secret-key");
+        await speech.SetModeAsync(TtsReadMode.Cloud);
+        await reader.OpenBookAsync(_host.WriteBook("语音书"));
+        await reader.SetPagerSpecAsync(TestHost.Spec());
+
+        await reader.ToggleTtsCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => reader.IsTtsActive && player.Played > 0);
+
+        // 试听会先停朗读，再合成并播放样例句：播放器上应先后出现「停止」与第二次播放
+        var trial = reader.TrialVoiceAsync("n");
+        await WaitUntilAsync(() => player.Events.Contains("stop") && player.Played >= 2);
+
+        Assert.False(reader.IsTtsActive);
+        Assert.False(reader.IsTtsPaused);
+
+        player.Release();
+        await trial;
+    }
+
+    [Fact]
     public async Task 系统朗读时不打开朗读页签()
     {
         var (reader, _) = await CreateAsync();

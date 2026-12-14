@@ -469,8 +469,8 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .tts-role.reading .nm{font-weight:600}
 .vp{border:1px solid var(--border);border-radius:8px;background:var(--surface);margin:4px 8px 8px;padding:8px}
 .vp .searchbox{width:100%;height:30px;margin-bottom:6px}
-.vp-list{max-height:264px;overflow-y:auto}
-.vp-item{display:flex;align-items:center;gap:8px;height:44px;padding:0 4px;border-radius:6px}
+.vp-list{height:240px;overflow-y:auto}   /* 固定高 240 = 6 项 × 40，筛选后不跳 */
+.vp-item{display:flex;align-items:center;gap:8px;height:40px;padding:0 4px;border-radius:6px}
 .vp-item:hover{background:var(--surface2)}
 .vp-item .vi{flex:1;min-width:0;font-size:12.5px}
 .vp-item .vi i{display:block;font-style:normal;font-size:11.5px;color:var(--text2);margin-top:1px}
@@ -1325,7 +1325,14 @@ function ttsTogglePlay(){
 }
 $('ttsRoles').addEventListener('click', e=>{
   const aud = e.target.closest('[data-aud]');
-  if(aud){ const v = voiceOf(aud.dataset.aud); toast(`试听：${v.n} · ${v.d}`); return; }
+  if(aud){
+    const v = voiceOf(aud.dataset.aud);
+    // 试听独占播放器：正在朗读就先停下，别和正文叠在一起
+    let note = '';
+    if(ttsPlaying && !ttsStopped){ ttsPlaying = false; ttsStopped = true; renderTts(); note = ' · 已停止朗读'; }
+    toast(`试听：${v.n} · ${v.d}${note}`);
+    return;
+  }
   const item = e.target.closest('.vp-item');
   if(item){
     const i = openRole, vid = item.dataset.vi;

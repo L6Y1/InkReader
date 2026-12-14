@@ -1028,10 +1028,15 @@ public partial class ReaderViewModel : ObservableObject
         _messenger.Send(new Messages.Toast("音色已更新，下一句生效"));
     }
 
-    /// <summary>试听一个音色：合成一句样例播放，不改变任何映射。</summary>
+    /// <summary>试听一个音色：合成一句样例播放，不改变任何映射。正在云端朗读时先停下。</summary>
     public async Task TrialVoiceAsync(string voiceId)
     {
         if (_speechSettings is null) return;
+
+        // 试听要独占播放器：云端朗读还挂在同一句的 PlayAsync 上，不停下来就会两路叠音，
+        // 也分不清听到的是试听还是正文。停下后要不要接着读由用户自己决定。
+        if (_cloud is not null) StopTts();
+
         try
         {
             ClearSpeechError();

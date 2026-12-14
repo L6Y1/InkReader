@@ -298,40 +298,44 @@
                                             </TextBlock>
                                         </Grid>
                                     </Border>
-                                    <ItemsControl ItemsSource="{Binding DataContext.Speech.Voices, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Height="40" CornerRadius="6" Background="Transparent" Cursor="Hand">
-                                                    <Border.InputBindings>
-                                                        <MouseBinding MouseAction="LeftClick"
-                                                                      Command="{Binding DataContext.Speech.SelectVoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                      CommandParameter="{Binding}"/>
-                                                    </Border.InputBindings>
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Name}" FontSize="12"
-                                                                       Foreground="{DynamicResource Ink.Text}"/>
-                                                            <TextBlock Text="{Binding Description}" FontSize="11"
-                                                                       Foreground="{DynamicResource Ink.Text2}"/>
-                                                        </StackPanel>
-                                                        <TextBlock Grid.Column="1" Text="当前" FontSize="10.5"
-                                                                   Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                   Foreground="{DynamicResource Ink.Accent}"
-                                                                   Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                                        <Button Grid.Column="2" Content="试听" FontSize="11"
-                                                                Style="{StaticResource SoftButton}"
-                                                                Command="{Binding DataContext.Speech.TrialVoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}"/>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                    <!-- 固定高度：23 个音色全展开会把整页顶长，筛选后高度也不该跳动 -->
+                                    <ScrollViewer Height="240" VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{Binding DataContext.Speech.Voices, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Height="40" CornerRadius="6" Background="Transparent" Cursor="Hand">
+                                                        <Border.InputBindings>
+                                                            <MouseBinding MouseAction="LeftClick"
+                                                                          Command="{Binding DataContext.Speech.SelectVoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                          CommandParameter="{Binding}"/>
+                                                        </Border.InputBindings>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Name}" FontSize="12"
+                                                                           Foreground="{DynamicResource Ink.Text}"/>
+                                                                <TextBlock Text="{Binding Description}" FontSize="11"
+                                                                           Foreground="{DynamicResource Ink.Text2}"/>
+                                                            </StackPanel>
+                                                            <TextBlock Grid.Column="1" Text="当前" FontSize="10.5"
+                                                                       Margin="0,0,8,0" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource Ink.Accent}"
+                                                                       Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                                                            <Button Grid.Column="2" Content="试听" FontSize="11"
+                                                                    Style="{StaticResource SoftButton}"
+                                                                    Command="{Binding DataContext.Speech.TrialVoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

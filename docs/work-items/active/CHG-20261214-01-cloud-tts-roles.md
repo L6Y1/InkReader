@@ -270,7 +270,7 @@ public interface ITextAnalysisProvider
 
 ### 自动化验证结果（2026-12-14）
 
-- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**313 个测试全部通过**（Core 84、Data 16、Speech 65、App 148）；探针 10 个诊断文件无 `FAIL`，正式数据库与缓存未被修改。
+- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**314 个测试全部通过**（Core 84、Data 16、Speech 65、App 149）；探针 10 个诊断文件无 `FAIL`，正式数据库与缓存未被修改。
 - 新增探针断言：抽屉 5 页签不截断、朗读面板播放态结构、音色选择器与目录等长、未配置时提示条与「打开设置」；设置 · 朗读面板的模式分组、默认音色项与目录等长、4 个预设项、密钥掩码行。
 - 走查截图：`artifacts/verify/14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`、`15b-settings-voice-service.png`、`15c-settings-voice-night.png`。
 
@@ -392,6 +392,14 @@ public interface ITextAnalysisProvider
 3. 跳页后点「回到拖动前的位置」：预期目标页没有单字底色；
 4. 打开书签页签、点一条书签：预期跳到书签位置后没有单字底色；
 5. 打开朗读并让它跨页跟随：预期自动翻到的页没有单字底色。高亮只应出现在搜索命中与朗读句上。
+
+
+### 场景 N：音色选择器与试听（BUG-07 / BUG-08 复验）
+
+1. 打开朗读页签，点任意角色行展开音色选择器：预期选择器高度固定（约 6 行），列表内部滚动，不会把页签顶到很长；
+2. 在搜索框输入「云」把列表筛到几项：预期选择器高度不变，不跟着收缩；
+3. 清空搜索、点某个音色的「试听」：预期正文朗读立即停止（页签回到「开始朗读」），随后只听到这一句试听；
+4. 再点另一个音色的「试听」：预期上一条试听被截断，只播新的这一条。
 
 
 ## 缺陷记录
@@ -536,6 +544,53 @@ public interface ITextAnalysisProvider
 
 验证：
 `ReaderSessionTests` 新增两条——`SeekToOffset_WithoutHighlightLength_DoesNotHighlight`、`SeekToOffset_WithZeroHighlightLength_DoesNotHighlight`，修复前都读到 `HighlightStart = 50 / HighlightLength = 1`，修复后为 `-1 / 0`；`ReaderViewModelTests.OpenBook_Again_ResumesSavedPosition` 与 `JumpToBookmarkCommand_SeeksToBookmark` 补断言，恢复进度、跳书签后都不得留高亮。探针 `diag.txt` 增记 `highlight=-1/0`。顺带把 `CloudSpeechTests.WaitUntilAsync` 的超时从 3 秒放宽到 10 秒（全量验证时四个测试程序集并行，3 秒在负载下偶发超时，非功能问题）。`bash tools/verify.sh` 四关全绿，302 个测试通过。
+
+状态：已修复，待用户复验
+
+## BUG-07
+
+复现：
+1. 开始 AI 分角色朗读，打开朗读页签；
+2. 点任意角色行，展开就地音色选择器；
+3. 在搜索框里输入「云」或换关键字。
+
+实际：
+音色目录补到 23 个后，展开选择器会把 23 项全部排开（近千像素高），整个页签被顶得很长、要滚很久才能看到下一个角色；输入关键字筛选后列表变短，选择器高度又跟着跳一下。
+
+期望：
+选择器高度固定（6 项），音色多的时候在列表内滚动；筛选只换内容，不换高度。
+
+根因：
+`SpeechPanelView.xaml` 里音色 `ItemsControl` 直接放在 `StackPanel` 中，没有任何高度约束，行高 40 × 23 项 = 920px。规范 §3.8 原本写的「列表最大高 264」在实现时只落到了原型，XAML 没落地。
+
+改动：
+把 `ItemsControl` 包进 `ScrollViewer Height="240" VerticalScrollBarVisibility="Auto"`（6 项 × 40），选择器整体高度从此固定；`docs/design/ui-spec.md` §3.8 的「最大高 264」改为「固定高 240（6 项 × 40），不足 6 项也留白」，原型 `.vp-list` 同步为 `height:240`、音色项 44 → 40。
+
+验证：
+探针 `diag-tts.txt` 第 ③ 项新增「列表高」断言：DataTemplate 里的控件没有 `x:Name`，用 `FindDescendant<ScrollViewer>` 取到列表的 `ActualHeight`，要求 240（±1.5），写入 `列表高=240 OK`，截图 `14b-drawer-tts-playing.png`。
+
+状态：已修复，待用户复验
+
+## BUG-08
+
+复现：
+1. 开始 AI 分角色朗读（正在出声）；
+2. 点角色行展开音色选择器，点任意音色的「试听」。
+
+实际：
+试听音频和正文朗读同时播放，两层人声叠在一起；再点停止还会留下一段试听的声音。
+
+期望：
+试听时只有试听这一路声音。正在朗读就先停止朗读，试听结束后由用户决定要不要接着读。
+
+根因：
+试听和朗读共用同一个播放器：`CloudSpeechService` 由 `ReaderViewModel.EnsurePlayer()` 注入，试听走 `EnsurePlayer().PlayAsync(...)`，是同一个 `IAudioPlayer`。`TrialVoiceAsync` 直接合成并播放，没有先停朗读，而上句的 `PlayAsync` 还挂在播放器上，于是两路音频互相插队。
+
+改动：
+`ReaderViewModel.TrialVoiceAsync` 在读取设置后先判断 `_cloud is not null`（云端朗读进行中或已暂停），是则调用 `StopTts()`：取消本轮 CTS、停播放器、`IsTtsActive` / `IsTtsPaused` 归位，再合成并播放试听。原型试听按钮同步：播放中点试听会先切到「已停止」，提示里带上「已停止朗读」。
+
+验证：
+新增 `ReaderSpeechTests.试听音色会先停掉正在进行的云端朗读`：假平台 + 阻塞式假播放器，先启动朗读并等到播放器真的在播，再调 `TrialVoiceAsync`，断言播放器收到 `stop`、第二次播放开始、`IsTtsActive` 与 `IsTtsPaused` 都为 false。修复前该用例卡在等待 `stop` 上超时。App 测试 149 个全过。
 
 状态：已修复，待用户复验
 
