@@ -48,8 +48,9 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
     /// <summary>
     /// 含模型名与提示词版本，任一变化缓存自然失效。
     /// v2 起要求逐个角色判断性别与年龄（v1 的分析结果大量是「未知」），旧缓存不能再拿来用。
+    /// v3 起分段定位忽略空白差异：v2 缓存里的位置大量是 -1，选中的位置根本对不上句子。
     /// </summary>
-    public string Id => $"openai-compatible:v2:{_options.Model}";
+    public string Id => $"openai-compatible:v3:{_options.Model}";
 
     public string DisplayName => "AI 分角色分析";
 
@@ -174,19 +175,89 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         return new SpeechScript(roles, Locate(chapterText, rawSegments));
     }
 
-    /// <summary>按顺序回填每段在原文中的起始位置；找不到时置 -1（不跟随翻页，但照样朗读）。</summary>
+    /// <summary>
+    /// 按顺序回填每段在原文中的起始位置。
+    /// 模型返回的正文经常和原文差在空白上（段首缩进被吃掉、段间少一个换行、行尾多一个空格），
+    /// 逐字比较一失败整段就成了「位置未知」，起读点与翻页跟随随之失效（12-14「从这里开始听」从章首读的根因）。
+    /// 所以比较时两边都去掉空白，再把命中位置映射回原文字符下标。
+    /// 仍然找不到（模型改了字）才置 -1：不跟随翻页，但照样朗读。
+    /// </summary>
     private static SpeechSegment[] Locate(string chapterText, (string Speaker, string Text)[] segments)
     {
+        (string Text, int[] Raw) normalized = NormalizeForMatch(chapterText);
         var result = new List<SpeechSegment>(segments.Length);
         int cursor = 0;
+
         foreach (var (speaker, text) in segments)
         {
-            int index = chapterText.IndexOf(text, cursor, StringComparison.Ordinal);
-            if (index < 0) index = chapterText.IndexOf(text, StringComparison.Ordinal);
-            result.Add(new SpeechSegment(speaker, text, index));
-            if (index >= 0) cursor = index + text.Length;
+            string key = StripWhitespace(text);
+            int hit = -1;
+            int matched = 0;
+
+            if (key.Length > 0)
+            {
+                // 先按顺序往后找（FindForward 内部落空会回退到从头找一次）
+                hit = FindForward(normalized.Text, key, cursor);
+                matched = key.Length;
+
+                // 模型改动了段中或段尾的字：用最长的「段首片段」定位，起点仍然对得上
+                if (hit < 0 && key.Length > MinimumAnchor)
+                {
+                    for (int len = Math.Min(key.Length - 1, MaximumAnchor); len >= MinimumAnchor; len--)
+                    {
+                        int probe = FindForward(normalized.Text, key[..len], cursor);
+                        if (probe < 0) continue;
+                        hit = probe;
+                        matched = len;
+                        break;
+                    }
+                }
+            }
+
+            // 归一化串上的命中位置 → 原文下标；起点取该段第一个非空白字符
+            int offset = hit >= 0 ? normalized.Raw[hit] : -1;
+            result.Add(new SpeechSegment(speaker, text, offset));
+            if (hit >= 0) cursor = Math.Min(hit + matched, normalized.Text.Length);
         }
+
         return result.ToArray();
+    }
+
+    /// <summary>模型改写后半段时，用段首这么多个字定位：短于这个长度容易在别处误命中。</summary>
+    private const int MinimumAnchor = 6;
+
+    /// <summary>段首定位最多取这么多个字，再长就只是在做一次全文比较。</summary>
+    private const int MaximumAnchor = 24;
+
+    /// <summary>从 <paramref name="from"/> 开始找；找不到再从 0 找一次。返回归一化串上的下标。</summary>
+    private static int FindForward(string text, string key, int from)
+    {
+        if (key.Length == 0 || text.Length == 0) return -1;
+        int start = Math.Clamp(from, 0, text.Length);
+        int index = start < text.Length ? text.IndexOf(key, start, StringComparison.Ordinal) : -1;
+        return index >= 0 || start == 0 ? index : text.IndexOf(key, StringComparison.Ordinal);
+    }
+
+    /// <summary>去掉所有空白字符，并记下每个保留字符在原文中的下标。</summary>
+    private static (string Text, int[] Raw) NormalizeForMatch(string text)
+    {
+        var chars = new List<char>(text.Length);
+        var map = new List<int>(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsWhiteSpace(text[i])) continue;
+            chars.Add(text[i]);
+            map.Add(i);
+        }
+        return (new string(chars.ToArray()), map.ToArray());
+    }
+
+    private static string StripWhitespace(string text)
+    {
+        var chars = new List<char>(text.Length);
+        foreach (char c in text)
+            if (!char.IsWhiteSpace(c)) chars.Add(c);
+        return new string(chars.ToArray());
     }
 
     private static string NormalizeSpeaker(string? speaker)

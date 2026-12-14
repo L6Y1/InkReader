@@ -174,6 +174,15 @@ public partial class ReaderViewModel : ObservableObject
 
     // ---- 朗读 ----
 
+    /// <summary>
+    /// 这一次朗读的起点（全局字符偏移）。null = 从当前页第一句开始（顶栏喇叭的默认行为）；
+    /// 选中文字「从这里开始听」会把它设成选区起点，读起来之后立刻清空，下一次点击仍按默认走。
+    /// </summary>
+    private long? _speechStartGlobal;
+
+    /// <summary>最近一次朗读实际使用的起点（测试与探针观察用；默认 = 当前页起点）。</summary>
+    internal long LastSpeechStart { get; private set; }
+
     [ObservableProperty]
     private bool _isTtsActive;
 
@@ -752,6 +761,28 @@ public partial class ReaderViewModel : ObservableObject
     }
 
     /// <summary>
+    /// 从页面里某个字符位置开始朗读（选中文字 → 右键「从这里开始听」）。
+    /// 正在读就先停再起一轮；起点交给启动路径消费：系统朗读裁掉页内前半段，
+    /// 云端朗读按句找到包含该位置的句子。下一次点顶栏喇叭仍是「当前页第一句」。
+    /// </summary>
+    public async Task StartSpeechFromAsync(long globalOffset)
+    {
+        if (!Session.IsOpen) return;
+
+        if (_ttsActive) StopTts();
+        _speechStartGlobal = Math.Max(0, globalOffset);
+        await ToggleTtsAsync();
+    }
+
+    /// <summary>按全局起点裁掉页内前半段（系统朗读从选中处开口）。页外或页首返回原文。</summary>
+    internal static string TrimToStart(string pageText, long pageGlobal, long startGlobal)
+    {
+        if (string.IsNullOrEmpty(pageText)) return pageText;
+        int local = (int)Math.Clamp(startGlobal - pageGlobal, 0, pageText.Length);
+        return pageText[local..];
+    }
+
+    /// <summary>
     /// 正在进行的朗读循环。命令本身只负责启动和停止，不能 await 整个循环：
     /// AsyncRelayCommand 在执行期间 CanExecute 为 false，顶栏的朗读按钮会被禁用，
     /// 用户没法再点一次停止。任务留在这里，供测试和探针对齐时序。
@@ -791,10 +822,21 @@ public partial class ReaderViewModel : ObservableObject
 
     private async Task TtsReadLoopAsync(CancellationToken ct)
     {
+        // 起点只对第一页生效：顶栏喇叭没有指定起点，就是「当前页第一句」
+        long? startGlobal = _speechStartGlobal;
+        _speechStartGlobal = null;
+        LastSpeechStart = startGlobal ?? Session.Current?.GlobalOffset ?? 0;
+
         while (!ct.IsCancellationRequested && _ttsActive && Session.IsOpen)
         {
             string text = Session.CurrentPageText();
             if (text.Length == 0) break;
+
+            if (startGlobal is { } start && Session.Current is { } page)
+            {
+                text = TrimToStart(text, page.GlobalOffset, start);
+                startGlobal = null;
+            }
 
             await _tts.SpeakUntilEndAsync(text, ct);
             if (ct.IsCancellationRequested || !_ttsActive) break;
@@ -814,6 +856,10 @@ public partial class ReaderViewModel : ObservableObject
     /// <summary>AI 分角色朗读：按章分析 → 切片 → 逐句合成播放；读完一章自动进入下一章。</summary>
     private async Task StartCloudReadingAsync()
     {
+        // 先把起点消费掉：这一轮无论能不能读起来（没开书、没填密钥），都不该把起点留给下一次
+        long? pendingStart = _speechStartGlobal;
+        _speechStartGlobal = null;
+
         if (_speechSettings is null || Session.Book is not { } book)
         {
             IsTtsActive = false;
@@ -838,6 +884,12 @@ public partial class ReaderViewModel : ObservableObject
         var ct = cts.Token;
         CloudSpeechService? cloud = null;
 
+        // 起点与章节在第一个 await 之前取下来：分析/读库要几百毫秒，这期间用户可能又翻了页，
+        // 晚取就会把「上次选中的位置」当成这一轮的起点
+        int startChapter = Session.ChapterIndex;
+        long startGlobal = pendingStart ?? Session.Current?.GlobalOffset ?? 0;
+        LastSpeechStart = startGlobal;
+
         try
         {
             var services = _speechSettings.CreateServices();
@@ -850,8 +902,6 @@ public partial class ReaderViewModel : ObservableObject
                 await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
             var knownRoles = new List<string>();
 
-            int startChapter = Session.ChapterIndex;
-            long startGlobal = Session.Current?.GlobalOffset ?? 0;
             int chapterCount = Session.Chapters.Count;
 
             for (int chapter = startChapter; chapter < chapterCount; chapter++)
@@ -924,14 +974,35 @@ public partial class ReaderViewModel : ObservableObject
         }
     }
 
-    /// <summary>当前页第一句在队列里的位置：取第一句「结束位置越过当前页起点」的句子。</summary>
+    /// <summary>
+    /// 起点位置在队列里的位置：第一句「结束位置越过起点」的句子。
+    /// 偏移未知（-1，模型改了字、定位失败）的句子不能当作命中：老写法一遇到 -1 就返回第 0 句，
+    /// 「从这里开始听」于是永远从本章第一句读起（12-14 的线上现象）。
+    /// 起点在第一个已知段之前（含页首）时仍从第一句读——宁可重读，也不要把开头几句跳掉。
+    /// </summary>
     private static int FindStartLine(IReadOnlyList<SpokenLine> lines, long localOffset)
     {
+        int firstKnown = -1;
         for (int i = 0; i < lines.Count; i++)
         {
-            if (lines[i].EndOffset < 0 || lines[i].EndOffset > localOffset) return i;
+            if (lines[i].ChapterOffset < 0) continue;
+            firstKnown = i;
+            break;
         }
-        return lines.Count;
+
+        // 全章都没有可用位置：只能从第一句读
+        if (firstKnown < 0) return 0;
+        // 起点落在第一个已知段之前：无法证明前面那些未知段在起点之后，从第一句读
+        if (localOffset < lines[firstKnown].ChapterOffset) return 0;
+
+        int reached = firstKnown;
+        for (int i = firstKnown; i < lines.Count; i++)
+        {
+            if (lines[i].ChapterOffset < 0) continue;
+            if (lines[i].EndOffset > localOffset) return i;
+            reached = i + 1;                                // 已知段都在起点之前 → 下一句
+        }
+        return Math.Min(reached, lines.Count);
     }
 
     /// <summary>播放进度变化：更新卡片，并把页码跟到当前句所在页（只前进，不回退重读）。</summary>
@@ -957,9 +1028,8 @@ public partial class ReaderViewModel : ObservableObject
             if (Session.Current is not { } page || page.ChapterIndex != chapter) return;
 
             long global = Session.Chapters[chapter].CharOffset + line.ChapterOffset;
-            long pageStart = page.GlobalOffset;
-            long pageEnd = pageStart + page.Slice.Text.Length;
-            if (global >= pageStart && global < pageEnd) return;
+            if (!ShouldFollowLine(global, page.GlobalOffset + page.Slice.Text.Length))
+                return;
 
             HideJumpBack();
             await Session.SeekToOffsetAsync(global);
@@ -969,6 +1039,15 @@ public partial class ReaderViewModel : ObservableObject
             App.WriteCrashLog("SpeechFollow", ex);
         }
     }
+
+    /// <summary>
+    /// 朗读跟随只在「这一句已经越过当前页末尾」时翻页，绝不往回拽。
+    /// 老写法是「这一句不在当前页就跳」——于是用户翻到别的页后，下一句一开口就把页面拉回原处，
+    /// 这时再点顶栏朗读，用的就是被拉回的那一页，看起来像「没有从当前页开始读」（12-14 复验）。
+    /// 越过页末才跟随，同时满足两件事：朗读自己推进时翻页；用户往后或往前翻时页面都留在用户手上。
+    /// </summary>
+    internal static bool ShouldFollowLine(long lineGlobal, long pageEnd)
+        => lineGlobal >= pageEnd;
 
     [RelayCommand]
     private void ToggleTtsPause()
@@ -1090,6 +1169,9 @@ public partial class ReaderViewModel : ObservableObject
 
     private void StopTts()
     {
+        // 起点是「这一次起读」的，停止就作废：留着会让下一次点顶栏沿用上次选中的位置
+        _speechStartGlobal = null;
+
         // CTS 由正在跑的那一轮循环在 finally 里释放：这里只取消并断开引用，
         // 避免在还有 await 挂着的时候就把 CTS 释放掉。
         _cloudCts?.Cancel();

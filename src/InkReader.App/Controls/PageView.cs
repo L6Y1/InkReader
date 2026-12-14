@@ -211,6 +211,164 @@ public sealed class PageView : Control
         set => SetValue(HighlightBrushProperty, value);
     }
 
+    // ---- 选中文字（规范 v2.5 §3.10）：拖选后右键「从这里开始听」 ----
+
+    /// <summary>选中区起点（页内源坐标，-1 表示没有选中）。</summary>
+    public static readonly DependencyProperty SelectionStartProperty = DependencyProperty.Register(
+        nameof(SelectionStart), typeof(int), typeof(PageView),
+        new FrameworkPropertyMetadata(-1, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public int SelectionStart
+    {
+        get => (int)GetValue(SelectionStartProperty);
+        set => SetValue(SelectionStartProperty, value);
+    }
+
+    public static readonly DependencyProperty SelectionLengthProperty = DependencyProperty.Register(
+        nameof(SelectionLength), typeof(int), typeof(PageView),
+        new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public int SelectionLength
+    {
+        get => (int)GetValue(SelectionLengthProperty);
+        set => SetValue(SelectionLengthProperty, value);
+    }
+
+    /// <summary>选中底色：比搜索命中的 HighlightBrush 重一档，两种底色不混。</summary>
+    public static readonly DependencyProperty SelectionBrushProperty = DependencyProperty.Register(
+        nameof(SelectionBrush), typeof(Brush), typeof(PageView),
+        new FrameworkPropertyMetadata(new SolidColorBrush(Color.FromArgb(0x3D, 0xC2, 0x4E, 0x32)),
+            FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public Brush SelectionBrush
+    {
+        get => (Brush)GetValue(SelectionBrushProperty);
+        set => SetValue(SelectionBrushProperty, value);
+    }
+
+    /// <summary>是否有选中内容（右键菜单只在这种情况下出现）。</summary>
+    public bool HasSelection => SelectionStart >= 0 && SelectionLength > 0;
+
+    /// <summary>页面里的一段视觉行：行、行首 x、行顶 y（绘制与命中测试共用一套几何）。</summary>
+    private readonly record struct LineBox(VisualLine Line, double X, double Y);
+
+    /// <summary>设置选中区（页内源坐标）；长度为 0 等于取消选中。</summary>
+    public void SetSelection(int start, int length)
+    {
+        SelectionStart = length > 0 ? Math.Max(0, start) : -1;
+        SelectionLength = Math.Max(0, length);
+    }
+
+    public void ClearSelection()
+    {
+        if (SelectionStart < 0 && SelectionLength == 0) return;
+        SelectionStart = -1;
+        SelectionLength = 0;
+    }
+
+    /// <summary>右键落点是否在选中区内（决定弹出「从这里开始听」还是清掉选中）。</summary>
+    public bool IsInSelection(int sourceIndex)
+        => HasSelection && sourceIndex >= SelectionStart && sourceIndex < SelectionStart + SelectionLength;
+
+    /// <summary>
+    /// 把页内一点换算成源坐标下标（拖选与右键命中都走这里）。
+    /// 只在渲染行路径（PageLines）下有效；落在正文区域之外返回 false。
+    /// </summary>
+    public bool TryHitText(Point point, out int sourceIndex)
+    {
+        sourceIndex = -1;
+        if (PageLines is not { Count: > 0 } lines) return false;
+        if (ActualWidth <= 0 || ActualHeight <= 0) return false;
+        EnsureLayout();
+        if (_typeface is null) return false;
+
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double padT = PagePadding.Top + HeaderReserve(dpi);
+        double bottom = ActualHeight - PagePadding.Bottom;
+        if (point.Y < padT || point.Y >= bottom) return false;
+
+        foreach (var box in LayoutBoxes(lines, ContentLeft, padT, bottom))
+        {
+            if (point.Y < box.Y || point.Y >= box.Y + _lineHeight) continue;
+            sourceIndex = box.Line.SourceStart + CharIndexAt(box, point.X, dpi);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>诊断与测试：一段文字在当前版心字体下的宽度（与绘制、折行同口径）。</summary>
+    internal double MeasureWidth(string text)
+    {
+        EnsureLayout();
+        if (_typeface is null || string.IsNullOrEmpty(text)) return 0;
+        return TextLayoutEngine.Measure(text, _typeface, FontSize,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip, _letterSpacing);
+    }
+
+    /// <summary>
+    /// 选中区在控件内的包围盒（没有选中时为 <see cref="Rect.Empty"/>）：
+    /// 「从这里开始听」按钮靠它决定浮在选区上方还是下方。
+    /// </summary>
+    internal Rect SelectionBounds
+    {
+        get
+        {
+            if (PageLines is not { Count: > 0 } lines || !HasSelection) return Rect.Empty;
+            EnsureLayout();
+            if (_typeface is null) return Rect.Empty;
+
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            double padT = TextAreaTop;
+            double bottom = ActualHeight - PagePadding.Bottom;
+
+            Rect bounds = Rect.Empty;
+            foreach (var box in LayoutBoxes(lines, ContentLeft, padT, bottom))
+            {
+                int lineStart = box.Line.SourceStart;
+                int lineEnd = lineStart + box.Line.Text.Length;
+                int ovStart = Math.Max(SelectionStart, lineStart);
+                int ovEnd = Math.Min(SelectionStart + SelectionLength, lineEnd);
+                if (ovStart >= ovEnd) continue;
+
+                int prefix = ovStart - lineStart;
+                int ovLen = ovEnd - ovStart;
+                double offsetX = prefix > 0
+                    ? TextLayoutEngine.Measure(box.Line.Text.Substring(0, prefix), _typeface, FontSize, dpi, _letterSpacing)
+                    : 0;
+                double width = TextLayoutEngine.Measure(box.Line.Text.Substring(prefix, ovLen), _typeface, FontSize, dpi)
+                               + Math.Max(0, ovLen - 1) * _letterSpacing;
+                var run = new Rect(box.X + offsetX, box.Y, width, _lineHeight);
+                bounds = bounds.IsEmpty ? run : Rect.Union(bounds, run);
+            }
+            return bounds;
+        }
+    }
+
+    /// <summary>诊断与测试：正文区左上角（版心左边界 / 首行行顶，与绘制同口径）。</summary>
+    internal double TextAreaLeft => ContentLeft;
+
+    internal double TextAreaTop
+    {
+        get
+        {
+            EnsureLayout();
+            return PagePadding.Top + HeaderReserve(VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        }
+    }
+
+    /// <summary>选中区覆盖的文字（页内切片文本的一段）。</summary>
+    public string SelectedText
+    {
+        get
+        {
+            string text = PageText ?? string.Empty;
+            if (!HasSelection) return string.Empty;
+            int start = Math.Clamp(SelectionStart, 0, text.Length);
+            int length = Math.Clamp(SelectionLength, 0, text.Length - start);
+            return text.Substring(start, length);
+        }
+    }
+
     private static void OnLayoutInvalidated(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var view = (PageView)d;
@@ -249,53 +407,71 @@ public sealed class PageView : Control
         EnsureLayout();
         if (_typeface == null) return;
 
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
         // 章标题（思源宋 · 1.25 倍字号 · 下方 1.6em 留白）
         if (!string.IsNullOrEmpty(HeaderText))
         {
-            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             double headerSize = FontSize * 1.25;
             var displayTypeface = new Typeface(DisplayFontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-            double titleH = TextLayoutEngine.SampleLineHeight(displayTypeface, headerSize, dpi);
             var hft = TextLayoutEngine.Create(HeaderText, displayTypeface, headerSize, dpi, Foreground ?? Brushes.Black);
             dc.DrawText(hft, new Point(ContentLeft, padT));
-            padT += titleH + FontSize * 1.6;
-            maxH -= titleH + FontSize * 1.6;
+            double reserve = HeaderReserve(dpi);
+            padT += reserve;
+            maxH -= reserve;
         }
 
         if (PageLines is { Count: > 0 } lines)
-            RenderFromLines(dc, lines, ContentLeft, padT, maxH);
-        else
-            RenderFromText(dc, ContentLeft, padT, maxW, maxH);
-    }
-
-    private void RenderFromLines(DrawingContext dc, IReadOnlyList<VisualLine> lines,
-        double padL, double padT, double maxH)
-    {
-        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var brush = Foreground ?? Brushes.Black;
-        double y = padT;
-
-        foreach (var line in lines)
         {
-            if (y + _lineHeight > padT + maxH) break;
-            double x = padL + line.Indent;
-            DrawHighlight(dc, line, x, y, dpi);
-            DrawLine(dc, line.Text, x, y, dpi, brush);
-            y += _lineHeight;
-            if (line.ParagraphEnd) y += _paragraphGap;
+            var brush = Foreground ?? Brushes.Black;
+            foreach (var box in LayoutBoxes(lines, ContentLeft, padT, padT + maxH))
+            {
+                // 先选中底色、再命中高亮、最后文字：两种底色都不压字
+                DrawRunBackground(dc, box, SelectionStart, SelectionLength, SelectionBrush, dpi);
+                DrawRunBackground(dc, box, HighlightStart, HighlightLength, HighlightBrush, dpi);
+                DrawLine(dc, box.Line.Text, box.X, box.Y, dpi, brush);
+            }
+        }
+        else
+        {
+            RenderFromText(dc, ContentLeft, padT, maxW, maxH);
         }
     }
 
-    /// <summary>按源坐标计算命中区间在本行内的部分并画底色。</summary>
-    private void DrawHighlight(DrawingContext dc, VisualLine line, double x, double y, double dpi)
+    /// <summary>章标题占用的高度（标题行高 + 1.6em 留白）：绘制与命中测试同口径。</summary>
+    private double HeaderReserve(double dpi)
     {
-        int hs = HighlightStart;
-        if (hs < 0 || HighlightLength <= 0) return;
+        if (string.IsNullOrEmpty(HeaderText)) return 0;
+        var displayTypeface = new Typeface(DisplayFontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        return TextLayoutEngine.SampleLineHeight(displayTypeface, FontSize * 1.25, dpi)
+               + FontSize * 1.6;
+    }
 
-        int lineStart = line.SourceStart;
-        int lineEnd = lineStart + line.Text.Length;
-        int ovStart = Math.Max(hs, lineStart);
-        int ovEnd = Math.Min(hs + HighlightLength, lineEnd);
+    /// <summary>视觉行 → 行框（含缩进与段间距）。绘制与命中测试都必须用这一套坐标。</summary>
+    private List<LineBox> LayoutBoxes(IReadOnlyList<VisualLine> lines, double padL, double padT, double bottom)
+    {
+        var boxes = new List<LineBox>(lines.Count);
+        double y = padT;
+        foreach (var line in lines)
+        {
+            if (y + _lineHeight > bottom) break;
+            boxes.Add(new LineBox(line, padL + line.Indent, y));
+            y += _lineHeight;
+            if (line.ParagraphEnd) y += _paragraphGap;
+        }
+        return boxes;
+    }
+
+    /// <summary>按源坐标计算命中区间在本行内的部分并画底色（高亮与选中共用）。</summary>
+    private void DrawRunBackground(DrawingContext dc, LineBox box, int start, int length, Brush? brush, double dpi)
+    {
+        if (brush is null || start < 0 || length <= 0) return;
+
+        string text = box.Line.Text;
+        int lineStart = box.Line.SourceStart;
+        int lineEnd = lineStart + text.Length;
+        int ovStart = Math.Max(start, lineStart);
+        int ovEnd = Math.Min(start + length, lineEnd);
         if (ovStart >= ovEnd) return;
 
         int prefix = ovStart - lineStart;
@@ -303,14 +479,29 @@ public sealed class PageView : Control
         // 字距路径：前缀推进 = 自然宽 + 前缀字符数 × 字距（与 DrawLine 的推进一致）；
         // 命中宽度不含末字符的追加字距（视觉上底色贴住最后一个字形即可）
         double offsetX = prefix > 0
-            ? TextLayoutEngine.Measure(line.Text.Substring(0, prefix), _typeface!, FontSize, dpi, _letterSpacing)
+            ? TextLayoutEngine.Measure(text.Substring(0, prefix), _typeface!, FontSize, dpi, _letterSpacing)
             : 0;
-        double width = TextLayoutEngine.Measure(
-            line.Text.Substring(prefix, ovLen), _typeface!, FontSize, dpi)
+        double width = TextLayoutEngine.Measure(text.Substring(prefix, ovLen), _typeface!, FontSize, dpi)
                       + Math.Max(0, ovLen - 1) * _letterSpacing;
 
-        dc.DrawRoundedRectangle(HighlightBrush, null,
-            new Rect(x + offsetX, y + 1.5, width, _lineHeight - 3), 3, 3);
+        dc.DrawRoundedRectangle(brush, null,
+            new Rect(box.X + offsetX, box.Y + 1.5, width, _lineHeight - 3), 3, 3);
+    }
+
+    /// <summary>点在一行内 → 该行第几个字（按半字宽取最近的字缝）。</summary>
+    private int CharIndexAt(LineBox box, double x, double dpi)
+    {
+        string text = box.Line.Text;
+        if (x <= box.X) return 0;
+
+        double acc = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            double w = TextLayoutEngine.Measure(text[i].ToString(), _typeface!, FontSize, dpi) + _letterSpacing;
+            if (x < box.X + acc + w / 2) return i;
+            acc += w;
+        }
+        return text.Length;
     }
 
     private void RenderFromText(DrawingContext dc, double padL, double padT, double maxW, double maxH)
@@ -349,7 +540,9 @@ public sealed class PageView : Control
                 if (y + _lineHeight > padT + maxH) { overflow = true; break; }
                 double x = padL + line.Indent;
                 var mapped = new VisualLine(line.Text, offset + line.SourceStart, line.Indent);
-                DrawHighlight(dc, mapped, x, y, dpi);
+                var box = new LineBox(mapped, x, y);
+                DrawRunBackground(dc, box, SelectionStart, SelectionLength, SelectionBrush, dpi);
+                DrawRunBackground(dc, box, HighlightStart, HighlightLength, HighlightBrush, dpi);
                 DrawLine(dc, line.Text, x, y, dpi, brush);
                 y += _lineHeight;
                 if (li == lines.Count - 1 && hasNewline) y += _paragraphGap;

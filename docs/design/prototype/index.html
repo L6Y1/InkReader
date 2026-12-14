@@ -21,7 +21,7 @@
 [data-theme="paper"]{
   --bg:#F7F5EF; --surface:#FFFFFF; --surface2:#EFEBE0;
   --border:#E3DECF; --text:#23211C; --text2:#6E6A5E;
-  --accent:#C24E32; --accent-soft:rgba(194,78,50,.13);
+  --accent:#C24E32; --accent-soft:rgba(194,78,50,.13); --accent-sel:rgba(194,78,50,.24); --on-accent:#fff;
   --shadow1:0 1px 3px rgba(30,25,15,.06);
   --shadow2:0 12px 40px -12px rgba(30,25,15,.25);
   --scrim:rgba(30,25,15,.32);
@@ -29,7 +29,7 @@
 [data-theme="eyecare"]{
   --bg:#D9EBD6; --surface:#EAF4E6; --surface2:#DDEAD8;
   --border:#C9DCC4; --text:#25331F; --text2:#5B7052;
-  --accent:#2F6B4F; --accent-soft:rgba(47,107,79,.14);
+  --accent:#2F6B4F; --accent-soft:rgba(47,107,79,.14); --accent-sel:rgba(47,107,79,.24); --on-accent:#fff;
   --shadow1:0 1px 3px rgba(20,35,18,.07);
   --shadow2:0 12px 40px -12px rgba(20,35,18,.28);
   --scrim:rgba(20,35,18,.34);
@@ -37,7 +37,7 @@
 [data-theme="parchment"]{
   --bg:#F5EFDF; --surface:#FCF8EC; --surface2:#EBE3CC;
   --border:#E0D5B8; --text:#3F3527; --text2:#7C6F58;
-  --accent:#9A7430; --accent-soft:rgba(154,116,48,.15);
+  --accent:#9A7430; --accent-soft:rgba(154,116,48,.15); --accent-sel:rgba(154,116,48,.24); --on-accent:#fff;
   --shadow1:0 1px 3px rgba(50,40,20,.08);
   --shadow2:0 12px 40px -12px rgba(50,40,20,.28);
   --scrim:rgba(50,40,20,.34);
@@ -45,7 +45,7 @@
 [data-theme="night"]{
   --bg:#191B1E; --surface:#202329; --surface2:#262A31;
   --border:#2E323A; --text:#C0C4CB; --text2:#8A8F98;
-  --accent:#7FA6D4; --accent-soft:rgba(127,166,212,.16);
+  --accent:#7FA6D4; --accent-soft:rgba(127,166,212,.16); --accent-sel:rgba(127,166,212,.24); --on-accent:#14181F;
   --shadow1:0 1px 3px rgba(0,0,0,.4);
   --shadow2:0 14px 44px -12px rgba(0,0,0,.6);
   --scrim:rgba(0,0,0,.5);
@@ -226,6 +226,14 @@ input{font-family:inherit}
 #pageText p{margin-bottom:var(--read-ps,.55em)}
 #pageText p.indent{text-indent:var(--read-ind,2em)}
 #pageText .hl{background:var(--accent-soft);border-radius:3px;padding:0 1px}
+/* 选中文字（规范 v2.5 §3.10）：底色比搜索命中重一档 */
+#pageText ::selection{background:var(--accent-sel);color:inherit}
+.sel-speak{position:fixed;z-index:70;height:34px;padding:0 13px;border:0;border-radius:17px;
+  background:var(--accent);color:var(--on-accent);font-size:12.5px;display:none;align-items:center;
+  gap:7px;box-shadow:var(--shadow2);cursor:pointer;font-family:var(--font-ui)}
+.sel-speak.on{display:flex}
+.sel-speak:hover{opacity:.9}
+.sel-speak svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* ---- 页眉页脚（常驻书页质感，chrome 浮现时淡出） ----
    几何边距（规范 v2.2 §3.7）：页眉上边距 = 文字距窗口顶；页眉下边距 = 文字距分隔线；
@@ -969,6 +977,11 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
     </div>
   </div>
 
+  <!-- 选中文字右键浮出的操作按钮（规范 v2.5 §3.10） -->
+  <button class="sel-speak" id="selSpeak">
+    <svg viewBox="0 0 24 24"><path d="M11 5L6.5 9H3v6h3.5L11 19z"/><path d="M15 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
+    <span>从这里开始听</span>
+  </button>
   <div id="toast"></div>
 </div>
 
@@ -1582,6 +1595,7 @@ $('resetTypoBtn').onclick = ()=>askConfirm('恢复默认排版？',
 /* ================= 翻页 ================= */
 function renderPage(i){
   S.page = Math.max(0, Math.min(PAGES.length-1, i));
+  window.getSelection()?.removeAllRanges(); hideSelSpeak();   // 选区是页内的，翻页即清（规范 v2.5 §3.10）
   const paras = PAGES[S.page].map(t=>`<p class="${TYPO.indent>0?'indent':''}">${t}</p>`).join('');
   $('pageText').innerHTML = paras;
   $('chapterTitle').textContent = S.page===0 ? CHAPTERS[CUR_CHAP] : '';
@@ -1767,11 +1781,43 @@ $('ttsBtn').onclick = function(){
   if(TTS_MODE === 'cloud'){
     openDrawer('tts');
     ttsStopped = false; ttsPlaying = tts; renderTts();
-    toast(tts ? '朗读开始：AI 分角色 · 第二十四章' : '朗读已停止');
+    toast(tts ? '朗读开始：AI 分角色 · 从当前页第一句' : '朗读已停止');
   } else {
-    toast(tts ? '朗读开始：系统朗读（离线）· 整页单一音色' : '朗读已停止');
+    toast(tts ? '朗读开始：系统朗读（离线）· 从当前页第一句' : '朗读已停止');
   }
 };
+
+/* 选中文字 → 右键「从这里开始听」（规范 v2.5 §3.10）。
+   原型用浏览器原生选择，右键不弹系统菜单，改为浮出与 WPF 同款的胶囊按钮。 */
+function hideSelSpeak(){ $('selSpeak').classList.remove('on'); }
+$('pageText').addEventListener('contextmenu', e=>{
+  const sel = window.getSelection();
+  const text = sel ? sel.toString().trim() : '';
+  if(!sel || sel.isCollapsed || !text) return;
+  e.preventDefault();
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  const b = $('selSpeak');
+  b.classList.add('on');
+  const w = b.offsetWidth || 158, h = 34;
+  let x = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+  let y = r.top - h - 8;
+  if(y < 70) y = Math.min(r.bottom + 8, window.innerHeight - h - 8);
+  b.style.left = x + 'px'; b.style.top = y + 'px';
+  b.dataset.text = text;
+});
+$('selSpeak').onclick = function(){
+  const text = (this.dataset.text || '').trim();
+  hideSelSpeak();
+  window.getSelection()?.removeAllRanges();
+  if(!text) return;
+  const head = text.length > 12 ? text.slice(0,12) + '…' : text;
+  tts = true; $('ttsBtn').classList.add('active');
+  toast(`从选中处开始朗读：「${head}」`);
+};
+document.addEventListener('mousedown', e=>{
+  if(!e.target.closest('#selSpeak') && !e.target.closest('#pageText')) hideSelSpeak();
+});
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') hideSelSpeak(); });
 
 let toastTimer = null;
 function toast(msg){

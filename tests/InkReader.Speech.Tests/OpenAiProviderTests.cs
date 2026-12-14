@@ -40,6 +40,36 @@ public class OpenAiProviderTests
     }
 
     [Fact]
+    public async Task 模型吃掉缩进与空行时仍能定位到原文()
+    {
+        // 原文有全角缩进与空行；模型返回的段把缩进和空行都压掉了，逐字比较必然失败
+        const string text = "第一章 雾起\n\n　　江面上的雾是半夜起的。\n\n　　他抬头看了看天色。\n";
+        var handler = new StubHandler((_, _) => StubHandler.Json("""
+            {"choices":[{"message":{"content":"{\"roles\":[],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"第一章 雾起 江面上的雾是半夜起的。\"},{\"speaker\":\"旁白\",\"text\":\"他抬头看了看天色。\"}]}"}}]}
+            """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(text, []));
+
+        Assert.Equal(2, script.Segments.Count);
+        Assert.Equal(0, script.Segments[0].ChapterOffset);
+        // 定位到「他」这个字，而不是「　　」或空行上
+        Assert.Equal(text.IndexOf("他抬头", StringComparison.Ordinal), script.Segments[1].ChapterOffset);
+    }
+
+    [Fact]
+    public async Task 模型改写段尾时用段首定位()
+    {
+        const string text = "江面上的雾是半夜起的。\n\n他抬头看了看天色。天已经大亮了。";
+        var handler = new StubHandler((_, _) => StubHandler.Json("""
+            {"choices":[{"message":{"content":"{\"roles\":[],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"旁白\",\"text\":\"他抬头看了看天色。天色已经亮透了。\"}]}"}}]}
+            """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(text, []));
+
+        Assert.Equal(text.IndexOf("他抬头", StringComparison.Ordinal), script.Segments[1].ChapterOffset);
+    }
+
+    [Fact]
     public async Task 请求带上模型与系统提示()
     {
         var handler = new StubHandler((_, _) => StubHandler.Json(

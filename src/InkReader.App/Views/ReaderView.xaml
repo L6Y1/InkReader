@@ -62,7 +62,8 @@
                                MaxContentEms="72" PagePadding="0"
                                Background="{Binding DataContext.Settings.Theme.BackgroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                Foreground="{Binding DataContext.Settings.Theme.ForegroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                               HighlightBrush="{Binding DataContext.Settings.Theme.AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                               HighlightBrush="{Binding DataContext.Settings.Theme.AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                               SelectionBrush="{Binding DataContext.Settings.Theme.SelectionBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                 <controls:PageView.RenderTransform>
                     <TranslateTransform x:Name="PageShift"/>
                 </controls:PageView.RenderTransform>
@@ -224,6 +225,42 @@
                            Text="{Binding PageInfoText, Mode=OneWay}"/>
             </Grid>
         </Border>
+
+        <!-- ── 选中文字后的操作（规范 v2.5 §3.10）：在选中处右键，浮出「从这里开始听」。
+             位置由代码按右键落点算（选中区上方，放不下就放下方），点完即收。 ── -->
+        <Button x:Name="SpeakSelectionButton" Visibility="Collapsed" Opacity="0"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Height="34"
+                Cursor="Hand" Focusable="False" ToolTip="从选中的文字开始朗读"
+                Click="OnSpeakSelectionClick">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="17" Height="34" Padding="13,0"
+                            Background="{DynamicResource Ink.Accent}"
+                            BorderThickness="0"
+                            Effect="{DynamicResource Ink.Shadow2}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path x:Name="Ico" Style="{StaticResource IconPath}"
+                                  Width="14" Height="14" Data="{StaticResource Ico.Speaker}"
+                                  Stroke="{DynamicResource Ink.OnAccent}" Margin="0,0,7,0"/>
+                            <TextBlock Text="从这里开始听" FontSize="12.5"
+                                       Foreground="{DynamicResource Ink.OnAccent}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.9"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+            <Button.RenderTransform>
+                <TranslateTransform x:Name="SpeakSelectionShift" Y="6"/>
+            </Button.RenderTransform>
+        </Button>
 
         <!-- ── 跳转回退提示（规范 v2.2）：拖动进度条松手真正跳页后，目标页 ≠ 拖动前页时
              浮出；距底 76px 水平居中的小胶囊，左弯箭头（朱砂）+「回到第X章 第 N 页」；

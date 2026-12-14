@@ -57,6 +57,18 @@ public partial class ReaderView : UserControl
     // ---- 回退提示（规范 v2.2 §3.5 跳转回退） ----
     private readonly DispatcherTimer _jumpBackTimer;
 
+    // ---- 选中文字（规范 v2.5 §3.10）：拖选后右键「从这里开始听」 ----
+
+    /// <summary>超过这个位移才算拖选：轻点、手抖仍然是九宫格翻页。</summary>
+    internal const double SelectionDragThreshold = 4;
+
+    private bool _selecting;          // 左键按在正文上，可能进入拖选
+    private bool _selectionExtended;  // 本次拖动真的拉出了选区
+    private bool _suppressTap;        // 本次点击是拖选，不执行九宫格动作
+    private int _selectionAnchor;     // 起点字符下标（页内源坐标）
+    private Point _selectionOrigin;   // 起点（PageView 坐标）
+    private bool _speakSelectionShown;
+
     private ReaderViewModel? _vm;
 
     public ReaderView()
@@ -93,6 +105,14 @@ public partial class ReaderView : UserControl
         };
         MouseMove += OnRootMouseMove;
         MouseLeave += OnRootMouseLeave;
+
+        // 选中文字：九宫格热区盖在正文上，所以拖选必须从热区这一层接进来
+        // （正文控件收不到鼠标）。左键拖 = 选区，轻点 = 原来的翻页；
+        // 右键落在选区里 = 浮出「从这里开始听」。
+        TapZoneGrid.PreviewMouseLeftButtonDown += OnPageMouseDown;
+        TapZoneGrid.PreviewMouseMove += OnPageMouseMove;
+        TapZoneGrid.PreviewMouseLeftButtonUp += OnPageMouseUp;
+        TapZoneGrid.PreviewMouseRightButtonDown += OnPageRightButtonDown;
     }
 
     /// <summary>探针读取：工具栏此刻是否可见。</summary>
@@ -413,6 +433,11 @@ public partial class ReaderView : UserControl
 
     private void OnTapZoneUp(object sender, MouseButtonEventArgs e)
     {
+        if (_suppressTap)
+        {
+            _suppressTap = false;   // 本次点击是拖选，不翻页
+            return;
+        }
         if (sender is not Grid { Tag: int index }) return;
         _ = TapZoneAsync(index);
     }
@@ -444,12 +469,151 @@ public partial class ReaderView : UserControl
         }
     }
 
+    // ---- 选中文字与「从这里开始听」（规范 v2.5 §3.10） ----
+
+    private void OnPageMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _selecting = false;
+        _selectionExtended = false;
+        _suppressTap = false;
+        HideSpeakSelection();
+
+        if (_vm is not { IsBookOpen: true } || Page.PageLines is not { Count: > 0 }) return;
+
+        Point point = e.GetPosition(Page);
+        if (!Page.TryHitText(point, out int index))
+        {
+            Page.ClearSelection();   // 点在正文外：按普通点击处理，顺手清掉选中
+            return;
+        }
+
+        Page.ClearSelection();
+        _selecting = true;
+        _selectionAnchor = index;
+        _selectionOrigin = point;
+    }
+
+    private void OnPageMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_selecting || e.LeftButton != MouseButtonState.Pressed) return;
+
+        Point point = e.GetPosition(Page);
+        if (!_selectionExtended)
+        {
+            double dx = Math.Abs(point.X - _selectionOrigin.X);
+            double dy = Math.Abs(point.Y - _selectionOrigin.Y);
+            if (dx < SelectionDragThreshold && dy < SelectionDragThreshold) return;   // 还是「轻点」
+        }
+        if (!Page.TryHitText(point, out int index)) return;
+
+        _selectionExtended = true;
+        int start = Math.Min(index, _selectionAnchor);
+        int end = Math.Max(index, _selectionAnchor);
+        if (end > start) Page.SetSelection(start, end - start);
+        else Page.ClearSelection();
+        HideSpeakSelection();
+    }
+
+    private void OnPageMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_selecting) return;
+        _selecting = false;
+
+        if (_selectionExtended) _suppressTap = true;   // 这次是拖选，别当成翻页
+        else Page.ClearSelection();
+    }
+
+    /// <summary>右键：落在选区里才浮出操作按钮；落在选区外等于「取消选中」。</summary>
+    private void OnPageRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm is not { IsBookOpen: true } || !Page.HasSelection) return;
+
+        bool inside = Page.TryHitText(e.GetPosition(Page), out int index) && Page.IsInSelection(index);
+        if (!inside)
+        {
+            Page.ClearSelection();
+            HideSpeakSelection();
+            return;
+        }
+
+        ShowSpeakSelection();
+        e.Handled = true;
+    }
+
+    /// <summary>浮出「从这里开始听」：贴在选区包围盒上方，上方放不下（或压顶栏）就落到下方。</summary>
+    private void ShowSpeakSelection()
+    {
+        SpeakSelectionButton.Visibility = Visibility.Visible;
+        SpeakSelectionButton.UpdateLayout();
+
+        Rect bounds = Page.SelectionBounds;
+        if (bounds.IsEmpty) { HideSpeakSelection(); return; }
+
+        Point topLeft = Page.TranslatePoint(bounds.TopLeft, ReaderPanel);
+        Point bottomLeft = Page.TranslatePoint(bounds.BottomLeft, ReaderPanel);
+
+        double w = SpeakSelectionButton.ActualWidth > 0 ? SpeakSelectionButton.ActualWidth : 172;
+        double h = SpeakSelectionButton.ActualHeight > 0 ? SpeakSelectionButton.ActualHeight : 34;
+        double x = Math.Clamp(topLeft.X, 6, Math.Max(6, ReaderPanel.ActualWidth - w - 6));
+        // 上方要放得下「不出窗口 + 不压顶栏胶囊」：顶栏贴顶悬浮，按钮浮在它上面会糊成一条
+        const double ChromeBand = 70;
+        double y = topLeft.Y - h - 8;
+        if (y < ChromeBand) y = Math.Min(bottomLeft.Y + 8, Math.Max(6, ReaderPanel.ActualHeight - h - 6));
+        SpeakSelectionButton.Margin = new Thickness(x, y, 0, 0);
+
+        SpeakSelectionShift.Y = 6;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        SpeakSelectionButton.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        SpeakSelectionShift.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        _speakSelectionShown = true;
+    }
+
+    private void HideSpeakSelection()
+    {
+        if (!_speakSelectionShown) return;
+        _speakSelectionShown = false;
+        SpeakSelectionButton.Visibility = Visibility.Collapsed;
+        SpeakSelectionButton.BeginAnimation(OpacityProperty, null);
+        SpeakSelectionButton.Opacity = 0;
+        SpeakSelectionShift.BeginAnimation(TranslateTransform.YProperty, null);
+        SpeakSelectionShift.Y = 6;
+    }
+
+    private void OnSpeakSelectionClick(object sender, RoutedEventArgs e) => _ = SpeakSelectionAsync();
+
+    /// <summary>点「从这里开始听」：选区起点换算成全局偏移，交给视图模型从那里开始读。</summary>
+    internal async Task SpeakSelectionAsync()
+    {
+        if (_vm is null || !Page.HasSelection)
+        {
+            HideSpeakSelection();
+            return;
+        }
+
+        long start = (_vm.CurrentPage?.GlobalOffset ?? 0) + Page.SelectionStart;
+        HideSpeakSelection();
+        Page.ClearSelection();
+        await _vm.StartSpeechFromAsync(start);
+    }
+
+    /// <summary>探针：选区与按钮的状态（真实点击路径之外只读这几项）。</summary>
+    internal bool SpeakSelectionShown => _speakSelectionShown;
+
+    /// <summary>探针：按真实右键路径等价的入口浮出按钮（选区已由探针设好）。</summary>
+    internal void ShowSpeakSelectionForProbe() => ShowSpeakSelection();
+
     // ---- 当前页 ----
 
     private void RenderPage()
     {
         var page = _vm?.CurrentPage;
         if (page is null) return;
+
+        // 翻页即丢掉选中与「从这里开始听」：选区坐标是页内的，跨页没有意义
+        Page.ClearSelection();
+        HideSpeakSelection();
 
         Page.PageText = page.Slice.Text;
         Page.PageStartsMidParagraph = page.Slice.StartsMidParagraph;

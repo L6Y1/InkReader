@@ -128,6 +128,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             await DumpTypoPanelAsync(dir);
             await DumpJumpBackAsync(dir);
             await DumpTtsPanelAsync(dir);
+            await DumpSelectionAsync(dir);
             await DumpVoiceSettingsAsync(dir);
             var page = Reader.CurrentPage;
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
@@ -422,6 +423,69 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(300);
 
         File.WriteAllLines(Path.Combine(dir, "diag-tts.txt"), lines);
+    }
+
+    /// <summary>正文选中与「从这里开始听」（规范 v2.5 §3.10）：命中换算、选区、右键按钮、朗读起点。</summary>
+    private async Task DumpSelectionAsync(string dir)
+    {
+        var lines = new List<string>();
+        var page = Reader.CurrentPage;
+        if (page is null || Page.PageLines is not { Count: > 0 } visibleLines)
+        {
+            lines.Add("① 当前页: 缺页或没有视觉行 FAIL");
+            File.WriteAllLines(Path.Combine(dir, "diag-select.txt"), lines);
+            return;
+        }
+        var firstLine = visibleLines[0];
+
+        // ① 命中换算：行首 = 该行起点；第 5 个字 = 行首 + 4（x 用与绘制同口径的宽度算）。
+        // 源坐标含章标题，所以期望值都以 SourceStart 为基准，不做「页内 0」的假设
+        double lineLeft = Page.TextAreaLeft + firstLine.Indent;
+        double lineTop = Page.TextAreaTop;
+        bool hit0 = Page.TryHitText(new Point(lineLeft + 1, lineTop + 10), out int at0);
+        double x5 = lineLeft + Page.MeasureWidth(firstLine.Text[..4]) + 2;
+        bool hit4 = Page.TryHitText(new Point(x5, lineTop + 10), out int at4);
+        int lineStart = firstLine.SourceStart;
+        lines.Add($"① 命中: 行首={at0} 第5字={at4} 期望={lineStart}/{lineStart + 4} "
+                  + $"{(hit0 && at0 == lineStart && hit4 && at4 == lineStart + 4 ? "OK" : "FAIL")}");
+
+        // ② 选中 + 右键浮出按钮（右键路径的命中测试在这里走同一套换算）
+        int selStart = firstLine.SourceStart;
+        Page.SetSelection(selStart, 6);
+        ReaderView.ShowSpeakSelectionForProbe();
+        await Task.Delay(350);
+        bool selectionOk = Page.HasSelection && Page.SelectedText.Length == 6
+                           && Page.IsInSelection(selStart) && !Page.IsInSelection(selStart + 6);
+        bool buttonOk = ReaderView.SpeakSelectionShown
+                        && ReaderView.SpeakSelectionButton.Visibility == Visibility.Visible;
+        lines.Add($"② 选区: 选中=\"{Page.SelectedText}\" 长度={Page.SelectedText.Length} "
+                  + $"右键按钮={ReaderView.SpeakSelectionButton.Visibility} "
+                  + $"{(selectionOk && buttonOk ? "OK" : "FAIL")}");
+        Snap(dir, "16-select-speak.png");
+
+        // ③ 点「从这里开始听」：起点 = 页首 + 选区下标；选区与按钮都收起
+        await ReaderView.SpeakSelectionAsync();
+        await Task.Delay(400);
+        bool startedOk = Reader.IsTtsActive
+                         && Reader.LastSpeechStart == page.GlobalOffset + selStart
+                         && !Page.HasSelection
+                         && !ReaderView.SpeakSelectionShown;
+        lines.Add($"③ 从选中处起读: 起点={Reader.LastSpeechStart} 期望={page.GlobalOffset + selStart} "
+                  + $"朗读中={Reader.IsTtsActive} 选区={Page.HasSelection} 按钮={ReaderView.SpeakSelectionButton.Visibility} "
+                  + $"{(startedOk ? "OK" : "FAIL")}");
+
+        // ④ 顶栏喇叭：回到「当前页第一句」，起点 = 页首
+        await Reader.ToggleTtsCommand.ExecuteAsync(null);   // 停下刚才那一轮
+        await Task.Delay(300);
+        await Reader.ToggleTtsCommand.ExecuteAsync(null);   // 顶栏默认起点
+        await Task.Delay(400);
+        bool defaultOk = Reader.IsTtsActive && Reader.LastSpeechStart == page.GlobalOffset;
+        lines.Add($"④ 顶栏默认: 起点={Reader.LastSpeechStart} 期望={page.GlobalOffset} "
+                  + $"{(defaultOk ? "OK" : "FAIL")}");
+
+        await Reader.ToggleTtsCommand.ExecuteAsync(null);   // 收尾：停止朗读，后续探针不受影响
+        await Task.Delay(200);
+        File.WriteAllLines(Path.Combine(dir, "diag-select.txt"), lines);
     }
 
     /// <summary>设置 · 朗读（规范 v2.4 §3.9）：两组模式、在线服务与密钥、默认音色、缓存。</summary>

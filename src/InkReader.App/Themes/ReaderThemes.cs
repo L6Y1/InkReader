@@ -54,6 +54,7 @@ public record ReaderTheme
 
     private SolidColorBrush? _backgroundBrush, _surfaceBrush, _surface2Brush, _borderBrush;
     private SolidColorBrush? _foregroundBrush, _text2Brush, _accentBrush, _onAccentBrush, _accentSoftBrush;
+    private SolidColorBrush? _selectionBrush;
 
     public SolidColorBrush BackgroundBrush => _backgroundBrush ??= new SolidColorBrush(Background);
     public SolidColorBrush SurfaceBrush => _surfaceBrush ??= new SolidColorBrush(Surface);
@@ -67,6 +68,13 @@ public record ReaderTheme
     /// <summary>当前章节高亮 / 搜索命中 / 选中态等半透明强调底色。</summary>
     public SolidColorBrush AccentSoftBrush => _accentSoftBrush ??=
         new SolidColorBrush(Color.FromArgb(AccentSoftAlpha, Accent.R, Accent.G, Accent.B));
+
+    /// <summary>
+    /// 选中文字的底色（规范 v2.5 §3.10）：强调色取 24% 不透明度，
+    /// 比 <see cref="AccentSoftBrush"/> 重一档，和搜索命中 / 朗读句的底色分得开。
+    /// </summary>
+    public SolidColorBrush SelectionBrush => _selectionBrush ??=
+        new SolidColorBrush(Color.FromArgb(0x3D, Accent.R, Accent.G, Accent.B));
 }
 
 public static class ReaderThemes
