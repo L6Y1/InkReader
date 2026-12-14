@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:InkReader.App.Controls"
              xmlns:settings="clr-namespace:InkReader.App.Views.Settings"
+             xmlns:views="clr-namespace:InkReader.App.Views"
              xmlns:conv="clr-namespace:InkReader.App.Converters">
     <UserControl.Resources>
         <conv:EmptyCountToVisibilityConverter x:Key="EmptyCount"/>
@@ -29,41 +30,50 @@
                 <!-- 分段控件头（44px） -->
                 <Border DockPanel.Dock="Top" Margin="18,16,18,10"
                         CornerRadius="9" Background="{DynamicResource Ink.Surface2}" Padding="3">
-                    <UniformGrid Rows="1">
+                    <UniformGrid x:Name="SegBar" Rows="1">
                         <RadioButton x:Name="SegToc" Style="{StaticResource SegRadio}"
                                      GroupName="DrawerSeg"
                                      IsChecked="{Binding TocTabSelected, Mode=TwoWay}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                      Data="{StaticResource Ico.Toc}" Margin="0,0,6,0"/>
-                                <TextBlock Text="目录"/>
+                                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                                      Data="{StaticResource Ico.Toc}" Margin="0,0,4,0"/>
+                                <TextBlock Text="目录" FontSize="12.5"/>
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="SegBm" Style="{StaticResource SegRadio}"
                                      GroupName="DrawerSeg"
                                      IsChecked="{Binding BookmarksTabSelected, Mode=TwoWay}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                      Data="{StaticResource Ico.Bookmark}" Margin="0,0,6,0"/>
-                                <TextBlock Text="书签"/>
+                                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                                      Data="{StaticResource Ico.Bookmark}" Margin="0,0,4,0"/>
+                                <TextBlock Text="书签" FontSize="12.5"/>
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="SegSearch" Style="{StaticResource SegRadio}"
                                      GroupName="DrawerSeg"
                                      IsChecked="{Binding SearchTabSelected, Mode=TwoWay}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                      Data="{StaticResource Ico.Search}" Margin="0,0,6,0"/>
-                                <TextBlock Text="搜索"/>
+                                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                                      Data="{StaticResource Ico.Search}" Margin="0,0,4,0"/>
+                                <TextBlock Text="搜索" FontSize="12.5"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="SegTts" Style="{StaticResource SegRadio}"
+                                     GroupName="DrawerSeg"
+                                     IsChecked="{Binding TtsTabSelected, Mode=TwoWay}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                                      Data="{StaticResource Ico.Speaker}" Margin="0,0,4,0"/>
+                                <TextBlock Text="朗读" FontSize="12.5"/>
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="SegSet" Style="{StaticResource SegRadio}"
                                      GroupName="DrawerSeg"
                                      IsChecked="{Binding SettingsTabSelected, Mode=TwoWay}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource IconPath}" Width="15" Height="15"
-                                      Data="{StaticResource Ico.Settings}" Margin="0,0,6,0"/>
-                                <TextBlock Text="设置"/>
+                                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                                      Data="{StaticResource Ico.Settings}" Margin="0,0,4,0"/>
+                                <TextBlock Text="设置" FontSize="12.5"/>
                             </StackPanel>
                         </RadioButton>
                     </UniformGrid>
@@ -249,6 +259,11 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </DockPanel>
+
+                    <!-- 朗读 -->
+                    <views:SpeechPanelView x:Name="PanelTts"
+                                           DataContext="{Binding Reader}"
+                                           Visibility="{Binding DataContext.IsTtsPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}"/>
 
                     <!-- 设置 -->
                     <settings:SettingsPanelView x:Name="PanelSetHost" DataContext="{Binding Settings}"

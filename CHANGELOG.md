@@ -6,17 +6,32 @@
 ## [Unreleased]
 
 ### Added
+- 朗读新增**AI 分角色**（对齐规范 v2.4）：AI 分析本章正文，分辨旁白与角色并断句，按角色用腾讯云超自然大模型音色 2.0 逐句合成播放；旁白与每个角色可以是不同音色，朗读面板里可就地改（带试听），改完从下一句生效
+- 抽屉新增「朗读」页签（目录 / 书签 / 搜索 / **朗读** / 设置五页签）：状态行、当前段卡片、上一句 / 暂停继续 / 下一句 / 停止、语速、角色列表、就地展开的音色选择器（搜索 + 试听）
+- 设置 · 朗读扩展为「朗读方式（系统 / AI 分角色）· 在线服务（AI 服务与腾讯云密钥）· 默认音色（旁白 / 男声 / 女声）· 缓存」
+- 分析结果与合成音频按内容哈希缓存；同一章第二次朗读不再调用分析接口。缓存可在设置里清空
+- 朗读失败给出可读提示（未配置 / 密钥无效 / 余额不足 / 限流 / 断网 / 超长），可重试或直接进设置，不弹模态框
+- 新增项目 `InkReader.Speech`：语音平台与分析服务都是接口（`ITtsProvider` / `ITextAnalysisProvider`），音色目录归平台实现；新增平台只需实现并注册一行，播放器、缓存、视图模型和界面不用改
+- 新增 55 个朗读单元测试（断句与切片、角色→音色、TC3 签名、请求参数、错误码映射、OpenAI 兼容解析、缓存、用假平台跑通「分析→切片→分配→合成→播放队列」），App 侧新增播放队列与设置的 13 个测试
+- 走查探针新增朗读页签与设置 · 朗读的断言与截图（`diag-tts.txt` / `diag-voice.txt`）
 - 底栏进度条支持**点击定位**（对齐规范 v2.3）：点胶囊里进度条那一段的任意位置即按该处百分比跳页，落点与拖动松手共用 `SeekToPercentAsync`（同样浮出回退提示）；热区是整条胶囊，不必点中 4px 细轨；按在圆头 thumb 上则不接管，仍走原生拖动
 - 探针守卫：`diag-bottom.txt` ⑥「点击定位」三条一起看——`IsMoveToPointEnabled` 已关 / `InputHitTest` 能命中进度条（没被浮层盖住）/ 按 70% 点位跳页真的生效并还原；`diag-jumpback.txt` 校验回退文案页码 = 章内页序 + 1 且不等于全书绝对页码
 - 阅读过程中内存中保留的分页结果设置上限：最多保留最近访问的 7 章，回到被淘汰的章时重新分页
 - `tools/verify.sh` 增加架构规则检查：视图的代码后置不引用数据层类型、没有 `async void`、`MainWindow.xaml.cs` 不超过 150 行
 
 ### Changed
+- 抽屉页签由 4 个增至 5 个（新增「朗读」）：5 项时图标 14px、文字 12.5px，322 宽内单行不换行
+- 顶栏喇叭按朗读方式分流：系统朗读保持原行为；AI 分角色时开始朗读并自动切到朗读页签
+- 腾讯云密钥用 DPAPI 按当前 Windows 用户加密后存本地，界面只显示末 4 位；密钥不写日志、不进异常消息
+- 新增依赖 NAudio 2.2.1（mp3 内存流播放）
 - 界面层的实现结构迁移到 MVVM（CommunityToolkit.Mvvm）：窗口拆成书架、阅读页、抽屉和设置面板几个视图，业务逻辑进入视图模型和阅读会话。外观、排版和交互与迁移前一致，差异以工作项中的清单为准
 - 快捷键只在阅读页内生效：方向键、空格、PageUp、PageDown、`T`、`+`、`-` 在搜索框和页眉页脚模板框中输入时不再触发翻页、锁定工具栏或调整字号；`+` 和 `-` 在书架页不再生效
 - 滑块类设置改为停止变化 400 毫秒后保存，程序退出时保存尚未写入的值
 
 ### Fixed
+- 目录里跳到别的章后，正文是新的、正文上方的大字章标题还是上一次停留的章（点第 7 章显示「第6章 精血来源」），顶栏章节名同样滞后，翻页跨进新章时首屏章标题还会缺失：`ApplyCurrentPage` 先发布 `CurrentPage`、后算 `HeaderText`，界面收到 `CurrentPage` 就渲染，读到的还是上一页的标题。改为派生文本全部算好再发布当前页
+- 在任意输入框粘贴时弹出异常、粘贴不生效：`Microsoft.Windows.Compatibility` 元包带进的 `System.Drawing.Common` 在输出目录附了一份 `System.Private.Windows.Core.dll`，盖掉了 WPF 自带的同名程序集，而它引用 `System.Reflection.Metadata 11.0.0.0`（.NET 10 只有 10.0.0.0），`Clipboard.GetDataObject()` 直接抛 `FileNotFoundException`。改为只引用 `System.Speech` 与 `System.Security.Cryptography.ProtectedData`，不再使用兼容元包
+- 顶栏朗读按钮点一次之后被禁用，无法再点一次停止：命令 await 了整个朗读循环，`AsyncRelayCommand` 执行期间 `CanExecute` 为 false。改为命令只负责启动 / 停止，循环在后台跑
 - 点击进度条无响应：首版把处理器挂在 `Slider` 自己身上，被 `Slider.OnPreviewMouseLeftButtonDown` 抢先一步——隐式 `Slider` 样式默认 `IsMoveToPointEnabled=True`（被 `InkSeekSlider` 继承），该类处理器会把值改成点位并 `e.Handled = true`，挂在 Slider 上的实例处理器从未被调用；且它只改值不拖 Thumb，`DragStarted/DragCompleted` 不发，于是既不跳页、滑块又被下一次 `RenderPage` 弹回。改为显式 `IsMoveToPointEnabled="False"` + 处理器挂 `ChromeBottom`（祖先先跑，热区顺带扩到整条胶囊），命中 thumb 时放行（见 pitfalls 23）
 - 跳转回退提示的页码改为**章内第几页**（对齐规范 v2.3）：原实现用 `AbsolutePageOf` 逐章累计全书绝对页码，读到后段章节会出现「回到第二十章 第 218 页」这种与底栏 `x / y` 对不上的数；现在取章内页序 + 1，与底栏页码同源
 - 全新数据库启动时字号被夹成 14px（最小值），行距和缩进被当成用户改过的值：设置仓储对缺失的键返回 `default`，值类型拿到的是 0 而不是空，`Math.Clamp(0, 14, 26)` 于是给出 14。设置读入改为按可空类型取

@@ -1,0 +1,285 @@
+using System.IO;
+using InkReader.Speech;
+using InkReader.Speech.Analysis;
+using InkReader.Speech.Tencent;
+
+namespace InkReader.App.Services.Speech;
+
+/// <summary>朗读方式。缺省是系统朗读，升级后行为与之前一致。</summary>
+public enum TtsReadMode
+{
+    System,
+    Cloud,
+}
+
+/// <summary>AI 服务的预设。换供应商只需要换地址与模型名，请求格式不变。</summary>
+public sealed record AiServicePreset(string Id, string Name, string BaseUrl, string Model);
+
+public static class AiServicePresets
+{
+    public const string DefaultId = "hunyuan";
+
+    public static IReadOnlyList<AiServicePreset> All { get; } =
+    [
+        new("hunyuan", "混元", "https://api.hunyuan.cloud.tencent.com/v1", "hunyuan-lite"),
+        new("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        new("kimi", "Kimi", "https://api.moonshot.cn/v1", "moonshot-v1-8k"),
+        new("custom", "自定义", string.Empty, string.Empty),
+    ];
+
+    public static AiServicePreset Find(string? id)
+        => All.FirstOrDefault(p => p.Id == id) ?? All[0];
+}
+
+/// <summary>
+/// 朗读相关设置的读写门面：朗读方式、在线服务与密钥、默认音色、每本书的角色映射。
+/// 密钥只以 DPAPI 密文落盘；明文仅在本对象里保留一份，用于签名。
+/// </summary>
+public sealed class SpeechSettingsStore
+{
+    private readonly SettingsStore _store;
+    private readonly Data.Services.LibraryService _library;
+    private readonly SecretProtector _protector = new();
+    private readonly Func<SpeechServices>? _servicesFactory;
+    private readonly Dictionary<long, Dictionary<string, string>> _roleCache = [];
+
+    public SpeechSettingsStore(
+        SettingsStore store,
+        Data.Services.LibraryService library,
+        Func<SpeechServices>? servicesFactory = null)
+    {
+        _store = store;
+        _library = library;
+        _servicesFactory = servicesFactory;
+        Catalog = TencentVoiceCatalog.Create();
+        NarratorVoiceId = Catalog.NarratorVoiceId;
+        MaleVoiceId = Catalog.MaleVoiceId;
+        FemaleVoiceId = Catalog.FemaleVoiceId;
+    }
+
+    /// <summary>默认平台的音色目录（设置里配默认音色、朗读面板展示都靠它）。</summary>
+    public VoiceCatalog Catalog { get; }
+
+    public TtsReadMode Mode { get; private set; } = TtsReadMode.System;
+
+    /// <summary>朗读方式被改掉。阅读页据此切换顶栏按钮的行为。</summary>
+    public event EventHandler? ModeChanged;
+
+    public string ProviderId { get; private set; } = TencentVoiceCatalog.ProviderId;
+
+    public string AiPresetId { get; private set; } = AiServicePresets.DefaultId;
+
+    public string AiBaseUrl { get; private set; } = AiServicePresets.Find(AiServicePresets.DefaultId).BaseUrl;
+
+    public string AiModel { get; private set; } = AiServicePresets.Find(AiServicePresets.DefaultId).Model;
+
+    public string NarratorVoiceId { get; private set; }
+
+    public string MaleVoiceId { get; private set; }
+
+    public string FemaleVoiceId { get; private set; }
+
+    /// <summary>DM 密文的原文（只在内存里）。</summary>
+    public string? TencentSecretId { get; private set; }
+
+    public string? TencentSecretKey { get; private set; }
+
+    public string? AiApiKey { get; private set; }
+
+    public bool HasTencentSecret
+        => !string.IsNullOrEmpty(TencentSecretId) && !string.IsNullOrEmpty(TencentSecretKey);
+
+    public bool HasAiService
+        => !string.IsNullOrEmpty(AiApiKey)
+           && !string.IsNullOrWhiteSpace(AiBaseUrl)
+           && !string.IsNullOrWhiteSpace(AiModel);
+
+    /// <summary>云端朗读能不能开始：密钥齐全才算配置好（AI 服务缺了只影响分角色）。</summary>
+    public bool IsCloudConfigured => HasTencentSecret;
+
+    public string? TencentSecretIdMask => MaskPlain(TencentSecretId);
+
+    public string? AiApiKeyMask => MaskPlain(AiApiKey);
+
+    /// <summary>界面上的掩码文字：<c>已保存 · ****8f21</c>。</summary>
+    private static string? MaskPlain(string? plain)
+        => string.IsNullOrEmpty(plain) ? null : $"已保存 · ****{(plain.Length <= 4 ? plain : plain[^4..])}";
+
+    public void Load(SettingsStore.Values values)
+    {
+        Mode = string.Equals(values.TtsMode, "cloud", StringComparison.OrdinalIgnoreCase)
+            ? TtsReadMode.Cloud
+            : TtsReadMode.System;
+        ProviderId = string.IsNullOrWhiteSpace(values.TtsProvider)
+            ? TencentVoiceCatalog.ProviderId
+            : values.TtsProvider;
+
+        AiPresetId = AiServicePresets.Find(values.AiPreset).Id;
+        AiBaseUrl = values.AiBaseUrl ?? AiServicePresets.Find(AiPresetId).BaseUrl;
+        AiModel = values.AiModel ?? AiServicePresets.Find(AiPresetId).Model;
+
+        TencentSecretId = _protector.Unprotect(values.SecretTencentId);
+        TencentSecretKey = _protector.Unprotect(values.SecretTencentKey);
+        AiApiKey = _protector.Unprotect(values.SecretAiKey);
+
+        NarratorVoiceId = Catalog.Coerce(values.VoiceNarrator);
+        MaleVoiceId = Catalog.Coerce(values.VoiceMale, VoiceGender.Male);
+        FemaleVoiceId = Catalog.Coerce(values.VoiceFemale, VoiceGender.Female);
+    }
+
+    public async Task SetModeAsync(TtsReadMode mode)
+    {
+        bool changed = Mode != mode;
+        Mode = mode;
+        await _store.SaveAsync(SettingsStore.KeyTtsMode, mode == TtsReadMode.Cloud ? "cloud" : "system");
+        if (changed) ModeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public Task SetProviderAsync(string providerId)
+    {
+        ProviderId = providerId;
+        return _store.SaveAsync(SettingsStore.KeyTtsProvider, providerId);
+    }
+
+    public Task SetPresetAsync(AiServicePreset preset)
+    {
+        AiPresetId = preset.Id;
+        if (preset.Id != "custom")
+        {
+            AiBaseUrl = preset.BaseUrl;
+            AiModel = preset.Model;
+        }
+        return SaveAiAsync();
+    }
+
+    public Task SetAiAsync(string baseUrl, string model, string? apiKey)
+    {
+        AiBaseUrl = baseUrl.Trim();
+        AiModel = model.Trim();
+        if (!string.IsNullOrEmpty(apiKey)) AiApiKey = apiKey;
+        return SaveAiAsync();
+    }
+
+    public Task SetTencentSecretAsync(string? secretId, string? secretKey)
+    {
+        if (!string.IsNullOrEmpty(secretId)) TencentSecretId = secretId.Trim();
+        if (!string.IsNullOrEmpty(secretKey)) TencentSecretKey = secretKey.Trim();
+        return SaveSecretsAsync();
+    }
+
+    public Task SetDefaultVoiceAsync(VoiceGender gender, string voiceId)
+    {
+        string coerced = Catalog.Coerce(voiceId, gender);
+        switch (gender)
+        {
+            case VoiceGender.Male:
+                MaleVoiceId = coerced;
+                return _store.SaveAsync(SettingsStore.KeyTtsVoiceMale, coerced);
+            case VoiceGender.Female:
+                FemaleVoiceId = coerced;
+                return _store.SaveAsync(SettingsStore.KeyTtsVoiceFemale, coerced);
+            default:
+                NarratorVoiceId = coerced;
+                return _store.SaveAsync(SettingsStore.KeyTtsVoiceNarrator, coerced);
+        }
+    }
+
+    // ---- 每本书的角色 → 音色 ----
+
+    public async Task<IReadOnlyDictionary<string, string>> GetRoleVoicesAsync(long bookId, CancellationToken ct = default)
+    {
+        if (_roleCache.TryGetValue(bookId, out var cached)) return cached;
+
+        string[] rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleVoicesKey(bookId), ct)
+                        ?? [];
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string row in rows)
+        {
+            int split = row.IndexOf('=');
+            if (split <= 0 || split == row.Length - 1) continue;
+            string role = SpeechScriptBuilder.Normalize(row[..split]);
+            string voiceId = row[(split + 1)..].Trim();
+            if (role.Length > 0 && Catalog.Find(voiceId) is not null)
+                map[role] = voiceId;
+        }
+        _roleCache[bookId] = map;
+        return map;
+    }
+
+    public async Task SetRoleVoiceAsync(long bookId, string role, string? voiceId, CancellationToken ct = default)
+    {
+        string name = SpeechScriptBuilder.Normalize(role);
+        if (name.Length == 0) return;
+
+        var map = new Dictionary<string, string>(
+            await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
+        if (voiceId is null) map.Remove(name);
+        else map[name] = Catalog.Coerce(voiceId);
+
+        _roleCache[bookId] = map;
+        await _library.SaveSettingAsync(
+            SettingsStore.RoleVoicesKey(bookId),
+            map.Select(kv => $"{kv.Key}={kv.Value}").ToArray(),
+            ct);
+    }
+
+    /// <summary>本书映射 + 旁白（映射里可能没有旁白，用设置里的默认值补上）。</summary>
+    public async Task<Dictionary<string, string>> GetEffectiveRoleVoicesAsync(long bookId, CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, string>(
+            await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
+        map.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
+        return map;
+    }
+
+    // ---- 平台实例 ----
+
+    /// <summary>按当前设置创建一套朗读服务。缺省平台是腾讯云超自然 2.0。</summary>
+    public SpeechServices CreateServices()
+    {
+        if (_servicesFactory is not null) return _servicesFactory();
+
+        var tts = new TencentTtsProvider(new TencentTtsOptions(
+            TencentSecretId ?? string.Empty,
+            TencentSecretKey ?? string.Empty));
+
+        ITextAnalysisProvider? analysis = HasAiService
+            ? new OpenAiCompatibleAnalysisProvider(new OpenAiCompatibleOptions(AiBaseUrl, AiApiKey!, AiModel))
+            : null;
+
+        return new SpeechServices(tts, analysis, new FileSpeechCache(SpeechPaths.CacheRoot));
+    }
+
+    private async Task SaveAiAsync()
+    {
+        await _store.SaveAsync(SettingsStore.KeyAiPreset, AiPresetId);
+        await _store.SaveAsync(SettingsStore.KeyAiBaseUrl, AiBaseUrl);
+        await _store.SaveAsync(SettingsStore.KeyAiModel, AiModel);
+        await SaveSecretsAsync();
+    }
+
+    private async Task SaveSecretsAsync()
+    {
+        await _store.SaveAsync(SettingsStore.KeySecretTencentId, _protector.Protect(TencentSecretId) ?? string.Empty);
+        await _store.SaveAsync(SettingsStore.KeySecretTencentKey, _protector.Protect(TencentSecretKey) ?? string.Empty);
+        await _store.SaveAsync(SettingsStore.KeySecretAiKey, _protector.Protect(AiApiKey) ?? string.Empty);
+    }
+}
+
+/// <summary>朗读相关文件的位置。探针运行时跟着探针目录走，不碰正式缓存。</summary>
+public static class SpeechPaths
+{
+    public static string CacheRoot
+    {
+        get
+        {
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 } probeDir)
+                return Path.Combine(probeDir, "speech-cache");
+#endif
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "InkReader", "speech-cache");
+        }
+    }
+}

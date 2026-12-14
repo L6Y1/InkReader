@@ -1,8 +1,8 @@
 # 实现约定（Conventions）
 
-> 记录当前仍然有效的实现规则：排版语义、自绘控件、点击区、边栏、底栏、页眉页脚、版本号、WPF 实现注意事项。
+> 记录当前仍然有效的实现规则：排版语义、自绘控件、点击区、边栏、底栏、页眉页脚、版本号、WPF 实现注意事项、MVVM、朗读。
 > 修改代码前先读本文档。遇到新的、以后还会用到的实现规则时，补充到对应的小节；一次性的问题不要记录在这里。
-> 最后更新：2026-12-10。
+> 最后更新：2026-12-14。
 
 ## 1. 排版语义照 CSS 口径
 
@@ -102,6 +102,7 @@
 | v2.1 | v1.2（tag） | 已发布 |
 | v2.2 / v2.2.1 | v1.3（tag） | 已发布（12-10） |
 | v2.3 | 尚未发布 | 已实现，在 `main` 上 |
+| v2.4 | 尚未发布 | 已实现，在 `work/CHG-20261214-01-cloud-tts-roles` 上 |
 
 ## 8. WPF 实现注意事项
 
@@ -148,6 +149,15 @@
 
 23. **选中状态下的次要文字需要提高对比度**。夜间主题下，次要文字颜色在普通背景上的对比度符合要求，在选中背景上不符合要求。选中状态下的次要文字使用正文文字颜色。
 
+### 输入控件
+
+24. **透明的输入框必须由外层 `Border` 提供可见边界**。`BareTextBox` 是透明、无边框的裸输入框，单独放在面板上看起来像没画完的控件。设置页的输入项统一用「30 高 `Border`（`Ink.Field` 底 + 1px 描边 + 圆角 6）+ 内嵌 `BareTextBox`」，并且每个输入框上方有 `Ink.Text3` 的小标签说明填什么。
+25. **`PasswordBox.Password` 不能双向绑定**。密钥框一律在代码后置里监听 `PasswordChanged` 写进视图模型，保存成功后调用 `Clear()` 把三个框清空；界面只显示掩码行（`已保存 · ****末四位`），不回填明文。
+
+### 抽屉页签
+
+26. **页签数量变化后要重新核算每个页签的宽度与字号**。抽屉顶部的 `SegBar` 是等分列，第五个页签加入后单个页签从约 68px 降到 55px，图标缩到 14px、文字 12.5px、右间距 4px 才放得下。改动页签数量时，同步检查最右页签的右边界是否越过 `SegBar` 的实际宽度（探针 `diag-tts.txt` 会断言这一项）。
+
 ## 9. 工程规则
 
 1. **提交前运行完整验证**：`bash tools/verify.sh`，四关全部通过。
@@ -157,6 +167,7 @@
 5. **只给用户带来可感知变化的改动**写入 `CHANGELOG.md`。
 6. **走查截图（`artifacts/`）和工作日志（`.workbuddy/`）**不纳入版本管理。
 7. **需求、分支、提交和发布**的流程规则见 `AGENTS.md` 和 `docs/release.md`。
+8. **依赖只引用真正用到的包，不用 Windows 兼容元包**。`Microsoft.Windows.Compatibility` 会带进 `System.Drawing.Common` 等一整排包，其中 `System.Drawing.Common` 的 `lib/net10.0` 里附了一份 WPF 的 `System.Private.Windows.Core.dll`；这份副本落在输出目录会盖掉框架自带的同名程序集（它引用 `System.Reflection.Metadata 11.0.0.0`，.NET 10 运行时只有 10.0.0.0），结果是**所有剪贴板操作抛 `FileNotFoundException`**，粘贴、Ctrl+V 全部失效。需要 `System.Speech`、`System.Security.Cryptography.ProtectedData` 时单独引用。`tests/InkReader.App.Tests/ClipboardTests.cs` 会检查输出目录里没有框架程序集副本，并真实读写一次剪贴板。
 
 ## 10. 界面层（MVVM）
 
@@ -170,4 +181,21 @@
 8. **快捷键绑定在视图上**。翻页、`T`、`+`、`-` 绑定在 `ReaderView` 上，只在焦点位于阅读页内时生效；Ctrl+O、Ctrl+F、Esc 绑定在主窗口上。新增快捷键时先确定它应该在哪个视图内生效。
 9. **值类型的设置一律按可空类型读取**：`GetSettingAsync<double?>` / `<int?>`。仓储在键不存在时返回 `default`，传 `double` 得到的是 0，与「用户存了 0」分不出来（BUG-05：字号被夹成 14）。
 10. **成组单选的互斥由视图模型保证**。选中一项时把另外几项的标记清掉，取消选中不改变实际取值（BUG-07）。
-11. **视图模型里由绑定触发的异步操作留下任务引用**。绑定触发时无法 `await`，把任务存到内部属性（如 `ReaderViewModel.PendingChapterJump`）供测试和探针对齐时序，方法内部捕获异常并写崩溃日志。
+11. **视图模型里由绑定触发的异步操作留下任务引用**。绑定触发时无法 `await`，把任务存到内部属性（如 `ReaderViewModel.PendingChapterJump`、`PendingSpeechRun`）供测试和探针对齐时序，方法内部捕获异常并写崩溃日志。
+12. **绑定到按钮的异步命令必须很快返回，长循环放到内部任务里**。`AsyncRelayCommand` 在执行期间 `CanExecute` 为 false，绑定它的按钮会整段时间不可点。朗读这类「一直跑到用户停止」的操作，命令只做启动与停止，循环用 `_ = RunAsync()` 或存到属性里；循环的回写状态要判断自己是否仍是当前那一轮，否则停止后立刻重开会被旧循环的 `finally` 关掉。缺陷见 CHG-20261214-01 的 BUG-01。
+13. **派生属性要先算好，再发布它依赖的源属性**。界面只订阅少数几个属性（`ReaderView` 只监听 `CurrentPage`），收到通知就立刻把整页画出来；渲染时读到的 `HeaderText`、页眉页脚如果还没刷新，画出来的就是上一页的内容——而且这些属性之后再变化没有订阅者，错误状态会一直留着。`ApplyCurrentPage()` 因此先调 `RefreshDerived(page)`、最后才赋 `CurrentPage`；同理，`ChapterTitle` 这类由 `CurrentPage` 派生的计算属性，通知要排在赋值之后。缺陷见 CHG-20261214-01 的 BUG-03。
+
+## 11. 朗读
+
+1. **分层**：`src/InkReader.Speech` 是纯 `net10.0` 类库，不引用 WPF、不引用 `InkReader.Data`，只依赖 BCL 与 `System.Text.Json`。界面层的组装在 `Services/Speech/SpeechSettingsStore.CreateServices()`，密钥读写、设置键名、视图模型都留在 App 层。
+2. **接入新平台只有一个扩展点**：实现 `ITtsProvider`（或 `ITextAnalysisProvider`），给出 `Id` / `DisplayName` / `VoiceCatalog` / `MaxTextLength`，然后在 `SpeechProviderRegistry` 注册一行。`SpeechServices`、`CloudSpeechService`、视图模型和 XAML 里**不允许出现平台分支**——`SpeechPipelineTests` 用一个假平台跑通全流程来锁这条规则。
+3. **平台差异用接口属性表达，不用分支表达**。文本上限读 `MaxTextLength`，音色列表读 `Catalog`，音色不存在时由 `VoiceCatalog.Coerce` 回落。当前腾讯云基础合成上限 150 字，切片刻意留余量取 146。
+4. **切片不跨句合并**。`SentenceSplitter` 逐句判断，一句放得下就整句，放不下才从次级标点尽量靠后切，最后才硬切；硬切不拆代理对。切片同时返回原文偏移，播放跟随翻页依赖这个偏移。
+5. **合成串行单飞 + 预取 1 条**。超自然音色默认 10 并发，并发请求既容易触发限流也放大费用，所以同一时刻只有一个合成请求在飞，播到第 N 句时预取第 N+1 句。跳句时用 `_skipTo` 丢弃已经在飞的过期结果，不要取消整个播放。
+6. **缓存键要包含所有影响音频的输入**：平台 `Id`、音色、语速、文本。分析结果按 `平台 Id + 章节文本` 缓存。写入先落 `.tmp` 再改名，避免进程中断留下半个文件。缓存根目录在探针模式下跟随 `INKREADER_PROBE`，绝不写正式目录。
+7. **密钥只以密文落库**。DPAPI `ProtectedData.Protect/Unprotect`（`CurrentUser`，entropy `InkReader.Speech.v1`），界面只显示末 4 位掩码。密钥不写日志、不拼进异常消息，测试会断言异常文本里没有明文。
+8. **错误必须分类**。统一用 `SpeechException(SpeechErrorKind, …)`，界面按 `CanOpenSettings` / `CanRetry` 决定给「去设置」还是「重试」按钮，不靠错误文本匹配。限流、配额、认证、网络、文本过长分别对应不同的处理路径。
+9. **分析失败降级，不阻塞朗读**。文本分析返回不可用时按整段旁白朗读；认证、配额这类属于服务配置问题的错误才向上抛给界面提示。
+10. **角色音色的解析顺序固定**：本书映射 → 性别默认音色 → 旁白默认音色。映射里存了已下架的音色时回落到默认，不报错、不清空用户设置。
+11. **系统朗读与云端朗读共用一套界面状态**。`IsTtsActive` / `IsTtsPaused` / `TtsPauseText` 由两个路径共同维护，分流只发生在 `ToggleTtsAsync` 的启动处，避免抽屉里出现两套播放状态。
+12. **语速映射放在 provider 内部**。界面用 0–100，腾讯云要 −10~10（0.1 步长），由 `TencentTtsProvider.MapSpeed` 换算，界面与视图模型不出现平台参数。语速是缓存键的一部分，改语速不复用旧音频。

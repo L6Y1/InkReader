@@ -1,0 +1,122 @@
+using System.Net;
+using InkReader.Speech.Analysis;
+
+namespace InkReader.Speech.Tests;
+
+public class OpenAiProviderTests
+{
+    private const string Chapter = "江面上的雾是半夜起的。\n「你当真以为，那封信是我写的？」林晚说。\n「我不知道你在说什么。」沈知白答。";
+
+    private static OpenAiCompatibleAnalysisProvider Provider(StubHandler handler)
+        => new(new OpenAiCompatibleOptions("https://example.com/v1/", "sk-test", "test-model"),
+            new HttpClient(handler));
+
+    [Fact]
+    public void 去掉围栏并截取第一个对象()
+    {
+        string json = OpenAiCompatibleAnalysisProvider.ExtractJson("好的：\n```json\n{\"a\":1}\n```\n以上。");
+        Assert.Equal("{\"a\":1}", json);
+    }
+
+    [Fact]
+    public async Task 解析角色表与分段并回填原文偏移()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json("""
+            {"choices":[{"message":{"content":"```json\n{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\",\"age\":\"青年\"},{\"name\":\"沈知白\",\"gender\":\"男\",\"age\":\"青年\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"},{\"speaker\":\"沈知白\",\"text\":\"我不知道你在说什么。\"}]}\n```"}}]}
+            """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, []));
+
+        Assert.Equal(2, script.Roles.Count);
+        Assert.Equal(RoleGender.Female, script.Roles.Single(r => r.Name == "林晚").Gender);
+        Assert.Equal(RoleGender.Male, script.Roles.Single(r => r.Name == "沈知白").Gender);
+        Assert.Equal(3, script.Segments.Count);
+
+        foreach (var segment in script.Segments)
+        {
+            Assert.True(segment.ChapterOffset >= 0, $"{segment.Speaker} 没有定位到原文");
+            Assert.Equal(segment.Text, Chapter.Substring(segment.ChapterOffset, segment.Text.Length));
+        }
+    }
+
+    [Fact]
+    public async Task 请求带上模型与系统提示()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            """{"choices":[{"message":{"content":"{\"roles\":[],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"你好。\"}]}"}}]}"""));
+
+        await Provider(handler).AnalyzeAsync(new AnalysisRequest("你好。", ["林晚"]));
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("https://example.com/v1/chat/completions", request.Url);
+        Assert.Equal("Bearer sk-test", request.Headers["Authorization"]);
+        Assert.Contains("\"model\":\"test-model\"", request.Body);
+        Assert.Contains("\"role\":\"system\"", request.Body);
+        Assert.Contains("\"role\":\"user\"", request.Body);
+        Assert.Contains("\\u6797\\u665A", request.Body);   // 「林晚」被 JSON 转义后仍在请求里
+    }
+
+    [Theory]
+    [InlineData("叙述")]
+    [InlineData("narrator")]
+    [InlineData("")]
+    public async Task 旁白的各种写法都归一化(string speaker)
+    {
+        string content = $"{{\"roles\":[],\"segments\":[{{\"speaker\":\"{speaker}\",\"text\":\"你好。\"}}]}}";
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            "{\"choices\":[{\"message\":{\"content\":" + System.Text.Json.JsonSerializer.Serialize(content) + "}}]}"));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest("你好。", []));
+
+        Assert.Equal(SpeechScript.NarratorSpeaker, Assert.Single(script.Segments).Speaker);
+    }
+
+    [Fact]
+    public async Task 密钥无效时抛认证错误且可去设置()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json("{\"error\":\"bad key\"}", HttpStatusCode.Unauthorized));
+
+        var ex = await Assert.ThrowsAsync<SpeechException>(() =>
+            Provider(handler).AnalyzeAsync(new AnalysisRequest("你好。", [])));
+
+        Assert.Equal(SpeechErrorKind.Auth, ex.Kind);
+        Assert.True(ex.CanOpenSettings);
+    }
+
+    [Fact]
+    public async Task 返回不是JSON时抛分析错误交给上层降级()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            """{"choices":[{"message":{"content":"抱歉，我无法完成这个任务。"}}]}"""));
+
+        var ex = await Assert.ThrowsAsync<SpeechException>(() =>
+            Provider(handler).AnalyzeAsync(new AnalysisRequest("你好。", [])));
+
+        Assert.Equal(SpeechErrorKind.Analysis, ex.Kind);
+    }
+
+    [Fact]
+    public async Task 未配置时不发请求()
+    {
+        var handler = new StubHandler((_, _) => throw new InvalidOperationException("不应发出请求"));
+        var provider = new OpenAiCompatibleAnalysisProvider(
+            new OpenAiCompatibleOptions("", "", ""), new HttpClient(handler));
+
+        var ex = await Assert.ThrowsAsync<SpeechException>(() =>
+            provider.AnalyzeAsync(new AnalysisRequest("你好。", [])));
+
+        Assert.Equal(SpeechErrorKind.NotConfigured, ex.Kind);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task 分段文字在原文找不到时偏移置负一但仍可朗读()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            """{"choices":[{"message":{"content":"{\"roles\":[],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"原文里没有这句。\"}]}"}}]}"""));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest("完全不同的正文。", []));
+
+        Assert.Equal(-1, Assert.Single(script.Segments).ChapterOffset);
+    }
+}

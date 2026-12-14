@@ -1,0 +1,228 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace InkReader.Speech.Analysis;
+
+/// <summary>
+/// OpenAI 兼容的文本分析实现：一次请求拿到「角色表 + 按说话人分好的原文段」。
+///
+/// 模型只被要求做切分和标注，正文必须逐字取自原文；解析时按文本在原文中的位置回填偏移，
+/// 因此即使模型把段落顺序写乱，也能靠顺序查找兜底。解析失败交给上层降级为整段旁白。
+/// </summary>
+public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
+{
+    private const string SystemPrompt = """
+        你是小说有声书的分角色编辑。把用户给出的章节正文整理成朗读脚本，只输出一个 JSON 对象，不要解释。
+        JSON 结构：{"roles":[{"name":"林晚","gender":"女","age":"青年"}],"segments":[{"speaker":"旁白","text":"原文片段"}]}
+        规则：
+        1. segments 必须按原文顺序覆盖全文；text 必须从原文逐字截取，不改写、不翻译、不增删标点。
+        2. 旁白用 speaker "旁白"；对白用原文里出现过的说话人姓名，不要编造姓名，也不要用「他」「那人」。
+        3. 同一角色始终使用同一个姓名；判断不出说话人时归到 "旁白"。
+        4. 连续旁白可以合并成一条；对白必须单独成条，不要把两个人的对白放进同一条。
+        5. gender 取 "男" / "女" / "未知"；age 取 "少年" / "青年" / "中年" / "老年" / "未知"。
+        """;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly OpenAiCompatibleOptions _options;
+    private readonly HttpClient _http;
+
+    public OpenAiCompatibleAnalysisProvider(OpenAiCompatibleOptions options, HttpClient? http = null)
+    {
+        _options = options;
+        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+    }
+
+    /// <summary>含模型名，模型一换缓存自然失效。</summary>
+    public string Id => $"openai-compatible:{_options.Model}";
+
+    public string DisplayName => "AI 分角色分析";
+
+    public async Task<SpeechScript> AnalyzeAsync(AnalysisRequest request, CancellationToken ct = default)
+    {
+        if (!_options.IsConfigured)
+            throw new SpeechException(SpeechErrorKind.NotConfigured,
+                "还没有填写 AI 服务的地址、密钥或模型名，请到「设置 · 朗读」里填写。", "missing-ai-config");
+
+        string known = request.KnownRoles.Count == 0
+            ? "（暂无）"
+            : string.Join("、", request.KnownRoles);
+        string userContent = $"已知角色：{known}\n\n章节正文：\n{request.Text}";
+
+        string payload = JsonSerializer.Serialize(new
+        {
+            model = _options.Model,
+            temperature = 0,
+            max_tokens = _options.MaxTokens,
+            messages = new object[]
+            {
+                new { role = "system", content = SystemPrompt },
+                new { role = "user", content = userContent },
+            },
+        }, JsonOptions);
+
+        using var message = new HttpRequestMessage(HttpMethod.Post, Endpoint());
+        message.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _options.ApiKey);
+        message.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+
+        string body;
+        try
+        {
+            using var response = await _http.SendAsync(message, ct).ConfigureAwait(false);
+            body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                throw MapStatus(response.StatusCode, body);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new SpeechException(SpeechErrorKind.Network, "AI 分析请求超时，请检查网络后重试。", "timeout");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new SpeechException(SpeechErrorKind.Network, "网络连接失败，请检查网络后重试。", ex.Message, ex);
+        }
+
+        string content = ReadContent(body);
+        var wire = ParseWire(content);
+        return ToScript(wire, request.Text);
+    }
+
+    private string Endpoint()
+    {
+        string baseUrl = _options.BaseUrl.TrimEnd('/');
+        // 允许直接填到 /chat/completions
+        return baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+            ? baseUrl
+            : baseUrl + "/chat/completions";
+    }
+
+    /// <summary>取 choices[0].message.content。</summary>
+    private static string ReadContent(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.TryGetProperty("choices", out var choices)
+                && choices.ValueKind == JsonValueKind.Array
+                && choices.GetArrayLength() > 0
+                && choices[0].TryGetProperty("message", out var message)
+                && message.TryGetProperty("content", out var content)
+                && content.GetString() is { Length: > 0 } text)
+                return text;
+        }
+        catch (JsonException)
+        {
+            // 落到下面的统一异常
+        }
+        throw new SpeechException(SpeechErrorKind.Analysis, "AI 没有返回可用的分析结果。", Truncate(body));
+    }
+
+    /// <summary>去掉 ```json 围栏，截取第一个 { 到最后一个 }。</summary>
+    internal static string ExtractJson(string content)
+    {
+        int start = content.IndexOf('{');
+        int end = content.LastIndexOf('}');
+        return start >= 0 && end > start ? content[start..(end + 1)] : content;
+    }
+
+    private static WireScript ParseWire(string content)
+    {
+        string json = ExtractJson(content);
+        try
+        {
+            return JsonSerializer.Deserialize<WireScript>(json, JsonOptions)
+                   ?? throw new SpeechException(SpeechErrorKind.Analysis, "AI 返回的分析结果为空。", Truncate(json));
+        }
+        catch (JsonException ex)
+        {
+            // 结构对不上（模型自由发挥）：整章降级为旁白，不打断朗读
+            throw new SpeechException(SpeechErrorKind.Analysis, "AI 返回的分析结果无法解析，已按旁白朗读。",
+                Truncate(json), ex);
+        }
+    }
+
+    private static SpeechScript ToScript(WireScript wire, string chapterText)
+    {
+        var roles = (wire.Roles ?? [])
+            .Where(r => !string.IsNullOrWhiteSpace(r.Name))
+            .Select(r => new SpeechRole(r.Name!.Trim(), ParseGender(r.Gender), NullIfUnknown(r.Age)))
+            .GroupBy(r => r.Name, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToArray();
+
+        var rawSegments = (wire.Segments ?? [])
+            .Select(s => (Speaker: NormalizeSpeaker(s.Speaker), Text: s.Text?.Trim() ?? string.Empty))
+            .Where(s => s.Text.Length > 0)
+            .ToArray();
+        if (rawSegments.Length == 0) return SpeechScript.NarrateOnly(chapterText);
+
+        return new SpeechScript(roles, Locate(chapterText, rawSegments));
+    }
+
+    /// <summary>按顺序回填每段在原文中的起始位置；找不到时置 -1（不跟随翻页，但照样朗读）。</summary>
+    private static SpeechSegment[] Locate(string chapterText, (string Speaker, string Text)[] segments)
+    {
+        var result = new List<SpeechSegment>(segments.Length);
+        int cursor = 0;
+        foreach (var (speaker, text) in segments)
+        {
+            int index = chapterText.IndexOf(text, cursor, StringComparison.Ordinal);
+            if (index < 0) index = chapterText.IndexOf(text, StringComparison.Ordinal);
+            result.Add(new SpeechSegment(speaker, text, index));
+            if (index >= 0) cursor = index + text.Length;
+        }
+        return result.ToArray();
+    }
+
+    private static string NormalizeSpeaker(string? speaker)
+    {
+        string name = SpeechScriptBuilder.Normalize(speaker);
+        return name.Length == 0 || name is "旁白" or "叙述" or "narrator" or "Narrator"
+            ? SpeechScript.NarratorSpeaker
+            : name;
+    }
+
+    private static RoleGender ParseGender(string? gender) => gender?.Trim() switch
+    {
+        "男" or "男性" or "male" or "Male" => RoleGender.Male,
+        "女" or "女性" or "female" or "Female" => RoleGender.Female,
+        _ => RoleGender.Unknown,
+    };
+
+    private static string? NullIfUnknown(string? value)
+        => string.IsNullOrWhiteSpace(value) || value.Trim() is "未知" ? null : value.Trim();
+
+    private static SpeechException MapStatus(HttpStatusCode status, string body)
+    {
+        string detail = $"http {(int)status} {Truncate(body)}";
+        return status switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                => new SpeechException(SpeechErrorKind.Auth, "AI 服务密钥无效或已过期，请到设置里重新填写。", detail),
+            HttpStatusCode.PaymentRequired
+                => new SpeechException(SpeechErrorKind.Quota, "AI 服务余额不足，请充值后再试。", detail),
+            HttpStatusCode.TooManyRequests
+                => new SpeechException(SpeechErrorKind.RateLimited, "AI 服务请求太频繁，稍等几秒再试。", detail),
+            HttpStatusCode.BadRequest
+                => new SpeechException(SpeechErrorKind.BadRequest, "AI 服务拒绝了请求，请检查服务地址与模型名。", detail),
+            _ => new SpeechException(SpeechErrorKind.Server, "AI 服务暂时不可用，请稍后重试。", detail),
+        };
+    }
+
+    private static string Truncate(string text, int max = 200)
+        => text.Length <= max ? text : text[..max] + "…";
+
+    // ---- 线上格式 ----
+
+    private sealed record WireScript(WireRole[]? Roles, WireSegment[]? Segments);
+
+    private sealed record WireRole(string? Name, string? Gender, string? Age);
+
+    private sealed record WireSegment(string? Speaker, string? Text);
+}

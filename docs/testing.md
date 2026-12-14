@@ -1,6 +1,6 @@
 # 测试与验证
 
-> 只记录当前可以执行的验证方法。最后更新：2026-12-11。
+> 只记录当前可以执行的验证方法。最后更新：2026-12-14。
 
 ## 1. 完整验证
 
@@ -17,7 +17,7 @@ bash tools/verify.sh
 | 1 | `dotnet build InkReader.slnx -c Debug -warnaserror` | 编译成功，0 个警告 |
 | 2 | 架构规则检查 | `Views/` 下的代码后置不引用 `LibraryService`、`AppDatabase`、`BookContext` 和 `InkReader.Data` 命名空间；`src/InkReader.App` 中没有 `async void`；`MainWindow.xaml.cs` 不超过 150 行 |
 | 3 | `dotnet test InkReader.slnx -c Debug --no-build` | 全部测试通过 |
-| 4 | 走查探针（见第 4 节） | 8 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库没有被修改 |
+| 4 | 走查探针（见第 4 节） | 10 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库和朗读缓存没有被修改 |
 
 探针的输出目录是 `artifacts/verify/`，每次运行前会先清空。`artifacts/` 不纳入版本管理。
 
@@ -29,22 +29,27 @@ bash tools/verify.sh
 |---|---|
 | `src/InkReader.Core` | `dotnet test tests/InkReader.Core.Tests` |
 | `src/InkReader.Data` | `dotnet test tests/InkReader.Data.Tests` |
+| `src/InkReader.Speech` | `dotnet test tests/InkReader.Speech.Tests` |
 | `src/InkReader.App` | `dotnet test tests/InkReader.App.Tests`，并运行一次探针 |
 | 多个层 | 运行完整验证 |
 
 ## 3. 单元测试
 
-测试项目使用 xUnit。最近一次完整验证（2026-12-10）共有 106 个测试：
+测试项目使用 xUnit。最近一次完整验证（2026-12-14）共有 300 个测试：
 
 | 项目 | 覆盖内容 | 数量 |
 |---|---|---|
 | `tests/InkReader.Core.Tests` | 编码识别、章节索引、分页、页眉页脚、排版设置、搜索、点击区映射 | 84 |
 | `tests/InkReader.Data.Tests` | 书架仓储、书签仓储、阅读进度与设置、章节索引缓存、书架服务 | 16 |
-| `tests/InkReader.App.Tests` | WPF 文本分页 | 6 |
+| `tests/InkReader.Speech.Tests` | 断句与切片、脚本装配、腾讯云签名与错误映射、OpenAI 兼容解析、文件缓存、全流程降级 | 55 |
+| `tests/InkReader.App.Tests` | WPF 文本分页、视图模型、朗读播放与设置 | 145 |
 
 - Core 测试不依赖界面，可以直接运行。
 - Data 测试使用临时数据库，不读取用户的书架数据。
-- App 测试分为两类：WPF 文本分页测试，以及界面层迁移到 MVVM 之后新增的视图模型测试（`ReaderSessionTests`、`ReaderViewModelTests`、`SettingsStoreTests`、`SettingsViewModelTests`、`ShelfViewModelTests`）。视图模型测试使用临时数据库和临时生成的样书，不需要 `Application` 对象，公共环境在 `TestHost.cs` 中。
+- Speech 测试不访问网络：用假的 `HttpMessageHandler` 记录请求体与请求头，断言语义而不是字节顺序；缓存测试写入临时目录；全流程测试用一个假平台（假语音合成 + 假文本分析）跑通「分析 → 角色 → 断句 → 合成 → 缓存」，用来保证接入新平台不需要改动调用方。密钥相关断言会检查异常文本中不出现明文。
+- App 测试分为两类：WPF 文本分页测试，以及界面层迁移到 MVVM 之后新增的视图模型测试（`ReaderSessionTests`、`ReaderViewModelTests`、`SettingsStoreTests`、`SettingsViewModelTests`、`ShelfViewModelTests`、`ReaderSpeechTests`、`SpeechSettingsTests`、`CloudSpeechTests`）。视图模型测试使用临时数据库和临时生成的样书，不需要 `Application` 对象，公共环境在 `TestHost.cs` 中。
+- 朗读相关的界面测试不需要联网：`CloudSpeechTests` 使用假的语音平台与假播放器（`WaveOutEvent` 不启动），`SpeechSettingsTests` 只验证密钥以密文落库、掩码末 4 位、模式通知与角色映射。
+- `ClipboardTests` 需要桌面会话：它在 STA 线程里真实写入、读回一次剪贴板文本（先保存并恢复用户原内容），并检查输出目录里没有 WPF 框架程序集的私有副本。后者是 2026-12-14 粘贴崩溃的回归守卫，见 `docs/conventions.md` 第 9 节第 8 条。
 - `SearchViewModel` 通过 `Application.Current.Dispatcher` 把搜索结果送回界面线程，没有 `Application` 对象时无法测试，目前没有单元测试，见 `docs/known-issues.md` 的 ISS-006。
 
 ## 4. 界面走查探针
@@ -57,7 +62,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ### 4.1 截图
 
-截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签）、底栏、页眉页脚和排版面板。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。
+截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`、`15b-settings-voice-service.png`、`15c-settings-voice-night.png`。
 
 ### 4.2 诊断文件
 
@@ -65,7 +70,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 | 文件 | 检查内容 |
 |---|---|
-| `diag.txt` | 版心、行高、书架卡片宽度 |
+| `diag.txt` | 版心、行高、书架卡片宽度；跳章后 `chapterHeader` 检查正文标题与当前章是否一致 |
 | `diag-contrast.txt` | 抽屉前景色的对比度 |
 | `diag-tapzones.txt` | 九宫格结构、动作映射、锁定规则 |
 | `diag-chrome.txt` | 边栏唤出范围的几何关系 |
@@ -73,6 +78,8 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 | `diag-running.txt` | 页眉页脚的几何关系、文字与分隔线宽度、联动、隐藏后的重排 |
 | `diag-typo.txt` | 排版二级面板的导航、分段不越界、对齐、分隔线、边距、字距、字重、自定义、恢复默认 |
 | `diag-jumpback.txt` | 回退提示的出现位置、页码口径、点击回退、翻页后隐藏 |
+| `diag-tts.txt` | 抽屉五个页签的几何关系、朗读页在未开始与播放状态下显示的内容、角色行展开音色列表、未配置密钥时的错误提示 |
+| `diag-voice.txt` | 设置内朗读页的朗读方式、预设项、默认音色项、密钥掩码行 |
 
 ### 4.3 编写探针断言时要注意的规则
 
@@ -83,6 +90,9 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 - 涉及翻页的断言，结束时要把页码翻回去。探针不应该改变测试书的阅读位置。
 - 量边栏位置前，先让边栏处于显示状态并等待动画结束。边栏隐藏时有 12px 的位移，量出的位置与可见状态不同。
 - 新增交互功能时，断言要同时检查“事件是否接通”和“结果是否生效”，只检查计算结果的断言发现不了接线问题。
+- 朗读相关的断言不要走真实网络：播放态用视图模型的 `LoadRoster` 直接构造，试听用小段文本的假平台或直接跳过。唯一允许走真实链路的是“未配置密钥”分支，它在发起请求前就会返回错误提示。探针不应产生云服务费用，也不应写入 `%LOCALAPPDATA%\InkReader\speech-cache`。
+- 抽屉页签增多后，页签几何断言要比较最右侧页签的右边界是否超过 `SegBar` 的可用宽度，只看页签数量发现不了挤压。
+- 朗读相关检查结束时，把朗读方式还原为系统朗读并清空角色列表，避免影响后续截图与诊断。
 
 ## 5. 视觉回归对比
 
@@ -102,17 +112,20 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 - 验收环境：Windows 10 / 11，参考窗口尺寸 1180 × 760；
 - 每个场景包含编号的操作步骤和预期结果；
 - 验收步骤覆盖工作项的全部验收标准；
-- 视觉、交互手感、需求是否符合预期，只能通过手工验收确认。
+- 视觉、交互手感、需求是否符合预期，只能通过手工验收确认；
+- 朗读功能需要真实的腾讯云密钥和网络：音色是否好听、角色分配是否合理、断句是否自然、播放是否跟手，只能由用户试听确认。自动化验证只覆盖请求格式、错误分类、顺序播放与缓存，不评价音频质量。
 
 ## 7. 测试数据
 
 - 探针运行时使用自动生成的测试书。`ProbeTestData` 在输出目录的 `testdata/` 中生成 3 本内容固定的测试书：`灯下漫记`（30 章，探针打开的是这一本）、`山河旧事`、`纸上随笔`。
 - 探针使用输出目录中的临时数据库（`artifacts/verify/data/inkreader.db`），每次运行前清空，不读写正式数据库（`%LOCALAPPDATA%\InkReader\inkreader.db`）。`tools/verify.sh` 在运行前后比较正式数据库和它的日志文件，发现变化时返回失败。
+- 朗读缓存同理：探针设置 `INKREADER_PROBE` 时，缓存根目录落在输出目录的 `speech-cache/` 下，正式缓存 `%LOCALAPPDATA%\InkReader\speech-cache` 不会被写入。`tools/verify.sh` 在探针前后比较正式缓存的文件数与总大小，发现变化时返回失败。测试里涉及缓存的用例一律使用临时目录。
 
 ## 8. 已知环境限制
 
 - 测试和探针需要在 Windows 的桌面会话中运行，不能在没有界面的环境中运行。
 - 探针进程的退出码不可靠，因此验证脚本通过检查诊断文件来判断结果。
+- 朗读的单元测试不联网，因此真实平台的接口变更、密钥失效、并发限流无法在自动化验证中发现，需要在手工验收时确认。
 - 目前没有持续集成配置，所有验证都在本地运行。
 
 ## 9. 可以在持续集成中执行的检查
@@ -122,7 +135,8 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 | 编译（警告视为错误） | 可以 | |
 | Core 单元测试 | 可以 | |
 | Data 单元测试 | 可以 | 使用临时数据库 |
-| App 单元测试 | 可以 | 需要 Windows 运行环境；视图模型测试使用临时数据库 |
+| Speech 单元测试 | 可以 | 不访问网络，使用假 HTTP 处理器与临时缓存目录 |
+| App 单元测试 | 可以 | 需要 Windows 运行环境；视图模型测试使用临时数据库，朗读播放测试使用假播放器 |
 | 界面走查探针 | 需要桌面会话 | 见 `docs/known-issues.md` 的 ISS-002、ISS-003 |
 | 视觉回归对比 | 需要桌面会话和 Chrome | |
 | 手工验收 | 不可以 | 由用户执行 |

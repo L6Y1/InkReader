@@ -46,13 +46,25 @@ if [ -f "$prod_db" ]; then prod_before="$(stat -c '%Y %s' "$prod_db")"; fi
 prod_wal_before="absent"
 if [ -f "$prod_db-wal" ]; then prod_wal_before="$(stat -c '%Y %s' "$prod_db-wal")"; fi
 
+# The probe must not touch the production speech cache either: it redirects the
+# cache root into the probe output directory. Record file count and total size.
+prod_cache="$LOCALAPPDATA/InkReader/speech-cache"
+cache_state() {
+  if [ -d "$prod_cache" ]; then
+    echo "$(find "$prod_cache" -type f 2>/dev/null | wc -l) $(du -sb "$prod_cache" 2>/dev/null | cut -f1)"
+  else
+    echo "absent"
+  fi
+}
+cache_before="$(cache_state)"
+
 INKREADER_PROBE="artifacts/verify" dotnet run --project src/InkReader.App --no-build
 # probe app may exit non-zero on some Windows setups; rely on diag files instead
 probe_fail=0
 
 # every diagnostic file must be written: a missing file means the probe stopped early
 for f in diag.txt diag-contrast.txt diag-tapzones.txt diag-chrome.txt \
-         diag-bottom.txt diag-running.txt diag-typo.txt diag-jumpback.txt; do
+         diag-bottom.txt diag-running.txt diag-typo.txt diag-jumpback.txt diag-tts.txt diag-voice.txt; do
   if [ ! -f "artifacts/verify/$f" ]; then
     echo "PROBE FAIL: missing $f"
     probe_fail=1
@@ -80,6 +92,14 @@ if [ "$prod_before" != "$prod_after" ] || [ "$prod_wal_before" != "$prod_wal_aft
   probe_fail=1
 fi
 
+cache_after="$(cache_state)"
+if [ "$cache_before" != "$cache_after" ]; then
+  echo "PROBE FAIL: the production speech cache was modified during the probe run"
+  echo "  before: $cache_before"
+  echo "  after:  $cache_after"
+  probe_fail=1
+fi
+
 if [ "$probe_fail" -ne 0 ]; then exit 1; fi
 
-echo "ALL GREEN: build 0 warnings, architecture rules ok, tests passed, probe diag clean."
+echo "ALL GREEN: build 0 warnings, architecture rules ok, tests passed, probe diag clean, production data untouched."

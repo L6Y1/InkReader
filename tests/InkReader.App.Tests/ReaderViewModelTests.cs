@@ -122,6 +122,39 @@ public sealed class ReaderViewModelTests : IDisposable
         Assert.Same(vm.Chapters[2], vm.SelectedChapter);
     }
 
+    /// <summary>
+    /// 界面在 CurrentPage 变化时立刻渲染章标题（PageView.HeaderText = vm.HeaderText）。
+    /// 如果 HeaderText 在 CurrentPage 之后才更新，正文已是新章、标题还停在上一个跳转过的章，
+    /// 表现就是点第 7 章、正文显示第 7 章、大标题却是第 6 章。
+    /// </summary>
+    [Fact]
+    public async Task CurrentPage通知时章标题已经是新章的()
+    {
+        var vm = await CreateAsync();
+        await OpenSmallAsync(vm, _host.WriteBook("书"));
+
+        var headings = new List<string>();
+        void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ReaderViewModel.CurrentPage))
+                headings.Add(vm.HeaderText);
+        }
+
+        vm.PropertyChanged += OnChanged;
+        try
+        {
+            await vm.GoToChapterCommand.ExecuteAsync(vm.Chapters[2]);
+        }
+        finally
+        {
+            vm.PropertyChanged -= OnChanged;
+        }
+
+        Assert.NotEmpty(headings);
+        Assert.Equal("第三章 归途", headings[^1]);
+        Assert.Equal("第三章 归途", vm.ChapterTitle);   // 顶栏的章节名
+    }
+
     [Fact]
     public async Task SelectedChapter_SetByInterface_JumpsToChapter()
     {

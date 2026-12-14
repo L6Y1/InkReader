@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services;
+using InkReader.App.Services.Speech;
 using InkReader.App.Themes;
 using InkReader.App.ViewModels.Settings;
 using InkReader.Data.Services;
@@ -24,6 +25,7 @@ public partial class ShellViewModel : ObservableObject
         LibraryService library,
         SettingsStore store,
         TtsService tts,
+        SpeechSettingsStore speech,
         IDialogService dialog,
         IMessenger messenger)
     {
@@ -32,9 +34,9 @@ public partial class ShellViewModel : ObservableObject
         _tts = tts;
         _messenger = messenger;
 
-        Settings = new SettingsViewModel(store, tts, messenger);
+        Settings = new SettingsViewModel(store, tts, messenger, speech);
         Shelf = new ShelfViewModel(library, dialog, messenger);
-        Reader = new ReaderViewModel(library, Settings, tts, messenger);
+        Reader = new ReaderViewModel(library, Settings, tts, messenger, speech);
 
         _messenger.Register<Messages.Toast>(this, (_, message) => ShowToast(message.Text));
         _messenger.Register<Messages.OpenBook>(this, (_, message) => _ = OpenBookAsync(message.FilePath));
@@ -128,22 +130,26 @@ public partial class ShellViewModel : ObservableObject
     public bool IsTocTab => IsDrawerOpen && _tab == DrawerTab.Toc;
     public bool IsBookmarksTab => IsDrawerOpen && _tab == DrawerTab.Bookmarks;
     public bool IsSearchTab => IsDrawerOpen && _tab == DrawerTab.Search;
+    public bool IsTtsTab => IsDrawerOpen && _tab == DrawerTab.Tts;
     public bool IsSettingsTab => IsDrawerOpen && _tab == DrawerTab.Settings;
 
     public bool IsTocPanelVisible => IsTocTab;
     public bool IsBookmarksPanelVisible => IsBookmarksTab;
     public bool IsSearchPanelVisible => IsSearchTab;
+    public bool IsTtsPanelVisible => IsTtsTab;
     public bool IsSettingsPanelVisible => IsSettingsTab;
 
     [ObservableProperty] private bool _tocTabSelected;
     [ObservableProperty] private bool _bookmarksTabSelected;
     [ObservableProperty] private bool _searchTabSelected;
+    [ObservableProperty] private bool _ttsTabSelected;
     [ObservableProperty] private bool _settingsTabSelected;
 
     // 用户在分段控件里点选页签（同步回写分段控件时不重复处理）
     partial void OnTocTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Toc); }
     partial void OnBookmarksTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Bookmarks); }
     partial void OnSearchTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Search); }
+    partial void OnTtsTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Tts); }
     partial void OnSettingsTabSelectedChanged(bool value) { if (value && !_syncingTabs) SetTab(DrawerTab.Settings); }
 
     private void SetTab(DrawerTab tab)
@@ -160,10 +166,12 @@ public partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTocTab));
         OnPropertyChanged(nameof(IsBookmarksTab));
         OnPropertyChanged(nameof(IsSearchTab));
+        OnPropertyChanged(nameof(IsTtsTab));
         OnPropertyChanged(nameof(IsSettingsTab));
         OnPropertyChanged(nameof(IsTocPanelVisible));
         OnPropertyChanged(nameof(IsBookmarksPanelVisible));
         OnPropertyChanged(nameof(IsSearchPanelVisible));
+        OnPropertyChanged(nameof(IsTtsPanelVisible));
         OnPropertyChanged(nameof(IsSettingsPanelVisible));
 
         _syncingTabs = true;
@@ -172,6 +180,7 @@ public partial class ShellViewModel : ObservableObject
             TocTabSelected = IsTocTab;
             BookmarksTabSelected = IsBookmarksTab;
             SearchTabSelected = IsSearchTab;
+            TtsTabSelected = IsTtsTab;
             SettingsTabSelected = IsSettingsTab;
         }
         finally

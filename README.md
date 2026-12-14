@@ -10,7 +10,7 @@
 | 解决方案 | `InkReader.slnx` |
 | 远端 | https://github.com/L6Y1/InkReader |
 
-main 分支上有一批已经实现、尚未发布的功能（进度条点击定位、回退提示使用章内页码），见 `CHANGELOG.md` 的 `[Unreleased]`。
+main 分支上有一批已经实现、尚未发布的功能（进度条点击定位、回退提示使用章内页码、界面层迁移到 MVVM），见 `CHANGELOG.md` 的 `[Unreleased]`。AI 分角色朗读在 `work/CHG-20261214-01-cloud-tts-roles` 分支上，待用户验收后合并。
 
 ## 构建
 
@@ -52,8 +52,9 @@ AGENTS.md              Agent 工作流程
 CHANGELOG.md           更新日志
 src/InkReader.Core    纯逻辑，可以单元测试：编码识别、章节索引、分页、搜索、设置模型
 src/InkReader.Data    SQLite 仓储与书架服务
+src/InkReader.Speech  朗读：文本分析、断句切片、语音合成平台接入（腾讯云超自然音色 2.0）、缓存
 src/InkReader.App     WPF 界面、主题、自绘控件、走查探针
-tests/                InkReader.Core.Tests / InkReader.Data.Tests / InkReader.App.Tests
+tests/                InkReader.Core.Tests / InkReader.Data.Tests / InkReader.Speech.Tests / InkReader.App.Tests
 docs/                 产品说明、设计规范、工作项、测试、决策、发布、已知问题
 installer/            安装包脚本
 tools/                verify.sh、CoreBench（性能基准）、ShotTool（截图）

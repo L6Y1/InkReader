@@ -17,7 +17,7 @@
 > | v2.2 | 12-09 | 排版自定义面板；回退提示；边距改为窗口基准的几何距离（页眉上/页脚下 = 距窗口边，页眉下/页脚上 = 距分隔线，分隔线左右 = 距窗口左右边，隐藏页眉页脚时正文顶上来）；正文上/下边距默认各 10px；分隔线改窗口基准长度模型：**线恒水平居中**，「长度百分比」（占窗口宽）+「左右间距」（线两侧最小留白），**页眉分隔线 / 页脚分隔线各自独立**（含独立显隐） | 已确认（12-09 / 12-10），已实现（含分隔线长度模型） |  
 > | v2.2.1 | 12-10 | 正文行长模型修正：行宽 = 阅读区宽 − 左右边距（默认各 202、上限 400），随窗口实时变化；72em 仅作超宽屏兜底，不再钉死 40em | 已确认（12-10），已实现 |  
 > | v2.3 | 12-10 | 进度条**点击轨道即定位**（与拖动松手同一套落点逻辑、同样出回退提示）；跳转回退提示的页码口径由「全书绝对页码」改为**章内页码**（= 底栏 `x / y` 的 x） | 已确认（12-10），已实现 |  
-> | v2.4 | 12-14 | 新增「朗读」抽屉页签（AI 分角色朗读）：当前段卡片、播放控制、语速、角色列表、就地展开的音色选择器（搜索 + 试听），覆盖播放 / 暂停 / 未配置密钥 / 错误四种状态；设置 · 朗读扩展为「朗读方式（系统 / AI 分角色）+ 在线服务（AI 服务与密钥，密钥只回显末 4 位）+ 默认音色 + 缓存」；抽屉由 **4 页签增至 5 页签** | 已确认（12-14），待实现 |
+> | v2.4 | 12-14 | 新增「朗读」抽屉页签（AI 分角色朗读）：当前段卡片、播放控制、语速、角色列表、就地展开的音色选择器（搜索 + 试听），覆盖播放 / 暂停 / 未配置密钥 / 错误四种状态；设置 · 朗读扩展为「朗读方式（系统 / AI 分角色）+ 在线服务（AI 服务与密钥，密钥只回显末 4 位）+ 默认音色 + 缓存」；抽屉由 **4 页签增至 5 页签** | 已实现（12-14），待用户验收 |
 
 
 
@@ -321,7 +321,7 @@ hover：封面阴影加深，translateY(-2px)
 
 > **分隔线迁移**：旧的 `page.hfMl` / `page.hfMr`（页眉页脚共用、线宽 = 窗口宽 − 左右边距）拆成上下两组。迁移时把旧值同时写入 `page.headMl/Mr` 与 `page.footMl/Mr`、`page.headLen` / `page.footLen` 置 100、`page.headDivider` / `page.footDivider` 取旧 `page.divider`——结果与升级前逐像素一致。
 
-**v2.4 新增键位（提案，待实现；键名以 `SettingsStore` 为准）**
+**v2.4 新增键位（已实现；键名以 `SettingsStore` 为准）**
 
 | 设置 | 存储键 | 说明 | UI 控件 |
 | --- | --- | --- | --- |
@@ -353,10 +353,10 @@ hover：封面阴影加深，translateY(-2px)
 | chrome 显隐 | 现有 `PageView` 外层包 `Grid`，DispatcherTimer 2.8s + 鼠标热区判断，动画改 `DoubleAnimation` 透明度                                                                                                                                                                                                                                          |
 | 图标        | `Icons.xaml` 存 `PathGeometry`（24 网格），`PathIcon` 自定义控件                                                                                                                                                                                                                                                                     |
 | 进度条       | 底栏 `Slider` 重模板：细轨 4px、已读段 `AccentBrush` 填充（`Track` 内填充矩形宽 = 轨道宽 × Value/Maximum，绑定 `Value`/`Maximum` 重算）、圆头 thumb、整条热区扩大；拖动中预览、`ValueChanged` 提交时先记录 `dragFromPage` 再 `GoToPage`，跨页则弹出回退 `Button`（`RenderTransform` 淡入，8s `DispatcherTimer` 自隐），点击 `GoToPage(dragFromPage)`；点击轨道由 `PreviewMouseLeftButtonDown` + `Track.ValueFromPoint` 换算落点（原生 `LargeChange` 在 0–100 区间每次只挪 0.1，等于没反应），命中 thumb 时不接管 |
-| 朗读页签（v2.4） | 抽屉第 5 个面板：`ItemsControl` 角色列表（行高 40，`VirtualizingStackPanel`）+ 行下方就地展开的音色 `ListBox`（最大高 264）；控制行复用 `IconButton`；播放交给 `Services/Speech/CloudSpeechPlayer`（NAudio `WaveOutEvent` + 内存流），页签与代码后置不引用数据层 |
+| 朗读页签（v2.4） | 抽屉第 5 个面板：`ItemsControl` 角色列表（行高 40，`VirtualizingStackPanel`）+ 行下方就地展开的音色 `ListBox`（最大高 264）；控制行复用 `IconButton`；播放交给 `Services/Speech/CloudSpeechService`（NAudio `WaveOutEvent` + 内存流），页签与代码后置不引用数据层 |
 | 音色目录（v2.4） | 由语音平台实现提供只读目录（`VoiceCatalog`），界面只按 `VoiceId` 展示与选择，**不硬编码音色 ID**；新增平台或新增音色不改 XAML |
 | 密钥输入（v2.4） | 密码框不双向绑定明文：输入 → `ProtectedData.Protect` → 存 base64；读回只取末 4 位生成 `已保存 · ****xxxx`；不写 toast、不写崩溃日志 |
-| 朗读状态（v2.4） | 视图模型暴露 `IsTtsActive / IsTtsPaused / TtsStage / TtsError`；页签按状态切换卡片、禁用控制行、显示提示条（对应 §3.8 六种状态），不用模态框 |
+| 朗读状态（v2.4） | 视图模型暴露 `IsTtsActive / IsTtsPaused`（系统与云端共用）与 `IsSpeechPlaying / SpeechStageText / HasSpeechError / SpeechErrorText`，并用 `SpeechErrorCanRetry` / `SpeechErrorCanOpenSettings` 决定提示条上的按钮；页签按状态切换卡片、禁用控制行、显示提示条（对应 §3.8 六种状态），不用模态框 |
 
 
 ## 6. 无障碍

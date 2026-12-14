@@ -9,10 +9,12 @@ using System.Windows.Media.Imaging;
 using InkReader.App.Views;
 using InkReader.App.Views.Settings;
 using InkReader.App.Services;
+using InkReader.App.Services.Speech;
 using InkReader.App.Text;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
 using InkReader.Core.Settings;
+using InkReader.Speech;
 using InkReader.Data.Services;
 using PathShape = System.Windows.Shapes.Path;
 using Typo = InkReader.Core.Settings.Typography;
@@ -111,6 +113,11 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             Settings.IsSpacingNormal = true;          // 与原型默认行距（1.7）对齐
             await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[3]);   // 取一章正文，检查满页排版
             await Task.Delay(700);
+            // 跳章后正文与章标题必须同属一章：正文来自 CurrentPage，章标题是版心控件的 HeaderText
+            string heading = Reader.CurrentPage?.ChapterTitle ?? "";
+            string headingCheck = Page.HeaderText == heading
+                ? "OK"
+                : $"FAIL header=\"{Page.HeaderText}\" chapter=\"{heading}\"";
             Snap(dir, "03-reader-light.png");
             await DumpTapZonesAsync(dir);
             await Task.Delay(300);
@@ -120,13 +127,16 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             await DumpRunningBands(dir);
             await DumpTypoPanelAsync(dir);
             await DumpJumpBackAsync(dir);
+            await DumpTtsPanelAsync(dir);
+            await DumpVoiceSettingsAsync(dir);
             var page = Reader.CurrentPage;
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={(Reader.Session.Pager as Text.WpfChapterPager)?.LineHeight} pages={page?.PageCount}\n" +
                 $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentChars} gapEms={Page.ParagraphGapEms}\n" +
                 $"view={Page.DebugMetrics} firstLine=\"{(Page.PageLines is { Count: > 0 } l ? l[0].Text : "")}\"\n" +
-                $"win={_window.ActualWidth}x{_window.ActualHeight} shelfBody={ShelfView.ShelfBody.ActualWidth} contCard={ShelfView.ContinueCard.ActualWidth} width={ShelfView.ContinueCard.Width} max={ShelfView.ContinueCard.MaxWidth}");
+                $"win={_window.ActualWidth}x{_window.ActualHeight} shelfBody={ShelfView.ShelfBody.ActualWidth} contCard={ShelfView.ContinueCard.ActualWidth} width={ShelfView.ContinueCard.Width} max={ShelfView.ContinueCard.MaxWidth}\n" +
+                $"chapterHeader={headingCheck}");
 
             _shell.OpenDrawer(DrawerTab.Toc);
             await Task.Delay(550);
@@ -309,6 +319,134 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         lines.Add($"persist  = {string.Join(",", saved ?? [])} (index4 expect bookmark)");
 
         File.WriteAllLines(Path.Combine(dir, "diag-tapzones.txt"), lines);
+    }
+
+    /// <summary>
+    /// 朗读页签（规范 v2.4 §3.8 / §3.9）：5 个页签单行不截断、播放态结构完整、
+    /// 音色就地展开、未配置密钥时可去设置。播放态用视图模型属性模拟，不联网、不出声。
+    /// </summary>
+    private async Task DumpTtsPanelAsync(string dir)
+    {
+        var lines = new List<string>();
+        _shell.OpenDrawer(DrawerTab.Tts);
+        await Task.Delay(450);
+        var panel = Drawer.PanelTts;
+
+        // ① 5 个页签在抽屉宽度内单行放下
+        var seg = Drawer.SegBar;
+        double maxRight = 0;
+        foreach (var child in seg.Children.OfType<FrameworkElement>())
+        {
+            var pt = child.TranslatePoint(new Point(child.ActualWidth, 0), seg);
+            maxRight = Math.Max(maxRight, pt.X);
+        }
+        bool fit = seg.Children.Count == 5 && maxRight <= seg.ActualWidth + 0.5;
+        lines.Add($"① 页签: 段数={seg.Children.Count} 最右={maxRight:0} 可用={seg.ActualWidth:0} {(fit ? "OK" : "FAIL")}");
+
+        // ② 未开始：显示「开始朗读」，还没有角色
+        bool idle = panel.SpeechStartButton.Visibility == Visibility.Visible
+                    && panel.SpeechRoleList.Items.Count == 0;
+        lines.Add($"② 未开始: 开始按钮={panel.SpeechStartButton.Visibility} 角色数={panel.SpeechRoleList.Items.Count} {(idle ? "OK" : "FAIL")}");
+        Snap(dir, "14-drawer-tts-idle.png");
+
+        // ③ 播放态（模拟）：卡片 / 控制行 / 语速 / 角色列表 + 就地展开的音色选择器
+        var catalog = Reader.Speech.Catalog;
+        await Settings.SpeechSettings!.SetModeAsync(TtsReadMode.Cloud);
+        Reader.Speech.LoadRoster(
+        [
+            new RoleVoice(SpeechScript.NarratorSpeaker, RoleGender.Unknown, catalog.NarratorVoiceId),
+            new RoleVoice("林晚", RoleGender.Female, "403019"),
+            new RoleVoice("沈知白", RoleGender.Male, "402002"),
+        ]);
+        Reader.Speech.SetCurrentSpeaker("林晚");
+        Reader.IsTtsActive = true;
+        Reader.TtsSpeaker = "林晚";
+        Reader.TtsVoiceName = catalog.NameOf("403019");
+        Reader.TtsLinePreview = "你当真以为，那封信是我写的？那你把砚台底下压着的东西，当什么。";
+        Reader.TtsLineIndex = 1;
+        Reader.TtsLineCount = 4;
+        await Task.Delay(250);
+
+        var role = Reader.Speech.Roles[1];
+        Reader.Speech.TogglePickerCommand.Execute(role);
+        await Task.Delay(350);
+
+        bool stageOk = panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
+        bool rowsOk = panel.SpeechRoleList.Items.Count == 3 && role.IsCurrent;
+        bool pickerOk = role.IsExpanded && Reader.Speech.Voices.Count == catalog.Voices.Count;
+        lines.Add($"③ 播放态: 状态行=\"{panel.SpeechStageLabel.Text}\" 角色数={panel.SpeechRoleList.Items.Count} "
+                  + $"当前角色={role.IsCurrent} 可选音色={Reader.Speech.Voices.Count} "
+                  + $"{(stageOk && rowsOk && pickerOk ? "OK" : "FAIL")}");
+        Snap(dir, "14b-drawer-tts-playing.png");
+
+        SetThemeForProbe("夜间");
+        await Task.Delay(350);
+        Snap(dir, "14c-drawer-tts-night.png");
+        SetThemeForProbe("纸白");
+        await Task.Delay(250);
+
+        // ④ 未配置密钥：走一次真实的「开始朗读」，应出提示条与「打开设置」，不启动播放
+        Reader.IsTtsActive = false;
+        Reader.Speech.Clear();
+        await Reader.ToggleTtsCommand.ExecuteAsync(null);
+        await Task.Delay(350);
+        bool nokeyOk = Reader.HasSpeechError
+                       && Reader.SpeechErrorCanOpenSettings
+                       && panel.SpeechSettingsButton.Visibility == Visibility.Visible
+                       && !Reader.IsTtsActive;
+        lines.Add($"④ 未配置: HasError={Reader.HasSpeechError} 可去设置={Reader.SpeechErrorCanOpenSettings} "
+                  + $"按钮={panel.SpeechSettingsButton.Visibility} 播放中={Reader.IsTtsActive} "
+                  + $"{(nokeyOk ? "OK" : "FAIL")}");
+        Snap(dir, "14d-drawer-tts-nokey.png");
+
+        // 还原：朗读方式回到系统朗读，面板回到空态，不影响后续截图
+        await Settings.SpeechSettings!.SetModeAsync(TtsReadMode.System);
+        Reader.IsTtsActive = false;
+        Reader.Speech.Clear();
+        _shell.CloseDrawer();
+        await Task.Delay(300);
+
+        File.WriteAllLines(Path.Combine(dir, "diag-tts.txt"), lines);
+    }
+
+    /// <summary>设置 · 朗读（规范 v2.4 §3.9）：两组模式、在线服务与密钥、默认音色、缓存。</summary>
+    private async Task DumpVoiceSettingsAsync(string dir)
+    {
+        var lines = new List<string>();
+        _shell.OpenDrawer(DrawerTab.Settings);
+        await Task.Delay(300);
+        Settings.OpenVoiceCommand.Execute(null);
+        await Task.Delay(500);
+        PanelSet.ScrollToTop();
+        var voice = Drawer.PanelSetHost.SubVoice;
+        Snap(dir, "15-settings-voice.png");
+
+        var panel = Settings.VoicePanel!;
+        bool mode = panel.IsSystemMode && !panel.IsCloudMode;
+        bool voices = panel.Voices.Count == Settings.SpeechSettings!.Catalog.Voices.Count
+                      && panel.NarratorVoiceId is { Length: > 0 };
+        bool presets = panel.Presets.Count == AiServicePresets.All.Count;
+        lines.Add($"① 面板: 系统方式={panel.IsSystemMode} 云端方式={panel.IsCloudMode} "
+                  + $"默认音色项={panel.Voices.Count} 预设项={panel.Presets.Count} "
+                  + $"{(mode && voices && presets ? "OK" : "FAIL")}");
+        lines.Add($"② 密钥: 腾讯云={panel.TencentMaskText} AI={panel.AiKeyMaskText} "
+                  + $"{(panel.TencentMaskText.Length > 0 && panel.AiKeyMaskText.Length > 0 ? "OK" : "FAIL")}");
+
+        voice.SaveServiceButton.BringIntoView();
+        await Task.Delay(400);
+        Snap(dir, "15b-settings-voice-service.png");
+
+        SetThemeForProbe("夜间");
+        await Task.Delay(300);
+        Snap(dir, "15c-settings-voice-night.png");
+        SetThemeForProbe("纸白");
+        await Task.Delay(200);
+
+        Settings.BackToHomeCommand.Execute(null);
+        await Task.Delay(200);
+        _shell.CloseDrawer();
+        await Task.Delay(250);
+        File.WriteAllLines(Path.Combine(dir, "diag-voice.txt"), lines);
     }
 
     private void Snap(string dir, string file)

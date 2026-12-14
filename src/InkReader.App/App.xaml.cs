@@ -48,10 +48,12 @@ public partial class App : Application
 
         var library = OpenLibrary();
         var messenger = WeakReferenceMessenger.Default;
+        var store = new SettingsStore(library);
         var shell = new ShellViewModel(
             library,
-            new SettingsStore(library),
+            store,
             new TtsService(),
+            new Services.Speech.SpeechSettingsStore(store, library),
             new DialogService(),
             messenger);
         var window = new MainWindow { DataContext = shell };

@@ -112,7 +112,7 @@
                     <StackPanel Grid.Column="0">
                         <TextBlock Text="朗读" FontSize="13" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Ink.Text}"/>
-                        <TextBlock Text="语速与暂停" FontSize="11"
+                        <TextBlock Text="朗读方式 · 在线服务 · 默认音色 · 缓存" FontSize="11"
                                    Foreground="{DynamicResource Ink.Text2}" Margin="0,2,0,0"/>
                     </StackPanel>
                     <TextBlock Grid.Column="1" Text="›" FontSize="14"

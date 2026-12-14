@@ -22,6 +22,22 @@ public sealed class SettingsStore : IAsyncDisposable
     public const string KeyTtsRate = "reader.tts_rate";
     public const string KeyTapZones = "reader.tap_zones";
 
+    // ---- 朗读（云端分角色，v2.4） ----
+    public const string KeyTtsMode = "reader.tts_mode";
+    public const string KeyTtsProvider = "reader.tts_provider";
+    public const string KeyAiPreset = "ai.preset";
+    public const string KeyAiBaseUrl = "ai.base_url";
+    public const string KeyAiModel = "ai.model";
+    public const string KeySecretTencentId = "secret.tencent_id";
+    public const string KeySecretTencentKey = "secret.tencent_key";
+    public const string KeySecretAiKey = "secret.ai_key";
+    public const string KeyTtsVoiceNarrator = "tts.voice.narrator";
+    public const string KeyTtsVoiceMale = "tts.voice.male";
+    public const string KeyTtsVoiceFemale = "tts.voice.female";
+
+    /// <summary>每本书的角色 → 音色映射（string[]，每项「角色=音色Id」）。</summary>
+    public static string RoleVoicesKey(long bookId) => $"tts.roles.{bookId}";
+
     public const string KeyPageHeader = "page.header";
     public const string KeyPageFooter = "page.footer";
     public const string KeyPageHfFontSize = "page.hfFontSize";
@@ -69,6 +85,18 @@ public sealed class SettingsStore : IAsyncDisposable
         public string? FontFamily { get; init; }
         public int? TtsRate { get; init; }
         public string[]? TapZones { get; init; }
+
+        public string? TtsMode { get; init; }
+        public string? TtsProvider { get; init; }
+        public string? AiPreset { get; init; }
+        public string? AiBaseUrl { get; init; }
+        public string? AiModel { get; init; }
+        public string? SecretTencentId { get; init; }
+        public string? SecretTencentKey { get; init; }
+        public string? SecretAiKey { get; init; }
+        public string? VoiceNarrator { get; init; }
+        public string? VoiceMale { get; init; }
+        public string? VoiceFemale { get; init; }
         public RunningHeadFoot Running { get; init; } = RunningHeadFoot.Default;
         public Typography Typo { get; init; } = new();
     }
@@ -94,6 +122,17 @@ public sealed class SettingsStore : IAsyncDisposable
             FontFamily = await library.GetSettingAsync<string>(KeyFontFamily, ct),
             TtsRate = await library.GetSettingAsync<int?>(KeyTtsRate, ct),
             TapZones = await library.GetSettingAsync<string[]>(KeyTapZones, ct),
+            TtsMode = await library.GetSettingAsync<string>(KeyTtsMode, ct),
+            TtsProvider = await library.GetSettingAsync<string>(KeyTtsProvider, ct),
+            AiPreset = await library.GetSettingAsync<string>(KeyAiPreset, ct),
+            AiBaseUrl = await library.GetSettingAsync<string>(KeyAiBaseUrl, ct),
+            AiModel = await library.GetSettingAsync<string>(KeyAiModel, ct),
+            SecretTencentId = await library.GetSettingAsync<string>(KeySecretTencentId, ct),
+            SecretTencentKey = await library.GetSettingAsync<string>(KeySecretTencentKey, ct),
+            SecretAiKey = await library.GetSettingAsync<string>(KeySecretAiKey, ct),
+            VoiceNarrator = await library.GetSettingAsync<string>(KeyTtsVoiceNarrator, ct),
+            VoiceMale = await library.GetSettingAsync<string>(KeyTtsVoiceMale, ct),
+            VoiceFemale = await library.GetSettingAsync<string>(KeyTtsVoiceFemale, ct),
             Running = RunningHeadFoot.FromStorage(
                 await library.GetSettingAsync<string>(KeyPageHeader, ct),
                 await library.GetSettingAsync<string>(KeyPageFooter, ct),

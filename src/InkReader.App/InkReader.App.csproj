@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\InkReader.Core\InkReader.Core.csproj" />
     <ProjectReference Include="..\InkReader.Data\InkReader.Data.csproj" />
+    <ProjectReference Include="..\InkReader.Speech\InkReader.Speech.csproj" />
   </ItemGroup>
 
   <!-- 视图模型的少量内部成员（探针、时序钩子）对测试项目可见 -->
@@ -12,7 +13,15 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Microsoft.Windows.Compatibility" Version="11.0.0" />
+    <!-- 只引用真正用到的 Windows 专用包：System.Speech（离线朗读）、ProtectedData（DPAPI 存密钥）。
+         不要改用 Microsoft.Windows.Compatibility 元包：它会把 System.Drawing.Common 带进来，
+         而 System.Drawing.Common 附带的 System.Private.Windows.Core.dll 会落在输出目录，
+         盖掉 WPF 自带的同名程序集。那份副本引用 System.Reflection.Metadata 11.0.0.0，
+         在 .NET 10 运行时上加载不到，剪贴板操作（粘贴密钥、Ctrl+V）会抛 FileNotFoundException。 -->
+    <PackageReference Include="System.Speech" Version="11.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+    <!-- 云端朗读的 mp3 播放（内存流，暂停 / 续播 / 段间切换） -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 
   <PropertyGroup>

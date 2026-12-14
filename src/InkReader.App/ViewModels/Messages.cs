@@ -31,5 +31,6 @@ public enum DrawerTab
     Toc,
     Bookmarks,
     Search,
+    Tts,
     Settings,
 }

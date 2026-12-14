@@ -1,6 +1,6 @@
 # CHG-20261214-01 AI 分角色云端朗读
 
-状态：设计已确认（12-14），待实施
+状态：待用户验收
 
 ## 目标
 
@@ -166,8 +166,256 @@ public interface ITextAnalysisProvider
 
 ## 实施计划
 
-待阶段 2。
+### 1. 预计改动
+
+**新增项目 `src/InkReader.Speech`（net10.0，不引用 WPF / Data / Windows 专有 API）**
+
+| 文件 | 内容 |
+|---|---|
+| `Abstractions/ITtsProvider.cs` | `Id` / `DisplayName` / `Catalog` / `MaxTextLength` / `SynthesizeAsync` |
+| `Abstractions/ITextAnalysisProvider.cs` | `Id` / `DisplayName` / `AnalyzeAsync(chapterText, knownRoles)` |
+| `Abstractions/VoiceCatalog.cs` | 音色目录与默认音色（旁白 / 男声 / 女声），平台实现自带，界面不硬编码 ID |
+| `Script/SpeechScript.cs` | `SpeechRole` / `SpeechSegment` / `SpeechScript` / `SpokenLine`（含章内偏移） |
+| `Script/SentenceSplitter.cs` | 句级切分 + 打包到 ≤ `MaxTextLength`；不跨句硬切，超长句按标点均分后兜底 |
+| `Script/SpeechScriptBuilder.cs` | 角色 → 音色解析（本书映射 > 性别默认 > 旁白默认）、段 → `SpokenLine` |
+| `Tencent/TencentTtsProvider.cs` | TC3-HMAC-SHA256 签名、`TextToVoice` 请求、错误码 → 中文提示 |
+| `Tencent/TencentVoiceCatalog.cs` | 超自然大模型 2.0 音色目录 |
+| `Analysis/OpenAiCompatibleProvider.cs` | OpenAI 兼容 chat/completions（混元 / DeepSeek / Kimi / 自建）、严格 JSON 输出、解析失败降级为整段旁白 |
+| `Caching/FileSpeechCache.cs` | 分析缓存（章节文本哈希）与音频缓存（平台 + 音色 + 语速 + 文本哈希），目录可清理 |
+| `SpeechServices.cs` | 组合：分析 → 脚本 → 切片 → 合成，串行单飞，缓存命中直接返回 |
+| `SpeechProviderRegistry.cs` | 平台注册表；新增平台 = 加一个实现 + 注册一行 |
+
+**新增测试项目 `tests/InkReader.Speech.Tests`**（见第 4 节）
+
+**App 层**
+
+- `src/InkReader.App/Services/Speech/SecretProtector.cs`：DPAPI 保护 / 还原 + 末 4 位掩码；
+- `src/InkReader.App/Services/Speech/CloudSpeechController.cs`：NAudio 播放、预取、暂停 / 续播 / 上一句 / 下一句 / 停止、翻页跟随；
+- `src/InkReader.App/Services/Speech/SpeechSettingsStore.cs`：朗读方式、AI 服务、密钥、默认音色、本书角色映射的读写（键名集中在 `SettingsStore`）；
+- `src/InkReader.App/ViewModels/Speech/SpeechPanelViewModel.cs` + `VoiceItemVm`：角色列表、就地展开音色、试听；
+- `ReaderViewModel`：`ToggleTtsCommand` 按朗读方式分流；暴露朗读页签所需的 `TtsStage` / `TtsError` / 当前段；
+- `ShellViewModel` + `Messages`：抽屉新增 `DrawerTab.Tts`；
+- `Views/SpeechPanelView.xaml`：朗读页签（按规范 §3.8）；
+- `Views/settings/VoicePanelView.xaml`：设置 · 朗读（按规范 §3.9）；
+- `Views/DrawerView.xaml`：第 5 个页签；
+- `SettingsStore`：新增键 + `Values` 字段。
+
+**依赖**：`NAudio 2.2.1`（App 层），`System.Security.Cryptography.ProtectedData` 由已有 `Microsoft.Windows.Compatibility` 提供。
+
+### 2. 新增或修改的状态
+
+- 新增设置键（与规范 v2.4 一致）：`reader.tts_mode`、`reader.tts_provider`、`ai.base_url`、`ai.model`、`ai.preset`、`secret.tencent_id`、`secret.tencent_key`、`secret.ai_key`（后三者只存 DPAPI 密文）、`tts.voice.narrator`、`tts.voice.male`、`tts.voice.female`、`tts.roles.<bookId>`；
+- 阅读页新增派生状态：`TtsMode`、`TtsStage`（Idle / Analyzing / Playing / Paused / Error）、`TtsError`、`TtsSpeaker`、`TtsVoiceName`、`TtsPreview`、`CurrentLineIndex`、`LineCount`；
+- 原有的 `IsTtsActive` / `IsTtsPaused` 保留，系统朗读沿用原状态机，避免既有测试与探针失效。
+
+### 3. 如何保持现有行为不变
+
+- `reader.tts_mode` 缺省为 `system`：升级后顶栏喇叭、语速、暂停 / 继续的行为与 v1.3 完全一致；
+- 云端路径不改 `TtsService`（System.Speech），只在 `ToggleTtsCommand` 里按模式分流；
+- 抽屉新增页签仅追加，不改原有四个页签的可见性与几何；
+- 关闭书 / 切换朗读方式 / 退出时先停云端播放，不并发两路声音。
+
+### 4. 新增自动化测试
+
+| 测试 | 断言 |
+|---|---|
+| `SentenceSplitterTests` | 每片 ≤ 150 字；句号处断开；引号内不切；超长句按标点均分后仍 ≤ 上限；空文本返回空 |
+| `SpeechScriptBuilderTests` | 本书映射优先于性别默认；未知角色按性别套默认；旁白恒用旁白音色 |
+| `TencentSignatureTests` | 固定密钥 + 固定时间戳 → 固定 `Authorization`（签名字符串可回归） |
+| `TencentProviderTests` | 请求 JSON 字段（VoiceType / Codec / SampleRate / Speed 映射）；错误码 4002 / 4003 / 限流 → 对应 `SpeechErrorKind` |
+| `OpenAiProviderTests` | 正常 JSON / 带 ```json 围栏 / 结构缺字段 / 非法 JSON（降级整段旁白） |
+| `FileSpeechCacheTests` | 同文本第二次命中；不同语速不复用；清理后目录为空 |
+| `SpeechPipelineTests`（假平台） | 分析 → 切片 → 分配音色 → 合成 → 队列全流程跑通，且调用方只依赖接口（验收标准 10） |
+| App：`CloudSpeechControllerTests` | 用假播放器验证暂停 / 续播 / 下一句 / 停止、翻页跟随不重复读同一段 |
+| App：`SettingsStoreTests` 追加 | 新键存取与缺省值；密钥只回显末 4 位 |
+
+### 5. 手工验收
+
+按工作项“用户验收步骤”，重点：真实密钥下单角色 / 多角色朗读、改音色下一句生效、二次朗读命中缓存、密钥错误提示、断网提示。
+
+### 6. 风险
+
+| 风险 | 应对 |
+|---|---|
+| 腾讯云签名 / 参数细节与实际接口不一致 | 签名先按官方 TC3 示例对齐并用固定向量测；错误码原样落到提示，便于用户反馈 |
+| 单次 150 字上限与 10 并发 | 切片在上限内留 4 字余量；合成串行单飞，预取 1 条不并发 |
+| AI 分析输出不稳定（多说话人、嵌套引号） | 严格 JSON + 失败降级为整段旁白（退化为单音色，不崩朗读） |
+| NAudio 播放与 WPF 线程 | 播放器在界面线程创建，事件回调切回界面线程再更新视图模型 |
+| 长章节分析耗时 / 费用 | 按章分析 + 内容哈希缓存；章节 > 6000 字时按 3000 字窗口分析 |
+| 播放中用户翻页 / 跳章 | 队列按章重建，旧章未播段丢弃；翻页只跟随前进，不回退读已读段 |
+
+## 实现结果
+
+### 新增与改动
+
+| 位置 | 内容 |
+|---|---|
+| `src/InkReader.Speech`（新项目） | 抽象（`ITtsProvider` / `ITextAnalysisProvider` / `VoiceCatalog`）、句级断句与切片（≤ 平台上限）、角色→音色解析、腾讯云 `TextToVoice`（TC3 签名）、OpenAI 兼容分析、文件缓存、`SpeechServices` 组合、`SpeechProviderRegistry` 注册表 |
+| `src/InkReader.App/Services/Speech/` | `SecretProtector`（DPAPI + 末 4 位掩码）、`SpeechSettingsStore`（朗读方式 / 在线服务 / 密钥 / 默认音色 / 每本书角色映射）、`CloudSpeechService`（预取、暂停 / 续播、上一句 / 下一句、试听）、`WaveOutAudioPlayer`（NAudio 内存流） |
+| `ReaderViewModel` | 顶栏喇叭按朗读方式分流；云端循环按章分析、逐句播放、按句偏移跟随翻页；更新尚未播放句子的音色；错误状态与重试 |
+| `ShellViewModel` / `Messages` / `DrawerView` | 抽屉第 5 页签「朗读」，322 宽内 5 等分不换行 |
+| `Views/SpeechPanelView.xaml` | 状态行、当前段卡片、控制行、语速、角色列表、就地展开的音色选择器、未配置 / 错误提示条 |
+| `Views/settings/VoicePanelView.xaml` | 朗读方式、播放、在线服务与密钥、默认音色、缓存 |
+| `SettingsStore` | 新增 12 个键与 `Values` 字段；`RoleVoicesKey(bookId)` |
+| `tools/verify.sh` | 必查诊断新增 `diag-tts.txt` / `diag-voice.txt` |
+| `src/InkReader.App/InkReader.App.csproj` | 新增 `InkReader.Speech` 引用与 NAudio；修 BUG-02 时移除 `Microsoft.Windows.Compatibility`，改为只引用 `System.Speech` 与 `System.Security.Cryptography.ProtectedData` |
+
+### 与设计的差异（都不改变用户可见行为）
+
+- 播放用 NAudio（与假设一致），mp3 从内存流播放，不落临时文件。
+- 句子粒度：一条原文句 = 一条播放单位，**不把相邻短句合并**（保证「上一句 / 下一句」按句走）。
+- 播放中改音色时，正在预取的下一句可能仍按旧音色请求一次，真正播放时会用新音色（多一次合成，不影响听感）。
+- 跟随翻页只在当前句不在当前页时跳页，且只前进；用户手动翻页后不会被拉回。
+- 分析服务不可用（网络抖动 / 返回乱码）时整章降级为旁白单音色，不阻塞朗读；认证类错误则直接提示。
+
+### 自动化验证结果（2026-12-14）
+
+- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**300 个测试全部通过**（Core 84、Data 16、Speech 55、App 145）；探针 10 个诊断文件无 `FAIL`，正式数据库与缓存未被修改。
+- 新增探针断言：抽屉 5 页签不截断、朗读面板播放态结构、音色选择器 10 项、未配置时提示条与「打开设置」；设置 · 朗读面板的模式分组、10 个默认音色项、4 个预设项、密钥掩码行。
+- 走查截图：`artifacts/verify/14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`、`15b-settings-voice-service.png`、`15c-settings-voice-night.png`。
+
+
+## 用户验收步骤
+
+### 验收环境
+
+- Windows 11，窗口 1180 × 760；
+- 需要一组**有效的腾讯云密钥**（SecretId / SecretKey，已开通语音合成，且账号可调用超自然大模型音色）；
+- 可选：一个 OpenAI 兼容的 AI 服务密钥（混元 / DeepSeek / Kimi 任选），用于分角色分析；
+- 测试书：任意含对白的 TXT（例如项目里的 `artifacts/verify/testdata` 探针样书）。
+
+### 场景 A：配置在线服务
+
+1. 打开抽屉 → 设置 → 朗读；
+2. 点「AI 分角色」；选择预设（如 DeepSeek），确认接口地址与模型名自动带出；
+3. 填入 API Key、腾讯云 SecretId、SecretKey，点「保存在线服务」；
+4. 预期：三个输入框被清空；下方显示「已保存的 Key：****后四位」；重启程序后仍显示掩码、朗读方式仍是 AI 分角色。
+
+### 场景 B：开始分角色朗读
+
+1. 打开一本含对白的书，点顶栏喇叭；
+2. 预期：抽屉自动打开并停在「朗读」页签；状态行出现「正在分析本章…」，随后开始出声；卡片显示角色名 + 音色名 + 本句前 40 字；角色列表出现旁白与至少两个角色。
+
+### 场景 C：音色确实按角色区分
+
+1. 在朗读过程中听三段：旁白、角色甲、角色乙；
+2. 预期：三者音色明显不同；当前朗读角色在列表里有竖条 + 强调色文字。
+
+### 场景 D：改音色
+
+1. 点某个角色行 → 展开音色列表 → 点「试听」，确认能听到该音色；
+2. 选另一个音色；
+3. 预期：提示「音色已更新，下一句生效」；当前句不被打断；从下一句起音色变化；列表里的音色名同步更新。
+
+### 场景 E：缓存
+
+1. 停止朗读，回到本章开头，再点朗读（同一章）；
+2. 预期：不再出现「正在分析本章…」或只一闪而过，几乎立即出声；
+3. 设置 → 朗读 → 缓存显示非 0，点「清空」后显示 0。
+
+### 场景 F：控制
+
+1. 朗读中依次点：暂停、继续、上一句、下一句、停止；
+2. 预期：暂停后声音停止且按钮变「继续」；继续从原处接着读；上一句 / 下一句立即换句；停止后不再出声，页签保留角色列表；
+3. 朗读中手动翻页：预期不会把同一段读两遍，翻到的页会被朗读队列跟随。
+4. **朗读中再点一次顶栏喇叭**（BUG-01 的复验）：预期按钮在朗读期间一直可用，再点一次立即停止朗读，按钮回到未选中的样子。
+
+### 场景 G：错误处理
+
+1. 把 SecretKey 改成错误值并保存，点朗读；
+2. 预期：提示「腾讯云密钥无效或已过期」+「打开设置」，不崩窗口、不弹模态框；
+3. 断开网络（或改错 AI 服务地址），点朗读；
+4. 预期：网络类提示 +「重试」；恢复网络后点重试能继续。
+
+### 场景 H：系统朗读不变
+
+1. 设置 → 朗读 → 切回「系统朗读」，点顶栏喇叭；
+2. 预期：与升级前一致（整页一个系统音色、语速生效、暂停继续可用），抽屉不会自动打开。
+
+### 场景 I：长句与上限
+
+1. 找一段含超长句（>150 字）的正文朗读；
+2. 预期：不出现「TextTooLong」错误，朗读在标点处自然停顿（超长句允许从次级标点切开）。
+
+### 场景 J：跳章后正文与章标题同属一章（BUG-03 复验）
+
+1. 打开一本书，停在某章首页，在目录里点另一章（可跨多章，例如第 6 章 → 第 7 章、第 6 章 → 第 20 章）；
+2. 预期：正文上方的大字章标题、页眉、顶栏胶囊里的章节名、页脚「本章 1 / N 页」全部换成点的那一章；
+3. 再翻到上一章最后一页、继续翻到下一章第一页，预期大字章标题正常出现，既不残留上一章，也不缺失。
+
 
 ## 缺陷记录
+
+## BUG-01
+
+复现：
+1. 打开一本书，朗读方式保持「系统朗读（离线）」（或切到「AI 分角色」并填好密钥）
+2. 点顶栏的喇叭按钮开始朗读
+3. 再点一次喇叭，想停止朗读
+
+实际：
+第一次点击之后喇叭按钮立刻变成禁用状态，无法再次点击；只能打开抽屉点「停止」，或者等整章 / 整本读完。
+
+期望：
+朗读期间按钮保持可用，再点一次即可停止朗读。
+
+根因：
+`ToggleTtsCommand` 由 `[RelayCommand]` 生成，类型是 `AsyncRelayCommand`，默认不允许并发执行。`ToggleTtsAsync` 直接 `await` 了整个朗读循环（系统朗读的 `TtsReadLoopAsync`、云端的 `StartCloudReadingAsync`），循环不结束命令就一直处于执行中，`CanExecute` 返回 false，按钮被禁用。
+
+改动：
+命令只负责启动与停止，不再等待循环：系统朗读循环移到 `RunSystemReadingAsync`，云端与「重试」直接启动 `StartCloudReadingAsync` 并把任务存到 `PendingSpeechRun`（供测试和探针对齐时序）。循环的 `finally` 只在「这一轮仍是当前在用的那一轮」时回写状态，避免停止后立刻重开被旧循环关掉；`CancellationTokenSource` 改由循环自己释放。顺带修正未配置密钥 / 没有打开书时 `IsTtsActive` 停在 true 的问题（顶栏按钮按下时先改了自己的 `IsChecked`）。
+
+验证：
+新增回归测试 `朗读开始后顶栏按钮可以再次点击停止`：假平台 + 阻塞式假播放器，断言命令立刻返回、`CanExecute` 为 true、第二次执行后停止；未配置密钥的用例补了按钮状态回落的断言。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145）。
+
+状态：已修复，待用户复验
+
+## BUG-02
+
+复现：
+1. 打开抽屉 → 设置 → 朗读 → 在线服务
+2. 在 SecretId 或 SecretKey 输入框按 Ctrl+V 粘贴
+3. 观察界面
+
+实际：
+弹出「墨阅 · 异常」对话框：`Could not load file or assembly 'System.Reflection.Metadata, Version=11.0.0.0'`；粘贴没有生效。崩溃日志（`source=Dispatcher`）的堆栈顶端是 `System.Windows.Clipboard.GetDataObject()`。
+
+期望：
+正常粘贴，不弹异常。任意输入框（搜索、AI 服务地址、API Key）都有同样的问题。
+
+根因：
+`InkReader.App` 引用了 `Microsoft.Windows.Compatibility 11.0.0` 元包（`main` 上已有，不是本次改动引入）。该元包把 `System.Drawing.Common 11.0.0` 带进依赖，而它在 `lib/net10.0` 里附了一份 `System.Private.Windows.Core.dll`。构建时这份副本被复制到输出目录，运行时会盖掉 WPF 自带的同名程序集；副本引用 `System.Reflection.Metadata 11.0.0.0`，而 .NET 10 运行时只有 `10.0.0.0`，于是所有剪贴板访问（`GetDataObject` / `SetText`）都抛 `FileNotFoundException`。这个缺陷一直存在，只是本次之前没有需要粘贴内容的操作。
+
+改动：
+`src/InkReader.App/InkReader.App.csproj` 去掉 Windows.Compatibility 元包，只引用真正用到的两个 Windows 专用包：`System.Speech 11.0.0`（离线朗读）与 `System.Security.Cryptography.ProtectedData 11.0.0`（DPAPI 存密钥）。依赖从 40 多个 Windows 包缩减为 2 个，输出目录不再出现框架程序集的私有副本。
+
+验证：
+新增 `tests/InkReader.App.Tests/ClipboardTests.cs`：①输出目录不得包含 `System.Private.Windows.Core.dll` / `System.Private.Windows.GdiPlus.dll`；②在 STA 线程里真实写入并读回剪贴板文本、调用 `GetDataObject`（先保存并恢复用户原剪贴板内容）。修复前第 ② 项抛同样的 `FileNotFoundException`，修复后两项都通过。
+
+状态：已修复，待用户复验
+
+## BUG-03
+
+复现：
+1. 打开一本书，停在某一章的首页（例如第 6 章）
+2. 在目录里点下下章的任意一章（例如第 7 章）
+3. 观察正文上方的大字章标题
+
+实际：
+正文换成了点的那一章，页眉、页脚（本章 1 / 14 页）、进度都跟着变，但正文上方的大字标题仍是上一次停留的那一章（点第 7 章显示「第6章 精血来源」）。同一原因还导致两个相邻表现：翻页跨进新章时首屏的大字标题不出现；顶栏胶囊里的章节名是上一章的。
+
+期望：
+页眉、大字章标题、顶栏章节名、正文、页脚同属一章。
+
+根因：
+`ApplyCurrentPage()` 里先发布 `CurrentPage`，再调用 `RefreshDerived()` 计算 `HeaderText`。界面的 `ReaderView` 只监听 `CurrentPage`，收到通知就立刻执行 `RenderPage()`，而 `RenderPage()` 读的是 `_vm.HeaderText`——此刻它还是上一页的值；`HeaderText` 之后再变化没有任何订阅者，于是版心控件里的章标题停在旧值。页眉页脚用绑定，随后的属性通知能把它们刷成新值，所以出现「页眉新章、正文新章、大字标题旧章」。`ChapterTitle`（顶栏）的通知同样排在 `CurrentPage` 赋值之前，绑定读到的是旧页。
+
+改动：
+`src/InkReader.App/ViewModels/ReaderViewModel.cs`：`RefreshDerived(ReaderPage?)`、`RefreshRunningTexts(ReaderPage?)` 改为显式接收当前页，`ApplyCurrentPage()` 先算好全部派生文本（章标题、页码、页眉页脚）再发布 `CurrentPage`；`ChapterTitle` 的通知移到赋值之后。顺带删掉一处未使用的局部变量。
+
+验证：
+新增回归测试 `CurrentPage通知时章标题已经是新章的`：订阅 `CurrentPage` 的变更，在通知回调里读 `HeaderText`，断言已经是「第三章 归途」。修复前该断言读到「第一章 启程」，与用户看到的现象一致。走查探针在跳章后新增 `chapterHeader` 检查（比较 `PageView.HeaderText` 与 `CurrentPage.ChapterTitle`），写入 `diag.txt`。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145），`diag.txt` 中 `chapterHeader=OK`。
+
+状态：已修复，待用户复验
 
 ## 验收记录

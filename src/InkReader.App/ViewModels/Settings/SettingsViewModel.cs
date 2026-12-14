@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services;
+using InkReader.App.Services.Speech;
 using InkReader.App.Themes;
 using InkReader.Core.Settings;
 
@@ -57,16 +58,20 @@ public partial class SettingsViewModel : ObservableObject
 
     private readonly SettingsStore _store;
     private readonly IMessenger _messenger;
+    private readonly SpeechSettingsStore? _speech;
     private bool _initializing;
 
-    public SettingsViewModel(SettingsStore store, TtsService tts, IMessenger messenger)
+    public SettingsViewModel(SettingsStore store, TtsService tts, IMessenger messenger,
+        SpeechSettingsStore? speech = null)
     {
         _store = store;
         _messenger = messenger;
+        _speech = speech;
         Typography = new TypographySettings(store);
         Running = new RunningHeadSettings(store);
         TapZones = new TapZonesSettings(store);
         Voice = new TtsSettings(store, tts);
+        if (speech is not null) VoicePanel = new VoiceSettingsViewModel(speech, messenger);
         Themes = ReaderThemes.All.Select(t => new ThemeItemVm
         {
             Theme = t,
@@ -81,6 +86,11 @@ public partial class SettingsViewModel : ObservableObject
     public TapZonesSettings TapZones { get; }
 
     public TtsSettings Voice { get; }
+
+    /// <summary>设置 · 朗读（朗读方式 / 在线服务与密钥 / 默认音色 / 缓存）。</summary>
+    public VoiceSettingsViewModel? VoicePanel { get; }
+
+    public SpeechSettingsStore? SpeechSettings => _speech;
 
     public IReadOnlyList<ThemeItemVm> Themes { get; }
 
@@ -138,6 +148,8 @@ public partial class SettingsViewModel : ObservableObject
         TapZones.Load(TapZoneMap.FromStorage(values.TapZones));
         Voice.Load(values.TtsRate);
         Typography.Load(values.Typo);
+        _speech?.Load(values);
+        VoicePanel?.Reload();
     }
 
     // ---- 主题 ----

@@ -6,12 +6,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services;
+using InkReader.App.Services.Speech;
 using InkReader.App.Text;
 using InkReader.App.ViewModels.Settings;
+using InkReader.App.ViewModels.Speech;
 using InkReader.Core.Chaptering;
 using InkReader.Core.Settings;
 using InkReader.Data.Models;
 using InkReader.Data.Services;
+using InkReader.Speech;
 
 namespace InkReader.App.ViewModels;
 
@@ -29,9 +32,17 @@ public partial class ReaderViewModel : ObservableObject
     private readonly TtsService _tts;
     private readonly IMessenger _messenger;
     private readonly DispatcherTimer _progressTimer;
+    private readonly SpeechSettingsStore? _speechSettings;
 
     private CancellationTokenSource? _ttsCts;
     private bool _ttsActive;
+
+    // 云端分角色朗读
+    private IAudioPlayer? _audioPlayer;
+    private CloudSpeechService? _cloud;
+    private CancellationTokenSource? _cloudCts;
+    private SpokenLine[] _cloudLines = [];
+
     private long _bookId;
     private long? _resumeOffset;
     private PagerSpec? _pagerSpec;
@@ -43,17 +54,25 @@ public partial class ReaderViewModel : ObservableObject
         LibraryService library,
         SettingsViewModel settings,
         TtsService tts,
-        IMessenger messenger)
+        IMessenger messenger,
+        SpeechSettingsStore? speechSettings = null,
+        IAudioPlayer? audioPlayer = null)
     {
         _library = library;
         _settings = settings;
         _tts = tts;
         _messenger = messenger;
+        _speechSettings = speechSettings;
+        _audioPlayer = audioPlayer;
 
         Session = new ReaderSession(WpfChapterPager.Create);
         Session.Changed += OnSessionChanged;
 
         Search = new SearchViewModel(() => Session.Book);
+        Speech = new SpeechPanelViewModel(this, speechSettings);
+        _isCloudMode = speechSettings?.Mode == TtsReadMode.Cloud;
+        if (speechSettings is not null)
+            speechSettings.ModeChanged += (_, _) => IsCloudMode = speechSettings.Mode == TtsReadMode.Cloud;
 
         _progressTimer = new DispatcherTimer { Interval = ProgressSaveDelay };
         _progressTimer.Tick += OnProgressTimerTick;
@@ -126,7 +145,7 @@ public partial class ReaderViewModel : ObservableObject
     partial void OnBookTitleChanged(string value)
     {
         OnPropertyChanged(nameof(BookTitleLabel));
-        RefreshRunningTexts();
+        RefreshRunningTexts(CurrentPage);
     }
 
     partial void OnIsBookOpenChanged(bool value) => OnPropertyChanged(nameof(BookTitleLabel));
@@ -140,9 +159,9 @@ public partial class ReaderViewModel : ObservableObject
     [ObservableProperty]
     private double _previewPercent;
 
-    partial void OnIsDraggingProgressChanged(bool value) => RefreshDerived();
+    partial void OnIsDraggingProgressChanged(bool value) => RefreshDerived(CurrentPage);
 
-    partial void OnPreviewPercentChanged(double value) => RefreshDerived();
+    partial void OnPreviewPercentChanged(double value) => RefreshDerived(CurrentPage);
 
     [ObservableProperty]
     private bool _jumpBackVisible;
@@ -159,9 +178,87 @@ public partial class ReaderViewModel : ObservableObject
     [ObservableProperty]
     private bool _isTtsPaused;
 
+    /// <summary>当前朗读方式是否为「AI 分角色」（设置里的选择，随设置变化）。</summary>
+    [ObservableProperty]
+    private bool _isCloudMode;
+
+    /// <summary>正在分析本章（云端朗读的准备工作）。</summary>
+    [ObservableProperty]
+    private bool _isAnalyzingSpeech;
+
+    [ObservableProperty]
+    private bool _hasSpeechError;
+
+    [ObservableProperty]
+    private string _speechErrorText = string.Empty;
+
+    [ObservableProperty]
+    private bool _speechErrorCanRetry;
+
+    [ObservableProperty]
+    private bool _speechErrorCanOpenSettings;
+
+    /// <summary>当前朗读的角色名。</summary>
+    [ObservableProperty]
+    private string _ttsSpeaker = string.Empty;
+
+    [ObservableProperty]
+    private string _ttsVoiceName = string.Empty;
+
+    /// <summary>当前句的前 40 字，朗读面板的卡片用。</summary>
+    [ObservableProperty]
+    private string _ttsLinePreview = string.Empty;
+
+    [ObservableProperty]
+    private int _ttsLineIndex;
+
+    [ObservableProperty]
+    private int _ttsLineCount;
+
     public string TtsPauseText => IsTtsPaused ? "已暂停 · 点击继续" : "暂停 / 继续";
 
-    partial void OnIsTtsPausedChanged(bool value) => OnPropertyChanged(nameof(TtsPauseText));
+    public bool IsSpeechPlaying => IsTtsActive && !IsAnalyzingSpeech && !IsTtsPaused;
+
+    /// <summary>状态行文字：在线 · 平台 · 第 N / M 句。</summary>
+    public string SpeechStageText
+    {
+        get
+        {
+            if (IsAnalyzingSpeech) return "正在分析本章…";
+            if (!IsTtsActive) return IsCloudMode ? "AI 分角色 · 未开始" : "系统朗读（离线）";
+            string progress = TtsLineCount > 0 ? $" · 第 {TtsLineIndex + 1} / {TtsLineCount} 句" : string.Empty;
+            string paused = IsTtsPaused ? "已暂停" : "在线";
+            return paused + progress;
+        }
+    }
+
+    partial void OnIsTtsPausedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(TtsPauseText));
+        OnPropertyChanged(nameof(IsSpeechPlaying));
+        OnPropertyChanged(nameof(SpeechStageText));
+    }
+
+    partial void OnIsTtsActiveChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSpeechPlaying));
+        OnPropertyChanged(nameof(SpeechStageText));
+    }
+
+    partial void OnIsAnalyzingSpeechChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSpeechPlaying));
+        OnPropertyChanged(nameof(SpeechStageText));
+    }
+
+    partial void OnIsCloudModeChanged(bool value)
+        => OnPropertyChanged(nameof(SpeechStageText));
+
+    partial void OnTtsLineIndexChanged(int value) => OnPropertyChanged(nameof(SpeechStageText));
+
+    partial void OnTtsLineCountChanged(int value) => OnPropertyChanged(nameof(SpeechStageText));
+
+    public SpeechPanelViewModel Speech { get; }
 
     // ---- 目录与书签 ----
 
@@ -197,6 +294,8 @@ public partial class ReaderViewModel : ObservableObject
     public async Task<bool> OpenBookAsync(string path)
     {
         StopTts();
+        Speech.Clear();
+        ClearSpeechError();
         IsBusy = true;
         _messenger.Send(new Messages.Toast("正在打开…"));
 
@@ -279,6 +378,8 @@ public partial class ReaderViewModel : ObservableObject
     public async Task CloseBookAsync()
     {
         StopTts();
+        Speech.Clear();
+        ClearSpeechError();
         Search.Cancel();
         _progressTimer.Stop();
         await FlushProgressAsync();
@@ -295,6 +396,8 @@ public partial class ReaderViewModel : ObservableObject
     {
         await CloseBookAsync();
         _tts.Dispose();
+        _audioPlayer?.Dispose();
+        _audioPlayer = null;
     }
 
     // ---- 会话变化 ----
@@ -302,15 +405,12 @@ public partial class ReaderViewModel : ObservableObject
     private void OnSessionChanged(object? sender, EventArgs e) => ApplyCurrentPage();
 
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-        => RefreshDerived();
+        => RefreshDerived(CurrentPage);
 
     /// <summary>把会话的当前页转换成界面上的各项内容。</summary>
     private void ApplyCurrentPage()
     {
         var page = Session.Current;
-        bool hasPages = page is not null;
-        CurrentPage = page;
-        OnPropertyChanged(nameof(ChapterTitle));
         OnPropertyChanged(nameof(BookTitleLabel));
 
         int chapter = page?.ChapterIndex ?? -1;
@@ -323,26 +423,31 @@ public partial class ReaderViewModel : ObservableObject
         _suppressChapterSelection = false;
 
         ProgressPercent = page?.Percent ?? 0;
-        RefreshDerived();
+
+        // 派生文本要先算好再发布 CurrentPage：界面收到 CurrentPage 的通知就立刻渲染，
+        // 那一刻读到的 HeaderText、页眉页脚必须已经是这一页的，否则跳章后
+        // 正文换成新章、章标题还停在上一个跳转过的章。
+        RefreshDerived(page);
+        CurrentPage = page;
+        // ChapterTitle 由 CurrentPage 派生，通知必须排在赋值之后，否则顶栏读到的是上一章
+        OnPropertyChanged(nameof(ChapterTitle));
         ScheduleProgressSave();
     }
 
     /// <summary>重新计算依赖当前页和设置的文字。</summary>
-    private void RefreshDerived()
+    private void RefreshDerived(ReaderPage? page)
     {
-        var page = CurrentPage;
         HeaderText = page is { PageIndex: 0 } ? page.ChapterTitle : string.Empty;
         PageInfoText = IsDraggingProgress
             ? $"目标 {PreviewPercent:0}%"
             : page is null ? string.Empty : $"{page.PageIndex + 1} / {page.PageCount} · {page.Percent:0}%";
         OnPropertyChanged(nameof(IsFootSplit));
-        RefreshRunningTexts();
+        RefreshRunningTexts(page);
     }
 
-    private void RefreshRunningTexts()
+    private void RefreshRunningTexts(ReaderPage? page)
     {
         var running = _settings.Running.Model;
-        var page = CurrentPage;
         string chapter = page?.ChapterTitle ?? string.Empty;
         int pageNo = page is null ? 0 : page.PageIndex + 1;
         int pageCount = page?.PageCount ?? 0;
@@ -609,32 +714,74 @@ public partial class ReaderViewModel : ObservableObject
     // ---- 朗读 ----
 
     [RelayCommand]
-    private async Task ToggleTtsAsync()
+    private Task ToggleTtsAsync()
     {
         if (_ttsActive)
         {
             StopTts();
-            return;
+            return Task.CompletedTask;
         }
-        if (!Session.IsOpen) return;
+        if (!Session.IsOpen)
+        {
+            // 顶栏是 ToggleButton：按下时它已经把自己的 IsChecked 置为 true，
+            // 没有书可读时要把它推回去，否则按钮看起来是「正在朗读」。
+            IsTtsActive = false;
+            return Task.CompletedTask;
+        }
 
+        IsCloudMode = _speechSettings?.Mode == TtsReadMode.Cloud;
+        if (IsCloudMode)
+        {
+            // 云端朗读的进度与音色都在抽屉里，开始朗读时自动切到朗读页签
+            _messenger.Send(new Messages.OpenDrawer(DrawerTab.Tts));
+            PendingSpeechRun = StartCloudReadingAsync();
+            return Task.CompletedTask;
+        }
+
+        ClearSpeechError();
         _ttsActive = true;
         _ttsCts = new CancellationTokenSource();
         IsTtsActive = true;
         _messenger.Send(new Messages.Toast("朗读开始"));
+        PendingSpeechRun = RunSystemReadingAsync(_ttsCts.Token);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 正在进行的朗读循环。命令本身只负责启动和停止，不能 await 整个循环：
+    /// AsyncRelayCommand 在执行期间 CanExecute 为 false，顶栏的朗读按钮会被禁用，
+    /// 用户没法再点一次停止。任务留在这里，供测试和探针对齐时序。
+    /// </summary>
+    internal Task? PendingSpeechRun { get; private set; }
+
+    /// <summary>系统朗读循环。异常与状态回写都收在这里，不向命令冒泡。</summary>
+    private async Task RunSystemReadingAsync(CancellationToken ct)
+    {
         try
         {
-            await TtsReadLoopAsync(_ttsCts.Token);
+            await TtsReadLoopAsync(ct);
         }
         catch (OperationCanceledException)
         {
             // 正常停止
         }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("Tts", ex);
+            _messenger.Send(new Messages.Toast("朗读中断：" + ex.Message));
+        }
         finally
         {
-            _ttsActive = false;
-            IsTtsActive = false;
-            IsTtsPaused = false;
+            // 停止后立刻重新开始朗读时，旧循环可能比新的启动更晚结束。
+            // 只有当前这轮仍是「在用的那一轮」才回写状态，避免把新朗读关掉。
+            if (_ttsCts is { } cts && cts.Token == ct)
+            {
+                _ttsCts = null;
+                cts.Dispose();
+                _ttsActive = false;
+                IsTtsActive = false;
+                IsTtsPaused = false;
+            }
         }
     }
 
@@ -658,10 +805,175 @@ public partial class ReaderViewModel : ObservableObject
         }
     }
 
+    // ---- 云端分角色朗读 ----
+
+    /// <summary>AI 分角色朗读：按章分析 → 切片 → 逐句合成播放；读完一章自动进入下一章。</summary>
+    private async Task StartCloudReadingAsync()
+    {
+        if (_speechSettings is null || Session.Book is not { } book)
+        {
+            IsTtsActive = false;
+            return;
+        }
+
+        if (!_speechSettings.HasTencentSecret)
+        {
+            ShowSpeechError(new SpeechException(SpeechErrorKind.NotConfigured,
+                "AI 分角色朗读需要先填写腾讯云密钥，请到「设置 · 朗读」里填写。"));
+            IsTtsActive = false;
+            return;
+        }
+
+        ClearSpeechError();
+        _ttsActive = true;
+        IsTtsActive = true;
+        IsTtsPaused = false;
+        IsAnalyzingSpeech = true;
+        _cloudCts = new CancellationTokenSource();
+        var cts = _cloudCts;
+        var ct = cts.Token;
+        CloudSpeechService? cloud = null;
+
+        try
+        {
+            var services = _speechSettings.CreateServices();
+            cloud = new CloudSpeechService(services, EnsurePlayer());
+            cloud.Changed += OnCloudChanged;
+            _cloud = cloud;
+
+            var builder = services.CreateBuilder();
+            var roleVoices = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
+            var knownRoles = new List<string>();
+
+            int startChapter = Session.ChapterIndex;
+            long startGlobal = Session.Current?.GlobalOffset ?? 0;
+            int chapterCount = Session.Chapters.Count;
+
+            for (int chapter = startChapter; chapter < chapterCount; chapter++)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                string text = await book.LoadChapterTextAsync(chapter, ct);
+                var script = await services.GetScriptAsync(text, knownRoles, ct);
+                foreach (var role in script.Roles)
+                    if (!knownRoles.Contains(role.Name)) knownRoles.Add(role.Name);
+
+                _cloudLines = builder.Build(script, roleVoices).ToArray();
+                Speech.LoadRoster(builder.BuildRoster(script, roleVoices));
+                if (_cloudLines.Length == 0) continue;
+
+                int startLine = 0;
+                if (chapter == startChapter)
+                {
+                    long local = startGlobal - Session.Chapters[chapter].CharOffset;
+                    startLine = FindStartLine(_cloudLines, local);
+                    if (startLine >= _cloudLines.Length) continue;   // 本章已读完，接着读下一章
+                }
+
+                IsAnalyzingSpeech = false;
+                cloud.ChapterIndex = chapter;
+                bool completed = await cloud.SpeakAsync(_cloudLines, startLine,
+                    (int)Math.Round(Settings.Voice.Rate), ct);
+                if (!completed) return;
+            }
+
+            if (!ct.IsCancellationRequested)
+                _messenger.Send(new Messages.Toast("全书朗读完毕"));
+        }
+        catch (OperationCanceledException)
+        {
+            // 正常停止
+        }
+        catch (SpeechException ex)
+        {
+            ShowSpeechError(ex);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("CloudTts", ex);
+            ShowSpeechError(new SpeechException(SpeechErrorKind.Server, "朗读失败：" + ex.Message));
+        }
+        finally
+        {
+            if (cloud is not null && ReferenceEquals(_cloud, cloud))
+            {
+                cloud.Changed -= OnCloudChanged;
+                _cloud = null;
+            }
+
+            // 停止后立刻重新开始朗读时，旧的一轮也可能走到这里；
+            // 只有它仍然是当前这一轮，才回写状态。
+            if (ReferenceEquals(_cloudCts, cts))
+            {
+                _cloudCts = null;
+                _ttsActive = false;
+                IsTtsActive = false;
+                IsTtsPaused = false;
+                IsAnalyzingSpeech = false;
+            }
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>当前页第一句在队列里的位置：取第一句「结束位置越过当前页起点」的句子。</summary>
+    private static int FindStartLine(IReadOnlyList<SpokenLine> lines, long localOffset)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].EndOffset < 0 || lines[i].EndOffset > localOffset) return i;
+        }
+        return lines.Count;
+    }
+
+    /// <summary>播放进度变化：更新卡片，并把页码跟到当前句所在页（只前进，不回退重读）。</summary>
+    private void OnCloudChanged(object? sender, EventArgs e)
+    {
+        if (_cloud is not { CurrentLine: { } line } cloud) return;
+
+        TtsSpeaker = line.Speaker;
+        TtsVoiceName = Speech.Catalog.NameOf(line.VoiceId);
+        TtsLinePreview = line.Text.Length <= 40 ? line.Text : line.Text[..40] + "…";
+        TtsLineIndex = cloud.CurrentIndex;
+        TtsLineCount = cloud.LineCount;
+        IsTtsPaused = cloud.IsPaused;
+        Speech.SetCurrentSpeaker(line.Speaker);
+        _ = FollowLineAsync(cloud.ChapterIndex, line);
+    }
+
+    private async Task FollowLineAsync(int chapter, SpokenLine line)
+    {
+        try
+        {
+            if (line.ChapterOffset < 0) return;
+            if (Session.Current is not { } page || page.ChapterIndex != chapter) return;
+
+            long global = Session.Chapters[chapter].CharOffset + line.ChapterOffset;
+            long pageStart = page.GlobalOffset;
+            long pageEnd = pageStart + page.Slice.Text.Length;
+            if (global >= pageStart && global < pageEnd) return;
+
+            HideJumpBack();
+            await Session.SeekToOffsetAsync(global);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("SpeechFollow", ex);
+        }
+    }
+
     [RelayCommand]
     private void ToggleTtsPause()
     {
         if (!IsTtsActive) return;
+
+        if (IsCloudMode && _cloud is not null)
+        {
+            if (_cloud.IsPaused) _cloud.Resume();
+            else _cloud.Pause();
+            IsTtsPaused = _cloud.IsPaused;
+            return;
+        }
+
         if (_tts.IsPaused)
         {
             _tts.Resume();
@@ -674,14 +986,104 @@ public partial class ReaderViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private void NextSpeechLine()
+    {
+        if (_cloud is null) return;
+        _cloud.SkipTo(_cloud.CurrentIndex + 1);
+    }
+
+    [RelayCommand]
+    private void PreviousSpeechLine()
+    {
+        if (_cloud is null) return;
+        _cloud.SkipTo(Math.Max(0, _cloud.CurrentIndex - 1));
+    }
+
+    [RelayCommand]
+    private Task RetrySpeechAsync()
+    {
+        ClearSpeechError();
+        if (IsTtsActive) return Task.CompletedTask;
+        PendingSpeechRun = StartCloudReadingAsync();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>改角色音色：写库 + 更新尚未播放的句子（当前句不打断）。</summary>
+    public async Task ApplyRoleVoiceAsync(string speaker, string voiceId)
+    {
+        if (_speechSettings is null) return;
+        if (speaker == SpeechScript.NarratorSpeaker)
+            await _speechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, voiceId);
+        else
+            await _speechSettings.SetRoleVoiceAsync(_bookId, speaker, voiceId);
+
+        _cloud?.SetVoiceForSpeaker(speaker, voiceId);
+        _messenger.Send(new Messages.Toast("音色已更新，下一句生效"));
+    }
+
+    /// <summary>试听一个音色：合成一句样例播放，不改变任何映射。</summary>
+    public async Task TrialVoiceAsync(string voiceId)
+    {
+        if (_speechSettings is null) return;
+        try
+        {
+            ClearSpeechError();
+            var services = _speechSettings.CreateServices();
+            int speed = (int)Math.Round(Settings.Voice.Rate);
+            var audio = await services.GetAudioAsync(CloudSpeechService.PreviewText, voiceId, speed);
+            await EnsurePlayer().PlayAsync(audio.Data);
+        }
+        catch (SpeechException ex)
+        {
+            ShowSpeechError(ex);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("SpeechTrial", ex);
+        }
+    }
+
+    private IAudioPlayer EnsurePlayer() => _audioPlayer ??= new WaveOutAudioPlayer();
+
+    private void ShowSpeechError(SpeechException ex)
+    {
+        HasSpeechError = true;
+        SpeechErrorText = ex.Message;
+        SpeechErrorCanRetry = ex.CanRetry;
+        SpeechErrorCanOpenSettings = ex.CanOpenSettings;
+        if (ex.Detail is { Length: > 0 } detail)
+            App.WriteCrashLog("Speech", new InvalidOperationException($"{ex.Kind}: {detail}"));
+    }
+
+    private void ClearSpeechError()
+    {
+        HasSpeechError = false;
+        SpeechErrorText = string.Empty;
+        SpeechErrorCanRetry = false;
+        SpeechErrorCanOpenSettings = false;
+    }
+
     private void StopTts()
     {
-        if (!_ttsActive) return;
+        // CTS 由正在跑的那一轮循环在 finally 里释放：这里只取消并断开引用，
+        // 避免在还有 await 挂着的时候就把 CTS 释放掉。
+        _cloudCts?.Cancel();
+        _cloudCts = null;
+
+        if (_cloud is not null)
+        {
+            _cloud.Changed -= OnCloudChanged;
+            _cloud.Stop();
+            _cloud = null;
+        }
+
         _ttsActive = false;
         _ttsCts?.Cancel();
         _tts.StopAll();
         IsTtsActive = false;
         IsTtsPaused = false;
+        IsAnalyzingSpeech = false;
     }
 
     // ---- 抽屉页签 ----
