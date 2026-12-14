@@ -136,7 +136,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentChars} gapEms={Page.ParagraphGapEms}\n" +
                 $"view={Page.DebugMetrics} firstLine=\"{(Page.PageLines is { Count: > 0 } l ? l[0].Text : "")}\"\n" +
                 $"win={_window.ActualWidth}x{_window.ActualHeight} shelfBody={ShelfView.ShelfBody.ActualWidth} contCard={ShelfView.ContinueCard.ActualWidth} width={ShelfView.ContinueCard.Width} max={ShelfView.ContinueCard.MaxWidth}\n" +
-                $"chapterHeader={headingCheck}");
+                $"chapterHeader={headingCheck}\n" +
+                $"highlight={Page.HighlightStart}/{Page.HighlightLength}");
 
             _shell.OpenDrawer(DrawerTab.Toc);
             await Task.Delay(550);

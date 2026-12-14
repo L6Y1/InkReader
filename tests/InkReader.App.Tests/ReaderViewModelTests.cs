@@ -294,6 +294,9 @@ public sealed class ReaderViewModelTests : IDisposable
         Assert.Equal(0, vm.CurrentPage!.ChapterIndex);
         Assert.Equal(1, vm.CurrentPage.PageIndex);
         Assert.False(vm.JumpBackVisible);
+        // 跳书签只换位置，不留高亮（BUG-06）
+        Assert.Equal(-1, vm.CurrentPage.HighlightStart);
+        Assert.Equal(0, vm.CurrentPage.HighlightLength);
     }
 
     [Fact]
@@ -338,6 +341,9 @@ public sealed class ReaderViewModelTests : IDisposable
         Assert.Equal(2, vm.CurrentPage!.ChapterIndex);
         Assert.Equal(1, vm.CurrentPage.PageIndex);
         Assert.Equal(expected, vm.CurrentPage.GlobalOffset);
+        // 恢复进度只是定位；留在页首的 1 个字高亮看起来像第一个字被选中（BUG-06）
+        Assert.Equal(-1, vm.CurrentPage.HighlightStart);
+        Assert.Equal(0, vm.CurrentPage.HighlightLength);
     }
 
     [Fact]

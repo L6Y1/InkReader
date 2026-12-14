@@ -189,6 +189,8 @@
 12. **绑定到按钮的异步命令必须很快返回，长循环放到内部任务里**。`AsyncRelayCommand` 在执行期间 `CanExecute` 为 false，绑定它的按钮会整段时间不可点。朗读这类「一直跑到用户停止」的操作，命令只做启动与停止，循环用 `_ = RunAsync()` 或存到属性里；循环的回写状态要判断自己是否仍是当前那一轮，否则停止后立刻重开会被旧循环的 `finally` 关掉。缺陷见 CHG-20261214-01 的 BUG-01。
 13. **派生属性要先算好，再发布它依赖的源属性**。界面只订阅少数几个属性（`ReaderView` 只监听 `CurrentPage`），收到通知就立刻把整页画出来；渲染时读到的 `HeaderText`、页眉页脚如果还没刷新，画出来的就是上一页的内容——而且这些属性之后再变化没有订阅者，错误状态会一直留着。`ApplyCurrentPage()` 因此先调 `RefreshDerived(page)`、最后才赋 `CurrentPage`；同理，`ChapterTitle` 这类由 `CurrentPage` 派生的计算属性，通知要排在赋值之后。缺陷见 CHG-20261214-01 的 BUG-03。
 
+14. **不要用「值为 0」兼作「不要这个功能」的开关，除非下游参数就是非空类型**。`SeekToOffsetAsync(offset, highlightLength = 0)` 的 0 本意是「不高亮」，但内部签名是 `int?`，`0` 装箱后是非 null，于是每一次「只定位不高亮」的调用都被当成「高亮 0 个字符」，再由 `Math.Max(…, 1)` 兜成 1 个字符——打开书恢复进度时正好把第一个字涂成被选中的样子。可选参数要在入口处折算成 `null`（`x > 0 ? x : null`）再往下传。缺陷见 CHG-20261214-01 的 BUG-06。
+
 ## 11. 朗读
 
 1. **分层**：`src/InkReader.Speech` 是纯 `net10.0` 类库，不引用 WPF、不引用 `InkReader.Data`，只依赖 BCL 与 `System.Text.Json`。界面层的组装在 `Services/Speech/SpeechSettingsStore.CreateServices()`，密钥读写、设置键名、视图模型都留在 App 层。

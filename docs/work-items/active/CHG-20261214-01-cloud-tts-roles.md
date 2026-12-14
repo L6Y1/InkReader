@@ -270,7 +270,7 @@ public interface ITextAnalysisProvider
 
 ### 自动化验证结果（2026-12-14）
 
-- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**300 个测试全部通过**（Core 84、Data 16、Speech 55、App 145）；探针 10 个诊断文件无 `FAIL`，正式数据库与缓存未被修改。
+- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**302 个测试全部通过**（Core 84、Data 16、Speech 55、App 147）；探针 10 个诊断文件无 `FAIL`，正式数据库与缓存未被修改。
 - 新增探针断言：抽屉 5 页签不截断、朗读面板播放态结构、音色选择器 10 项、未配置时提示条与「打开设置」；设置 · 朗读面板的模式分组、10 个默认音色项、4 个预设项、密钥掩码行。
 - 走查截图：`artifacts/verify/14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`、`15b-settings-voice-service.png`、`15c-settings-voice-night.png`。
 
@@ -350,6 +350,14 @@ public interface ITextAnalysisProvider
 3. 看「默认音色」的三个下拉：预期显示「云大渊」「云大围」「云小团」这样的名字，不是 `DefaultVoiceOption { Id = … }` 或 `403015`；
 4. 在下拉里换一个音色、关掉设置再进来：预期下拉保持新选的音色，仍显示名字。
 
+### 场景 L：进入阅读页不留高亮（BUG-06 复验）
+
+1. 从书架打开一本书（或点「继续阅读」）：预期正文第一个字没有底色，整页没有任何文字被高亮；
+2. 拖动底栏进度条跳页：预期落点页同样没有单字底色；
+3. 跳页后点「回到拖动前的位置」：预期目标页没有单字底色；
+4. 打开书签页签、点一条书签：预期跳到书签位置后没有单字底色；
+5. 打开朗读并让它跨页跟随：预期自动翻到的页没有单字底色。高亮只应出现在搜索命中与朗读句上。
+
 
 ## 缺陷记录
 
@@ -373,7 +381,7 @@ public interface ITextAnalysisProvider
 命令只负责启动与停止，不再等待循环：系统朗读循环移到 `RunSystemReadingAsync`，云端与「重试」直接启动 `StartCloudReadingAsync` 并把任务存到 `PendingSpeechRun`（供测试和探针对齐时序）。循环的 `finally` 只在「这一轮仍是当前在用的那一轮」时回写状态，避免停止后立刻重开被旧循环关掉；`CancellationTokenSource` 改由循环自己释放。顺带修正未配置密钥 / 没有打开书时 `IsTtsActive` 停在 true 的问题（顶栏按钮按下时先改了自己的 `IsChecked`）。
 
 验证：
-新增回归测试 `朗读开始后顶栏按钮可以再次点击停止`：假平台 + 阻塞式假播放器，断言命令立刻返回、`CanExecute` 为 true、第二次执行后停止；未配置密钥的用例补了按钮状态回落的断言。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145）。
+新增回归测试 `朗读开始后顶栏按钮可以再次点击停止`：假平台 + 阻塞式假播放器，断言命令立刻返回、`CanExecute` 为 true、第二次执行后停止；未配置密钥的用例补了按钮状态回落的断言。`bash tools/verify.sh` 四关全绿，**302 个测试通过**（Core 84、Data 16、Speech 55、App 147）。
 
 状态：已复验通过（12-14）
 
@@ -421,7 +429,7 @@ public interface ITextAnalysisProvider
 `src/InkReader.App/ViewModels/ReaderViewModel.cs`：`RefreshDerived(ReaderPage?)`、`RefreshRunningTexts(ReaderPage?)` 改为显式接收当前页，`ApplyCurrentPage()` 先算好全部派生文本（章标题、页码、页眉页脚）再发布 `CurrentPage`；`ChapterTitle` 的通知移到赋值之后。顺带删掉一处未使用的局部变量。
 
 验证：
-新增回归测试 `CurrentPage通知时章标题已经是新章的`：订阅 `CurrentPage` 的变更，在通知回调里读 `HeaderText`，断言已经是「第三章 归途」。修复前该断言读到「第一章 启程」，与用户看到的现象一致。走查探针在跳章后新增 `chapterHeader` 检查（比较 `PageView.HeaderText` 与 `CurrentPage.ChapterTitle`），写入 `diag.txt`。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145），`diag.txt` 中 `chapterHeader=OK`。
+新增回归测试 `CurrentPage通知时章标题已经是新章的`：订阅 `CurrentPage` 的变更，在通知回调里读 `HeaderText`，断言已经是「第三章 归途」。修复前该断言读到「第一章 启程」，与用户看到的现象一致。走查探针在跳章后新增 `chapterHeader` 检查（比较 `PageView.HeaderText` 与 `CurrentPage.ChapterTitle`），写入 `diag.txt`。`bash tools/verify.sh` 四关全绿，**302 个测试通过**（Core 84、Data 16、Speech 55、App 147），`diag.txt` 中 `chapterHeader=OK`。
 
 状态：已复验通过（12-14）
 
@@ -470,6 +478,29 @@ public interface ITextAnalysisProvider
 
 验证：
 探针 `diag-voice.txt` 第 ① 项断言系统朗读下 `CloudBlock` 为 `Collapsed`；第 ③ 项切到「AI 分角色」后断言变为 `Visible`，并各截一张图（`15-settings-voice.png` 只剩朗读方式与播放，`15b-settings-voice-service.png` 完整）。探针结尾还原为系统朗读，不影响后续检查。
+
+状态：已修复，待用户复验
+
+## BUG-06
+
+复现：
+1. 打开一本书进入阅读界面（或从书架点「继续阅读」）；
+2. 看正文页第一个字。
+
+实际：
+第一个字带一块浅色圆角底色，像被选中了一样。换章、拖动进度条跳页、点「回到拖动前的位置」、朗读跟随时也会在落点出现同样的单字色块。
+
+期望：
+这些操作只改变阅读位置，不留下任何高亮；高亮只用于搜索命中与朗读句。
+
+根因：
+`ReaderSession.SeekToOffsetAsync(offset, highlightLength = 0)` 用「长度 0」表示不高亮，但它把参数原样传给 `SeekCoreAsync(..., int? highlightLength, ...)`。`int` 的 0 装箱成非 null 的 `int?`，于是「不高亮」被当成「要高亮」，内部再 `Math.Max(0, 1)` 兜底成 1 个字符——恢复进度、进度条跳页、回退、朗读跟随都只给偏移不给长度，全都命中这条路径。落点在页首时，高亮正好画在第一个字上。
+
+改动：
+`src/InkReader.App/ViewModels/ReaderSession.cs`：`SeekToOffsetAsync` 先把非正数折算成 `null` 再往下传（`highlightLength > 0 ? highlightLength : null`），并在注释里写明长度是「要不要高亮」的唯一开关。`src/InkReader.App/ViewModels/ReaderViewModel.cs`：书签跳转原本取巧传 `1`（想标出落点），同样会留下一个字的色块，改为不传长度——高亮从此只用于搜索命中与朗读句。
+
+验证：
+`ReaderSessionTests` 新增两条——`SeekToOffset_WithoutHighlightLength_DoesNotHighlight`、`SeekToOffset_WithZeroHighlightLength_DoesNotHighlight`，修复前都读到 `HighlightStart = 50 / HighlightLength = 1`，修复后为 `-1 / 0`；`ReaderViewModelTests.OpenBook_Again_ResumesSavedPosition` 与 `JumpToBookmarkCommand_SeeksToBookmark` 补断言，恢复进度、跳书签后都不得留高亮。探针 `diag.txt` 增记 `highlight=-1/0`。顺带把 `CloudSpeechTests.WaitUntilAsync` 的超时从 3 秒放宽到 10 秒（全量验证时四个测试程序集并行，3 秒在负载下偶发超时，非功能问题）。`bash tools/verify.sh` 四关全绿，302 个测试通过。
 
 状态：已修复，待用户复验
 

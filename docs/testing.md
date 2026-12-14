@@ -35,14 +35,14 @@ bash tools/verify.sh
 
 ## 3. 单元测试
 
-测试项目使用 xUnit。最近一次完整验证（2026-12-14）共有 300 个测试：
+测试项目使用 xUnit。最近一次完整验证（2026-12-14）共有 302 个测试：
 
 | 项目 | 覆盖内容 | 数量 |
 |---|---|---|
 | `tests/InkReader.Core.Tests` | 编码识别、章节索引、分页、页眉页脚、排版设置、搜索、点击区映射 | 84 |
 | `tests/InkReader.Data.Tests` | 书架仓储、书签仓储、阅读进度与设置、章节索引缓存、书架服务 | 16 |
 | `tests/InkReader.Speech.Tests` | 断句与切片、脚本装配、腾讯云签名与错误映射、OpenAI 兼容解析、文件缓存、全流程降级 | 55 |
-| `tests/InkReader.App.Tests` | WPF 文本分页、视图模型、朗读播放与设置 | 145 |
+| `tests/InkReader.App.Tests` | WPF 文本分页、视图模型、朗读播放与设置 | 147 |
 
 - Core 测试不依赖界面，可以直接运行。
 - Data 测试使用临时数据库，不读取用户的书架数据。

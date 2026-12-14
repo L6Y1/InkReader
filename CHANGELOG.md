@@ -30,6 +30,7 @@
 - 滑块类设置改为停止变化 400 毫秒后保存，程序退出时保存尚未写入的值
 
 ### Fixed
+- 进入阅读界面时正文第一个字带一块浅色圆角底色，像被选中；拖进度条跳页、回到拖动前的位置、跳书签、朗读跟随的落点同样出现单字色块：`SeekToOffsetAsync(offset, highlightLength = 0)` 把 `0` 传给了 `int?` 参数（0 是非 null），「不高亮」被当成「高亮」，内部再兜底成 1 个字符。改为非正数折算成 `null`，书签跳转也不再传 `1`，高亮只留给搜索命中与朗读句
 - 设置 · 朗读的「默认音色」下拉显示成 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }` 这样的对象文本：隐式 `ComboBox` 样式换了自定义模板，`DisplayMemberPath` 不给选中项生成模板，`ContentPresenter` 直接把项 `ToString()`。改用 `ItemTemplate` 显示音色名
 - 目录里跳到别的章后，正文是新的、正文上方的大字章标题还是上一次停留的章（点第 7 章显示「第6章 精血来源」），顶栏章节名同样滞后，翻页跨进新章时首屏章标题还会缺失：`ApplyCurrentPage` 先发布 `CurrentPage`、后算 `HeaderText`，界面收到 `CurrentPage` 就渲染，读到的还是上一页的标题。改为派生文本全部算好再发布当前页
 - 在任意输入框粘贴时弹出异常、粘贴不生效：`Microsoft.Windows.Compatibility` 元包带进的 `System.Drawing.Common` 在输出目录附了一份 `System.Private.Windows.Core.dll`，盖掉了 WPF 自带的同名程序集，而它引用 `System.Reflection.Metadata 11.0.0.0`（.NET 10 只有 10.0.0.0），`Clipboard.GetDataObject()` 直接抛 `FileNotFoundException`。改为只引用 `System.Speech` 与 `System.Security.Cryptography.ProtectedData`，不再使用兼容元包

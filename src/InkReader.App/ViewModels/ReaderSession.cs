@@ -219,12 +219,18 @@ public sealed class ReaderSession
         return ShowChapterAsync(index, 0, generation);
     }
 
-    /// <summary>按全书偏移定位；<paramref name="highlightLength"/> 大于 0 时定位后高亮目标位置。</summary>
+    /// <summary>
+    /// 按全书偏移定位；<paramref name="highlightLength"/> 大于 0 时定位后高亮目标位置。
+    ///
+    /// 长度是调用方「要不要高亮」的唯一开关：恢复进度、进度条跳页、回退提示、朗读跟随
+    /// 都只给偏移，落点在页首时不能给第一个字画上高亮（看起来像被选中）。
+    /// 所以这里先把非正数折算成 null 再往下传，不能让 0 变成「高亮 1 个字」。
+    /// </summary>
     public Task SeekToOffsetAsync(long globalOffset, int highlightLength = 0)
     {
         if (_ctx is null) return Task.CompletedTask;
         int generation = Begin();
-        return SeekCoreAsync(globalOffset, highlightLength, generation);
+        return SeekCoreAsync(globalOffset, highlightLength > 0 ? highlightLength : null, generation);
     }
 
     /// <summary>当前页的纯文本（书签摘要和朗读使用）。</summary>

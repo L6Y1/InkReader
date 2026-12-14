@@ -661,7 +661,8 @@ public partial class ReaderViewModel : ObservableObject
     {
         if (bookmark is null) return Task.CompletedTask;
         HideJumpBack();
-        return Session.SeekToOffsetAsync(bookmark.GlobalOffset, 1);
+        // 跳书签只是换位置：高亮只用于搜索命中，别留下一个字的底色（BUG-06）
+        return Session.SeekToOffsetAsync(bookmark.GlobalOffset);
     }
 
     [RelayCommand]

@@ -272,7 +272,9 @@ public sealed class CloudSpeechTests : IDisposable
         try { Directory.Delete(_cacheDir, recursive: true); } catch (IOException) { }
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)
+    // 全量验证时四个测试程序集并行跑，合成与播放都是线程池上的任务，
+    // 3 秒在负载高时会偶发超时（曾出现「暂停与继续」等到第 4 句时超时）。
+    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 10000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)

@@ -219,6 +219,36 @@ public class ReaderSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task SeekToOffset_WithoutHighlightLength_DoesNotHighlight()
+    {
+        // 恢复阅读进度、进度条跳页、回退提示、朗读跟随都只给偏移、不给长度。
+        // 这些路径不该留下任何高亮，否则落点在页首时会把第一个字画成被选中的样子。
+        var session = CreateSession();
+        var book = OpenBook("a.txt", 12);
+        await OpenReadyAsync(session, book);
+        long target = book.Index.Chapters[1].CharOffset + 150;
+
+        await session.SeekToOffsetAsync(target);
+
+        var page = session.Current!;
+        Assert.Equal(1, page.ChapterIndex);
+        Assert.Equal(-1, page.HighlightStart);
+        Assert.Equal(0, page.HighlightLength);
+    }
+
+    [Fact]
+    public async Task SeekToOffset_WithZeroHighlightLength_DoesNotHighlight()
+    {
+        var session = CreateSession();
+        var book = OpenBook("a.txt", 12);
+        await OpenReadyAsync(session, book);
+
+        await session.SeekToOffsetAsync(book.Index.Chapters[1].CharOffset + 150, 0);
+
+        Assert.Equal(-1, session.Current!.HighlightStart);
+    }
+
+    [Fact]
     public async Task SeekToOffset_OutsideAnyChapter_LandsInNearestChapter()
     {
         var session = CreateSession();
