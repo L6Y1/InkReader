@@ -368,7 +368,7 @@ public interface ITextAnalysisProvider
 验证：
 新增回归测试 `朗读开始后顶栏按钮可以再次点击停止`：假平台 + 阻塞式假播放器，断言命令立刻返回、`CanExecute` 为 true、第二次执行后停止；未配置密钥的用例补了按钮状态回落的断言。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145）。
 
-状态：已修复，待用户复验
+状态：已复验通过（12-14）
 
 ## BUG-02
 
@@ -392,7 +392,7 @@ public interface ITextAnalysisProvider
 验证：
 新增 `tests/InkReader.App.Tests/ClipboardTests.cs`：①输出目录不得包含 `System.Private.Windows.Core.dll` / `System.Private.Windows.GdiPlus.dll`；②在 STA 线程里真实写入并读回剪贴板文本、调用 `GetDataObject`（先保存并恢复用户原剪贴板内容）。修复前第 ② 项抛同样的 `FileNotFoundException`，修复后两项都通过。
 
-状态：已修复，待用户复验
+状态：已复验通过（12-14）
 
 ## BUG-03
 
@@ -416,6 +416,9 @@ public interface ITextAnalysisProvider
 验证：
 新增回归测试 `CurrentPage通知时章标题已经是新章的`：订阅 `CurrentPage` 的变更，在通知回调里读 `HeaderText`，断言已经是「第三章 归途」。修复前该断言读到「第一章 启程」，与用户看到的现象一致。走查探针在跳章后新增 `chapterHeader` 检查（比较 `PageView.HeaderText` 与 `CurrentPage.ChapterTitle`），写入 `diag.txt`。`bash tools/verify.sh` 四关全绿，**300 个测试通过**（Core 84、Data 16、Speech 55、App 145），`diag.txt` 中 `chapterHeader=OK`。
 
-状态：已修复，待用户复验
+状态：已复验通过（12-14）
 
 ## 验收记录
+
+- 2026-12-14：BUG-01（顶栏朗读按钮点一次后被禁用）、BUG-02（在任意输入框粘贴时因依赖副本崩溃）、BUG-03（目录跳章后正文与章标题不同章）由用户复验通过。修复后的代码与文档已提交为 `c63c3f0`。
+- 工作项整体状态仍为 `待用户验收`：朗读主流程的场景 A–J（含真的听到分角色效果、改音色、缓存命中）走完后，再把状态改为 `已完成` 并归档。
