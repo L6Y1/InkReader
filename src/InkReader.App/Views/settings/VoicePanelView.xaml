@@ -1,6 +1,7 @@
 <UserControl x:Class="InkReader.App.Views.Settings.VoicePanelView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:InkReader.App.Views">
     <!-- 二级 · 朗读（规范 v2.4 §3.9）：朗读方式 / 语速 / 在线服务与密钥 / 默认音色 / 缓存。
          DataContext 是 SettingsViewModel，具体字段在 VoicePanel（VoiceSettingsViewModel）里。
          播放控制（暂停 / 继续）只在朗读页签与顶栏，设置里不重复放。 -->
@@ -154,67 +155,87 @@
                     Style="{StaticResource PrimaryButton}" Margin="6,0,6,6"
                     HorizontalAlignment="Stretch" Click="OnSaveServiceClick"/>
 
-            <!-- 默认音色 -->
+            <!-- 默认音色：三行「当前音色」，点行就地展开音色选择器（与朗读页签同一个组件） -->
             <TextBlock Text="默认音色" FontSize="12" FontWeight="SemiBold"
                        Foreground="{DynamicResource Ink.Text2}" Margin="6,10,6,8"/>
-            <TextBlock Text="没有单独指定音色的角色按性别套用；旁白恒用第一项。"
+            <TextBlock Text="没有单独指定音色的角色按性别套用；旁白恒用第一项。点一行展开音色列表，可以搜索与试听。"
                        FontSize="11" TextWrapping="Wrap" LineHeight="16"
                        Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
 
-            <Grid Margin="6,0,6,6">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="旁白" FontSize="12.5" VerticalAlignment="Center"
-                           Foreground="{DynamicResource Ink.Text2}"/>
-                <ComboBox Grid.Column="1" x:Name="NarratorVoiceBox" FontSize="12"
-                          ItemsSource="{Binding VoicePanel.Voices}"
-                          SelectedValuePath="Id"
-                          SelectedValue="{Binding VoicePanel.NarratorVoiceId, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-            </Grid>
-            <Grid Margin="6,0,6,6">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="男声" FontSize="12.5" VerticalAlignment="Center"
-                           Foreground="{DynamicResource Ink.Text2}"/>
-                <ComboBox Grid.Column="1" x:Name="MaleVoiceBox" FontSize="12"
-                          ItemsSource="{Binding VoicePanel.Voices}"
-                          SelectedValuePath="Id"
-                          SelectedValue="{Binding VoicePanel.MaleVoiceId, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="女声" FontSize="12.5" VerticalAlignment="Center"
-                           Foreground="{DynamicResource Ink.Text2}"/>
-                <ComboBox Grid.Column="1" x:Name="FemaleVoiceBox" FontSize="12"
-                          ItemsSource="{Binding VoicePanel.Voices}"
-                          SelectedValuePath="Id"
-                          SelectedValue="{Binding VoicePanel.FemaleVoiceId, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-            </Grid>
+            <ItemsControl x:Name="DefaultVoiceList" Margin="6,0,6,4"
+                          ItemsSource="{Binding VoicePanel.DefaultSlots}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,0,0,2">
+                            <!-- 行样式与朗读页签的角色行一致：圆形头像 + 两行文字 + 右侧指示 -->
+                            <Border x:Name="SlotRow" CornerRadius="8" Padding="8,6"
+                                    Background="Transparent" Cursor="Hand">
+                                <Border.InputBindings>
+                                    <MouseBinding MouseAction="LeftClick"
+                                                  Command="{Binding DataContext.VoicePanel.ToggleDefaultVoicePickerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  CommandParameter="{Binding}"/>
+                                </Border.InputBindings>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="38"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Rectangle Grid.Column="0" Width="2" RadiusX="1" RadiusY="1"
+                                               Fill="{DynamicResource Ink.Accent}"
+                                               VerticalAlignment="Stretch" Margin="0,2,0,2"
+                                               Visibility="{Binding IsExpanded, Converter={StaticResource Bool2Vis}}"/>
+                                    <Border Grid.Column="1" Width="30" Height="30" CornerRadius="15"
+                                            Background="{DynamicResource Ink.AccentSoft}">
+                                        <TextBlock Text="{Binding Initial}" FontSize="12"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Ink.Accent}"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Label}" FontSize="12.5"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding VoiceName}" FontSize="11.5"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Path Grid.Column="3" Width="12" Height="12"
+                                          Margin="6,0,0,0" VerticalAlignment="Center"
+                                          Stroke="{DynamicResource Ink.Text2}">
+                                        <Path.Style>
+                                            <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                                <Setter Property="Data" Value="{StaticResource Ico.ChevR}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                        <Setter Property="Data" Value="{StaticResource Ico.ChevD}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Grid>
+                            </Border>
+
+                            <!-- 与朗读页签同一个音色选择器：搜索 + 固定高 240 的列表 + 试听 -->
+                            <Border Visibility="{Binding IsExpanded, Converter={StaticResource Bool2Vis}}">
+                                <views:VoicePickerView DataContext="{Binding Picker}" Margin="8,2,0,6"/>
+                            </Border>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
 
             <!-- 缓存 -->
             <TextBlock Text="缓存" FontSize="12" FontWeight="SemiBold"

@@ -79,6 +79,9 @@ public partial class ReaderViewModel : ObservableObject
 
         _settings.Running.PropertyChanged += OnSettingsChanged;
         _settings.Typography.PropertyChanged += OnSettingsChanged;
+
+        // 设置 · 朗读里的试听：播放器归阅读页，设置页只发消息，避免两个播放器抢声
+        _messenger.Register<Messages.PreviewVoice>(this, (_, message) => _ = PreviewVoiceAsync(message.VoiceId));
     }
 
     public ReaderSession Session { get; }
@@ -1056,6 +1059,16 @@ public partial class ReaderViewModel : ObservableObject
     }
 
     private IAudioPlayer EnsurePlayer() => _audioPlayer ??= new WaveOutAudioPlayer();
+
+    /// <summary>
+    /// 设置 · 朗读里的试听。与页签试听走同一条路径（同样会先停下正在进行的朗读），
+    /// 但设置页看不到朗读页签上的提示条，失败改用 toast 说明原因。
+    /// </summary>
+    public async Task PreviewVoiceAsync(string voiceId)
+    {
+        await TrialVoiceAsync(voiceId);
+        if (HasSpeechError) _messenger.Send(new Messages.Toast(SpeechErrorText));
+    }
 
     private void ShowSpeechError(SpeechException ex)
     {

@@ -1,6 +1,7 @@
 <UserControl x:Class="InkReader.App.Views.SpeechPanelView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:InkReader.App.Views">
     <!-- 抽屉 · 朗读页签（规范 v2.4 §3.8）。DataContext 是阅读页视图模型。 -->
     <DockPanel>
         <!-- 状态行 -->
@@ -269,74 +270,9 @@
                                 </Grid>
                             </Border>
 
-                            <!-- 就地展开的音色选择器（不弹窗） -->
-                            <Border Margin="8,2,0,6" CornerRadius="8" Padding="8"
-                                    Background="{DynamicResource Ink.Surface}"
-                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                                    Visibility="{Binding IsExpanded, Converter={StaticResource Bool2Vis}}">
-                                <StackPanel>
-                                    <Border Height="28" CornerRadius="6" Margin="0,0,0,6"
-                                            Background="{DynamicResource Ink.Surface2}">
-                                        <Grid>
-                                            <TextBox Style="{StaticResource BareTextBox}" FontSize="12"
-                                                     Margin="8,0" VerticalContentAlignment="Center"
-                                                     Text="{Binding DataContext.Speech.VoiceFilter, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
-                                                     ToolTip="按音色名或描述筛选"/>
-                                            <TextBlock Text="搜索音色" FontSize="12" IsHitTestVisible="False"
-                                                       Margin="10,0,0,0" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource Ink.Text2}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding DataContext.Speech.VoiceFilter, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="">
-                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </Grid>
-                                    </Border>
-                                    <!-- 固定高度：23 个音色全展开会把整页顶长，筛选后高度也不该跳动 -->
-                                    <ScrollViewer Height="240" VerticalScrollBarVisibility="Auto"
-                                                  HorizontalScrollBarVisibility="Disabled">
-                                        <ItemsControl ItemsSource="{Binding DataContext.Speech.Voices, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Height="40" CornerRadius="6" Background="Transparent" Cursor="Hand">
-                                                        <Border.InputBindings>
-                                                            <MouseBinding MouseAction="LeftClick"
-                                                                          Command="{Binding DataContext.Speech.SelectVoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                          CommandParameter="{Binding}"/>
-                                                        </Border.InputBindings>
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*"/>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding Name}" FontSize="12"
-                                                                           Foreground="{DynamicResource Ink.Text}"/>
-                                                                <TextBlock Text="{Binding Description}" FontSize="11"
-                                                                           Foreground="{DynamicResource Ink.Text2}"/>
-                                                            </StackPanel>
-                                                            <TextBlock Grid.Column="1" Text="当前" FontSize="10.5"
-                                                                       Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                       Foreground="{DynamicResource Ink.Accent}"
-                                                                       Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                                            <Button Grid.Column="2" Content="试听" FontSize="11"
-                                                                    Style="{StaticResource SoftButton}"
-                                                                    Command="{Binding DataContext.Speech.TrialVoiceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                    CommandParameter="{Binding}"/>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </ScrollViewer>
-                                </StackPanel>
+                            <!-- 就地展开的音色选择器（不弹窗）：与「设置 · 朗读」的默认音色共用同一个组件 -->
+                            <Border Visibility="{Binding IsExpanded, Converter={StaticResource Bool2Vis}}">
+                                <views:VoicePickerView DataContext="{Binding Picker}" Margin="8,2,0,6"/>
                             </Border>
                         </StackPanel>
                     </DataTemplate>

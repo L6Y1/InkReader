@@ -22,6 +22,12 @@ public static class Messages
 
     /// <summary>请求从阅读页返回书架。</summary>
     public sealed record BackToShelf;
+
+    /// <summary>
+    /// 试听一个音色。播放器归阅读页所有（设置 · 朗读里的试听按钮发这条消息），
+    /// 设置页不另起一个播放器，否则正在朗读时会两路声音叠在一起。
+    /// </summary>
+    public sealed record PreviewVoice(string VoiceId);
 }
 
 /// <summary>抽屉的页签。</summary>

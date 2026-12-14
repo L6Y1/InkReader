@@ -1,0 +1,90 @@
+<UserControl x:Class="InkReader.App.Views.VoicePickerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 就地展开的音色选择器（规范 v2.4 §3.8）：搜索 + 固定高 240 的列表 + 逐项试听。
+         朗读页签的角色行与「设置 · 朗读」的默认音色行共用同一个组件，
+         DataContext 是 VoicePickerViewModel，位置与显隐由宿主决定。 -->
+    <Border CornerRadius="8" Padding="8"
+            Background="{DynamicResource Ink.Surface}"
+            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+        <StackPanel>
+            <Border Height="28" CornerRadius="6" Margin="0,0,0,6"
+                    Background="{DynamicResource Ink.Surface2}">
+                <Grid>
+                    <TextBox Style="{StaticResource BareTextBox}" FontSize="12"
+                             Margin="8,0" VerticalContentAlignment="Center"
+                             Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="按音色名或描述筛选"/>
+                    <TextBlock Text="搜索音色" FontSize="12" IsHitTestVisible="False"
+                               Margin="10,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Ink.Text2}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Filter}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Border>
+            <!-- 固定高度：23 个音色全展开会把整页顶长，筛选后高度也不该跳动 -->
+            <ScrollViewer Height="240" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Options}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Height="40" CornerRadius="6" Background="Transparent" Cursor="Hand">
+                                <Border.InputBindings>
+                                    <MouseBinding MouseAction="LeftClick"
+                                                  Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  CommandParameter="{Binding}"/>
+                                </Border.InputBindings>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontSize="12"
+                                                   Foreground="{DynamicResource Ink.Text}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Description}" FontSize="11"
+                                                   Foreground="{DynamicResource Ink.Text2}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="当前" FontSize="10.5"
+                                               Margin="0,0,8,0" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Ink.Accent}"
+                                               Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                                    <Button Grid.Column="2" Content="试听" FontSize="11"
+                                            Style="{StaticResource SoftButton}"
+                                            Command="{Binding DataContext.TrialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <!-- 筛选没有命中：给一句说明，不留一块不知道有没有内容的黑区 -->
+            <TextBlock Text="没有匹配的音色" FontSize="11.5" Margin="2,6,0,0"
+                       Foreground="{DynamicResource Ink.Text2}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Options.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </Border>
+</UserControl>

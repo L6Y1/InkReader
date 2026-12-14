@@ -3,12 +3,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services.Speech;
+using InkReader.App.ViewModels.Speech;
 using InkReader.Speech;
 
 namespace InkReader.App.ViewModels.Settings;
-
-/// <summary>设置里可选的一个音色（下拉框用）。</summary>
-public sealed record DefaultVoiceOption(string Id, string Name);
 
 /// <summary>
 /// 设置 · 朗读：朗读方式、在线服务与密钥、默认音色、缓存。
@@ -26,15 +24,17 @@ public partial class VoiceSettingsViewModel : ObservableObject
         _messenger = messenger;
         Presets = new ObservableCollection<AiPresetOption>(
             AiServicePresets.All.Select(p => new AiPresetOption(p.Id, p.Name)));
-        Voices = new ObservableCollection<DefaultVoiceOption>(
-            settings.Catalog.Voices.Select(v => new DefaultVoiceOption(v.Id, v.Name)));
+        DefaultSlots = new ObservableCollection<DefaultVoiceSlotVm>(
+        [
+            new DefaultVoiceSlotVm("旁白", VoiceGender.Unspecified, settings.Catalog),
+            new DefaultVoiceSlotVm("男声", VoiceGender.Male, settings.Catalog),
+            new DefaultVoiceSlotVm("女声", VoiceGender.Female, settings.Catalog),
+        ]);
         SyncFromSettings();
         RefreshCacheSize();
     }
 
     public ObservableCollection<AiPresetOption> Presets { get; }
-
-    public ObservableCollection<DefaultVoiceOption> Voices { get; }
 
     public string ProviderName => _settings.Catalog.ProviderName;
 
@@ -143,23 +143,68 @@ public partial class VoiceSettingsViewModel : ObservableObject
 
     // ---- 默认音色 ----
 
-    [ObservableProperty] private string? _narratorVoiceId;
-    [ObservableProperty] private string? _maleVoiceId;
-    [ObservableProperty] private string? _femaleVoiceId;
+    /// <summary>旁白 / 男声 / 女声三行，顺序固定（旁白恒在第一项）。</summary>
+    public ObservableCollection<DefaultVoiceSlotVm> DefaultSlots { get; }
 
-    partial void OnNarratorVoiceIdChanged(string? value)
+    /// <summary>当前展开音色选择器的行；同一时间只有一个。</summary>
+    [ObservableProperty]
+    private DefaultVoiceSlotVm? _expandedSlot;
+
+    public string? NarratorVoiceId => DefaultSlots[0].VoiceId;
+
+    public string? MaleVoiceId => DefaultSlots[1].VoiceId;
+
+    public string? FemaleVoiceId => DefaultSlots[2].VoiceId;
+
+    /// <summary>点一行：就地展开 / 收起音色选择器（与朗读页签同一个组件）。</summary>
+    [RelayCommand]
+    private void ToggleDefaultVoicePicker(DefaultVoiceSlotVm? slot)
     {
-        if (!_syncing && value is not null) _ = _settings.SetDefaultVoiceAsync(VoiceGender.Unspecified, value);
+        if (slot is null) return;
+        bool expand = !slot.IsExpanded;
+        foreach (var item in DefaultSlots)
+        {
+            item.IsExpanded = false;
+            item.Picker.Close();
+        }
+        slot.IsExpanded = expand;
+        ExpandedSlot = expand ? slot : null;
+        if (expand) OpenPicker(slot);
     }
 
-    partial void OnMaleVoiceIdChanged(string? value)
+    private void OpenPicker(DefaultVoiceSlotVm slot)
+        => slot.Picker.Open(
+            slot.VoiceId,
+            voiceId => _ = ApplyDefaultVoiceAsync(slot, voiceId),
+            voiceId => _messenger.Send(new Messages.PreviewVoice(voiceId)));
+
+    /// <summary>选中就写库并收起：默认音色没有「预览」一说，选完即为生效值。</summary>
+    private async Task ApplyDefaultVoiceAsync(DefaultVoiceSlotVm slot, string voiceId)
     {
-        if (!_syncing && value is not null) _ = _settings.SetDefaultVoiceAsync(VoiceGender.Male, value);
+        await _settings.SetDefaultVoiceAsync(slot.Gender, voiceId);
+        SyncSlot(slot, voiceId);
+        foreach (var item in DefaultSlots)
+        {
+            item.IsExpanded = false;
+            item.Picker.Close();
+        }
+        ExpandedSlot = null;
+        NotifyVoiceIds();
+        _messenger.Send(new Messages.Toast($"{slot.Label}默认音色：{slot.VoiceName}"));
     }
 
-    partial void OnFemaleVoiceIdChanged(string? value)
+    private void SyncSlot(DefaultVoiceSlotVm slot, string voiceId)
     {
-        if (!_syncing && value is not null) _ = _settings.SetDefaultVoiceAsync(VoiceGender.Female, value);
+        slot.VoiceId = voiceId;
+        slot.VoiceName = _settings.Catalog.NameOf(voiceId);
+        slot.Picker.SetCurrent(voiceId);
+    }
+
+    private void NotifyVoiceIds()
+    {
+        OnPropertyChanged(nameof(NarratorVoiceId));
+        OnPropertyChanged(nameof(MaleVoiceId));
+        OnPropertyChanged(nameof(FemaleVoiceId));
     }
 
     // ---- 缓存 ----
@@ -206,14 +251,16 @@ public partial class VoiceSettingsViewModel : ObservableObject
             foreach (var item in Presets) item.IsSelected = item.Id == SelectedPresetId;
             AiBaseUrl = _settings.AiBaseUrl;
             AiModel = _settings.AiModel;
-            NarratorVoiceId = _settings.NarratorVoiceId;
-            MaleVoiceId = _settings.MaleVoiceId;
-            FemaleVoiceId = _settings.FemaleVoiceId;
+            SyncSlot(DefaultSlots[0], _settings.NarratorVoiceId);
+            SyncSlot(DefaultSlots[1], _settings.MaleVoiceId);
+            SyncSlot(DefaultSlots[2], _settings.FemaleVoiceId);
         }
         finally
         {
             _syncing = false;
         }
+
+        NotifyVoiceIds();
 
         TencentMaskText = _settings.TencentSecretIdMask ?? "未填写";
         AiKeyMaskText = _settings.AiApiKeyMask ?? "未填写";
@@ -241,4 +288,34 @@ public partial class AiPresetOption(string id, string name) : ObservableObject
     public string Name { get; } = name;
 
     [ObservableProperty] private bool _isSelected;
+}
+
+/// <summary>
+/// 默认音色里的一行：旁白 / 男声 / 女声。点行就地展开音色选择器，
+/// 与朗读页签的角色行是同一个组件。
+/// </summary>
+public partial class DefaultVoiceSlotVm : ObservableObject
+{
+    public DefaultVoiceSlotVm(string label, VoiceGender gender, VoiceCatalog catalog)
+    {
+        Label = label;
+        Gender = gender;
+        Picker = new VoicePickerViewModel(catalog);
+    }
+
+    public string Label { get; }
+
+    /// <summary>圆形头像里的字：取标签第一个字（旁 / 男 / 女），与朗读页签的角色行一致。</summary>
+    public string Initial => Label.Length == 0 ? "？" : Label[..1];
+
+    /// <summary>写回哪个默认音色；旁白是 <see cref="VoiceGender.Unspecified"/>。</summary>
+    public VoiceGender Gender { get; }
+
+    public VoicePickerViewModel Picker { get; }
+
+    [ObservableProperty] private string? _voiceId;
+
+    [ObservableProperty] private string _voiceName = string.Empty;
+
+    [ObservableProperty] private bool _isExpanded;
 }

@@ -323,7 +323,14 @@ public partial class SettingsViewModel : ObservableObject
     public bool IsTapZonesOpen => _page == Page.TapZones;
 
     [RelayCommand] private void OpenTypography() => ShowPage(Page.Typography);
-    [RelayCommand] private void OpenVoice() => ShowPage(Page.Voice);
+    [RelayCommand]
+    private void OpenVoice()
+    {
+        // 朗读页签里可能刚改过旁白音色：进面板前重新读一次，三行上的音色名不会是旧的
+        VoicePanel?.Reload();
+        ShowPage(Page.Voice);
+    }
+
     [RelayCommand] private void OpenTapZones() => ShowPage(Page.TapZones);
     [RelayCommand] private void BackToHome() => ShowPage(Page.Home);
 

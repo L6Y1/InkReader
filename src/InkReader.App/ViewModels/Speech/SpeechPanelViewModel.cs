@@ -37,10 +37,10 @@ public partial class RoleVoiceVm : ObservableObject
 
     [ObservableProperty]
     private bool _isExpanded;
-}
 
-/// <summary>音色选择器里的一项。</summary>
-public sealed record VoiceOptionVm(string Id, string Name, string Description, bool IsCurrent);
+    /// <summary>这一行的音色选择器（与设置 · 朗读共用同一个组件）。</summary>
+    public required VoicePickerViewModel Picker { get; init; }
+}
 
 /// <summary>
 /// 朗读页签的视图模型：角色列表、就地展开的音色选择器、试听。
@@ -62,17 +62,12 @@ public partial class SpeechPanelViewModel : ObservableObject
 
     public ObservableCollection<RoleVoiceVm> Roles { get; } = [];
 
-    public ObservableCollection<VoiceOptionVm> Voices { get; } = [];
-
     /// <summary>当前展开音色选择器的角色；同一时间只有一个。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasExpandedRole))]
     private RoleVoiceVm? _expandedRole;
 
     public bool HasExpandedRole => ExpandedRole is not null;
-
-    [ObservableProperty]
-    private string _voiceFilter = string.Empty;
 
     public bool HasRoles => Roles.Count > 0;
 
@@ -102,13 +97,16 @@ public partial class SpeechPanelViewModel : ObservableObject
             VoiceName = Catalog.NameOf(r.VoiceId),
             IsCurrent = r.Speaker == current,
             IsExpanded = r.Speaker == expanded,
+            Picker = new VoicePickerViewModel(Catalog),
         }).ToList();
 
         Roles.Clear();
         foreach (var role in rebuilt) Roles.Add(role);
         ExpandedRole = rebuilt.FirstOrDefault(r => r.IsExpanded);
         OnPropertyChanged(nameof(HasRoles));
-        RefreshVoices();
+
+        // 换章会重建角色行（选择器是行自己的），展开着的那一行要重新接上回调
+        if (ExpandedRole is { } open) OpenPicker(open);
     }
 
     public void SetCurrentSpeaker(string speaker)
@@ -124,18 +122,16 @@ public partial class SpeechPanelViewModel : ObservableObject
         if (role is null) return;
         role.VoiceId = voiceId;
         role.VoiceName = Catalog.NameOf(voiceId);
-        RefreshVoices();
+        role.Picker.SetCurrent(voiceId);
     }
 
     public void Clear()
     {
+        foreach (var role in Roles) role.Picker.Close();
         Roles.Clear();
-        Voices.Clear();
         ExpandedRole = null;
         OnPropertyChanged(nameof(HasRoles));
     }
-
-    partial void OnVoiceFilterChanged(string value) => RefreshVoices();
 
     /// <summary>点角色行：就地展开 / 收起音色选择器。</summary>
     [RelayCommand]
@@ -143,44 +139,29 @@ public partial class SpeechPanelViewModel : ObservableObject
     {
         if (role is null) return;
         bool expand = !role.IsExpanded;
-        foreach (var item in Roles) item.IsExpanded = false;
+        foreach (var item in Roles)
+        {
+            item.IsExpanded = false;
+            item.Picker.Close();
+        }
         role.IsExpanded = expand;
         ExpandedRole = expand ? role : null;
-        VoiceFilter = string.Empty;
-        RefreshVoices();
+        if (expand) OpenPicker(role);
     }
 
-    [RelayCommand]
-    private async Task SelectVoiceAsync(VoiceOptionVm? voice)
+    /// <summary>把这一行的选择器接上「改本书映射」与「试听」，并标出当前音色。</summary>
+    private void OpenPicker(RoleVoiceVm role)
+        => role.Picker.Open(
+            role.VoiceId,
+            voiceId => _ = ApplyVoiceAsync(role, voiceId),
+            voiceId => _ = _reader.TrialVoiceAsync(voiceId));
+
+    private async Task ApplyVoiceAsync(RoleVoiceVm role, string voiceId)
     {
-        if (voice is null || ExpandedRole is not { } role) return;
-        var target = role;
-        await _reader.ApplyRoleVoiceAsync(target.Speaker, voice.Id);
-        UpdateVoice(target.Speaker, voice.Id);
-        foreach (var item in Roles) item.IsExpanded = false;
+        await _reader.ApplyRoleVoiceAsync(role.Speaker, voiceId);
+        UpdateVoice(role.Speaker, voiceId);
+        role.IsExpanded = false;
+        role.Picker.Close();
         ExpandedRole = null;
-        RefreshVoices();
-    }
-
-    [RelayCommand]
-    private async Task TrialVoiceAsync(VoiceOptionVm? voice)
-    {
-        if (voice is null) return;
-        await _reader.TrialVoiceAsync(voice.Id);
-    }
-
-    private void RefreshVoices()
-    {
-        Voices.Clear();
-        if (ExpandedRole is not { } role) return;
-
-        string filter = VoiceFilter.Trim();
-        var items = Catalog.Voices
-            .Where(v => filter.Length == 0
-                        || v.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                        || v.Description.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .Select(v => new VoiceOptionVm(v.Id, v.Name, v.Description, v.Id == role.VoiceId));
-
-        foreach (var item in items) Voices.Add(item);
     }
 }

@@ -160,7 +160,7 @@
 
 ### 下拉框
 
-27. **自定义 `ComboBox` 模板下，`DisplayMemberPath` 对选中项不生效**。隐式样式把模板换成了自己的 `ContentPresenter`，选中项区域拿不到 `DisplayMemberPath` 生成的模板，于是退化成 `object.ToString()`——`record` 类型的项就露出一整串 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }`（BUG-04）。要显示某个字段就用 `ItemTemplate`（`<DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>`），下拉项与选中项共用它。排查时不要读 `ComboBox.Text`：用 `ItemTemplate` 之后它也返回 `ToString()`，判据是 `SelectionBoxItemTemplate` 是否为 null（探针 `diag-voice.txt` 第 ④ 项就是这么判的）。
+27. **自定义 `ComboBox` 模板下，`DisplayMemberPath` 对选中项不生效**。隐式样式把模板换成了自己的 `ContentPresenter`，选中项区域拿不到 `DisplayMemberPath` 生成的模板，于是退化成 `object.ToString()`——`record` 类型的项就露出一整串 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }`（BUG-04）。要显示某个字段就用 `ItemTemplate`（`<DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>`），下拉项与选中项共用它。排查时不要读 `ComboBox.Text`：用 `ItemTemplate` 之后它也返回 `ToString()`，判据是 `SelectionBoxItemTemplate` 是否为 null。
 
 ## 9. 工程规则
 
@@ -207,3 +207,6 @@
 12. **自动分配的结果要落到本书映射里**（`RememberRoleVoicesAsync`）。不落库的话，下一章多两个角色就可能把某个角色的音色挤走，同一本书里同一角色前后音色不一致。性别未知的角色不落库——那只是临时落回旁白音色，等后面的章节判断出性别再分配。
 13. **系统朗读与云端朗读共用一套界面状态**。`IsTtsActive` / `IsTtsPaused` / `TtsPauseText` 由两个路径共同维护，分流只发生在 `ToggleTtsAsync` 的启动处，避免抽屉里出现两套播放状态。
 14. **语速映射放在 provider 内部**。界面用 0–100，腾讯云要 −10~10（0.1 步长），由 `TencentTtsProvider.MapSpeed` 换算，界面与视图模型不出现平台参数。语速是缓存键的一部分，改语速不复用旧音频。
+15. **同一个界面组件只实现一次**。音色选择器（搜索 + 固定高 240 的列表 + 逐项试听）在朗读页签与设置 · 朗读都要用，就抽成 `VoicePickerViewModel` + `VoicePickerView`，宿主用 `Open(currentVoiceId, onSelect, onTrial)` 注入「选中做什么」「试听怎么播」；不要在第二个位置复制一套列表逻辑——复制之后筛选规则、高度、当前标记迟早各走一边。角色行与默认音色行现在共用这一份（规范 §3.8 / §3.9）。
+16. **播放器只有阅读页一个**。设置页的试听不注入 `IAudioPlayer`，而是发 `Messages.PreviewVoice`，由 `ReaderViewModel.PreviewVoiceAsync` 用自己那一个播放器播（内部复用 `TrialVoiceAsync`，同样先停正在进行的朗读）。再起第二个播放器就是 BUG-08 的两路叠音。
+17. **同类列表行只留一套行样式**。角色行与默认音色行都是「30 圆形首字头像 + 主行 12.5 + 次行 11.5 `Ink.Text2` + 右侧附件」，`Padding 8,6` / 圆角 8 / 行距 2 也照抄；展开或高亮时都是「左侧 2px `Accent` 竖条 + 文字转 `Accent`」。想改其中一处，先确认另一处要不要一起改——12-14 就因为设置页单独用了「60px 定宽标签 + 音色名同行」的排法，两处界面对不上而返工一次。

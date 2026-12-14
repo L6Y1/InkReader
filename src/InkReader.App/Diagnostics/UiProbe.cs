@@ -374,7 +374,9 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
         bool stageOk = panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
         bool rowsOk = panel.SpeechRoleList.Items.Count == 3 && role.IsCurrent;
-        bool pickerOk = role.IsExpanded && Reader.Speech.Voices.Count == catalog.Voices.Count;
+        bool pickerOk = role.IsExpanded && role.Picker.IsOpen
+                        && role.Picker.Options.Count == catalog.Voices.Count
+                        && role.Picker.Options.Count(o => o.IsCurrent) == 1;
 
         // 音色选择器固定高 240（6 项）：23 个音色全展开会把整页顶长，筛选后高度也不该跳
         // 搜索框的 TextBox 模板里也有 ScrollViewer，得从音色 ItemsControl 往上找它所在的那一个
@@ -387,7 +389,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         }
         bool pickerHeightOk = Math.Abs(pickerHeight - 240) < 1.5;
         lines.Add($"③ 播放态: 状态行=\"{panel.SpeechStageLabel.Text}\" 角色数={panel.SpeechRoleList.Items.Count} "
-                  + $"当前角色={role.IsCurrent} 可选音色={Reader.Speech.Voices.Count} "
+                  + $"当前角色={role.IsCurrent} 可选音色={role.Picker.Options.Count} "
                   + $"列表高={pickerHeight:0} {(pickerHeightOk ? "OK" : "FAIL")} "
                   + $"{(stageOk && rowsOk && pickerOk ? "OK" : "FAIL")}");
         Snap(dir, "14b-drawer-tts-playing.png");
@@ -436,12 +438,13 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
         var panel = Settings.VoicePanel!;
         bool mode = panel.IsSystemMode && !panel.IsCloudMode;
-        bool voices = panel.Voices.Count == Settings.SpeechSettings!.Catalog.Voices.Count
+        bool voices = panel.DefaultSlots.Count == 3
+                      && panel.DefaultSlots.All(s => s.VoiceName.Length > 0)
                       && panel.NarratorVoiceId is { Length: > 0 };
         bool presets = panel.Presets.Count == AiServicePresets.All.Count;
         bool cloudHidden = voice.CloudBlock.Visibility == Visibility.Collapsed;
         lines.Add($"① 面板: 系统方式={panel.IsSystemMode} 云端方式={panel.IsCloudMode} "
-                  + $"默认音色项={panel.Voices.Count} 预设项={panel.Presets.Count} "
+                  + $"默认音色项={panel.DefaultSlots.Count} 预设项={panel.Presets.Count} "
                   + $"在线服务块={voice.CloudBlock.Visibility} "
                   + $"{(mode && voices && presets && cloudHidden ? "OK" : "FAIL")}");
         lines.Add($"② 密钥: 腾讯云={panel.TencentMaskText} AI={panel.AiKeyMaskText} "
@@ -458,26 +461,63 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(400);
         Snap(dir, "15b-settings-voice-service.png");
 
-        // 默认音色：下拉框要把音色名画出来。DisplayMemberPath 在这套自定义模板下不作用于
-        // 选中项（会露出 record 的 ToString），必须用 ItemTemplate —— 判据就是
-        // SelectionBoxItemTemplate 有没有值（Text 对 ItemTemplate 走 ToString，不能当判据）。
-        voice.NarratorVoiceBox.BringIntoView();
+        // 默认音色：三行「旁白 / 男声 / 女声」，每行显示音色名；点行就地展开与朗读页签
+        // 同一个音色选择器（搜索 + 固定高 240 的列表 + 试听）。
+        voice.DefaultVoiceList.BringIntoView();
         await Task.Delay(400);
         Snap(dir, "15d-settings-voice-voices.png");
-        ComboBox[] boxSet = [voice.NarratorVoiceBox, voice.MaleVoiceBox, voice.FemaleVoiceBox];
-        bool templated = boxSet.All(b => b.SelectionBoxItemTemplate is not null);
-        lines.Add($"④ 默认音色显示: 选中={string.Join("/", boxSet.Select(b => (b.SelectedItem as ViewModels.Settings.DefaultVoiceOption)?.Name ?? "null"))} "
-                  + $"模板={(templated ? "有 ItemTemplate" : "无，会显示 ToString")} "
-                  + $"{(templated ? "OK" : "FAIL")}");
+        bool slotsOk = panel.DefaultSlots.Count == 3
+                       && panel.DefaultSlots.All(s => s.VoiceName.Length > 0);
+        // 行样式与朗读页签的角色行一致（规范 §3.9）：两行文字 + 30 头像，行高约 42；
+        // 退回「60px 标签 + 音色名同行」的 32 高扁行时这里会掉出去
+        var firstSlotRow = voice.DefaultVoiceList.ItemContainerGenerator.ContainerFromIndex(0) as FrameworkElement;
+        double slotRowHeight = firstSlotRow?.ActualHeight ?? 0;
+        bool slotStyleOk = slotRowHeight is > 38 and < 48
+                           && panel.DefaultSlots.All(s => s.Initial.Length == 1);
+        lines.Add($"④ 默认音色行: {string.Join(" / ", panel.DefaultSlots.Select(s => $"{s.Label}={s.VoiceName}"))} "
+                  + $"行高={slotRowHeight:0} 头像字={string.Join("", panel.DefaultSlots.Select(s => s.Initial))} "
+                  + $"{(slotsOk && slotStyleOk ? "OK" : "FAIL")}");
 
-        // 模拟在下拉里挑另一个音色：显示文本必须跟着变成名字
-        int before = voice.NarratorVoiceBox.SelectedIndex;
-        voice.NarratorVoiceBox.SelectedIndex = before == 4 ? 5 : 4;
+        // 展开旁白行：选择器出现，列表高固定 240，当前音色只标一个
+        var narrator = panel.DefaultSlots[0];
+        panel.ToggleDefaultVoicePickerCommand.Execute(narrator);
+        await Task.Delay(500);
+        var slotRow = voice.DefaultVoiceList.ItemContainerGenerator.ContainerFromIndex(0);
+        var slotList = FindDescendant<ItemsControl>(slotRow);
+        double slotPickerHeight = 0;
+        for (DependencyObject? node = slotList; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is ScrollViewer scroller) { slotPickerHeight = scroller.ActualHeight; break; }
+        }
+        int slotOptions = narrator.Picker.Options.Count;
+        bool slotPickerOk = narrator.IsExpanded && narrator.Picker.IsOpen
+                            && slotOptions == Settings.SpeechSettings!.Catalog.Voices.Count
+                            && narrator.Picker.Options.Count(o => o.IsCurrent) == 1
+                            && Math.Abs(slotPickerHeight - 240) < 1.5;
+        lines.Add($"⑤ 默认音色选择器: 展开={narrator.IsExpanded} 音色项={slotOptions} "
+                  + $"当前标记={narrator.Picker.Options.Count(o => o.IsCurrent)} 列表高={slotPickerHeight:0} "
+                  + $"{(slotPickerOk ? "OK" : "FAIL")}");
+        voice.DefaultVoiceList.BringIntoView();
         await Task.Delay(400);
-        lines.Add($"⑤ 换音色后: 选中={(voice.NarratorVoiceBox.SelectedItem as ViewModels.Settings.DefaultVoiceOption)?.Name ?? "null"} "
-                  + $"VM={panel.NarratorVoiceId} 存储={Settings.SpeechSettings!.NarratorVoiceId} "
-                  + $"{(panel.NarratorVoiceId == Settings.SpeechSettings!.NarratorVoiceId ? "OK" : "FAIL")}");
-        voice.NarratorVoiceBox.SelectedIndex = before;
+        Snap(dir, "15e-settings-voice-picker.png");
+
+        // 点列表里另一个音色：写库、行上的名字随之变化、选择器收起
+        string beforeVoice = Settings.SpeechSettings!.NarratorVoiceId;
+        var other = narrator.Picker.Options.First(o => !o.IsCurrent);
+        narrator.Picker.SelectCommand.Execute(other);
+        await Task.Delay(500);
+        bool appliedOk = narrator.VoiceId == other.Id
+                         && narrator.VoiceName == other.Name
+                         && panel.NarratorVoiceId == other.Id
+                         && Settings.SpeechSettings!.NarratorVoiceId == other.Id
+                         && !narrator.IsExpanded;
+        lines.Add($"⑥ 选中默认音色: 行=\"{narrator.Label}={narrator.VoiceName}\" VM={panel.NarratorVoiceId} "
+                  + $"存储={Settings.SpeechSettings!.NarratorVoiceId} 收起={!narrator.IsExpanded} "
+                  + $"{(appliedOk ? "OK" : "FAIL")}");
+
+        // 还原旁白音色，后面的探针与再次运行都从默认值开始
+        await Settings.SpeechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, beforeVoice);
+        panel.Reload();
         await Task.Delay(300);
 
         SetThemeForProbe("夜间");

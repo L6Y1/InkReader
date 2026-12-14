@@ -478,6 +478,13 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .vp-item .aud{flex:none;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--text2)}
 .vp-item .aud:hover{color:var(--accent);border-color:var(--accent)}
 .vp-empty{text-align:center;padding:12px 0;font-size:12px;color:var(--text2)}
+/* 默认音色行：与朗读页签的角色行同一副样子（头像 + 两行文字 + 右侧指示） */
+.def-slot{cursor:pointer;border-radius:7px;margin-bottom:4px}
+.def-slot:hover{background:var(--surface2)}
+.def-slot.on::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--accent)}
+.def-slot.on .nm{color:var(--accent);font-weight:600}
+.def-slot .chev{width:12px;height:12px;flex:none;stroke:var(--text2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.def-slot .chev.dn{transform:rotate(90deg)}
 .tts-notice{display:flex;align-items:center;gap:8px;margin:0 6px 10px;padding:8px 10px;border-radius:8px;background:var(--accent-soft);font-size:12px;line-height:1.5}
 .tts-notice.err{background:var(--surface2);border:1px solid var(--border)}
 .tts-notice .nt{flex:1}
@@ -918,16 +925,9 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 
             <div class="set-group">
               <h4>默认音色</h4>
-              <div class="set-row"><label>旁白</label><span style="flex:1;font-size:12.5px">云大渊 · 宽厚男声</span>
-                <button class="btn ghost focusable" id="tryNarr" style="height:30px;font-size:12px;padding:0 10px;flex:none">试听</button>
-              </div>
-              <div class="set-row"><label>男声</label><span style="flex:1;font-size:12.5px">云大围 · 磁性男声</span>
-                <button class="btn ghost focusable" id="tryMale" style="height:30px;font-size:12px;padding:0 10px;flex:none">试听</button>
-              </div>
-              <div class="set-row"><label>女声</label><span style="flex:1;font-size:12.5px">云佳宁 · 柔和女声</span>
-                <button class="btn ghost focusable" id="tryFemale" style="height:30px;font-size:12px;padding:0 10px;flex:none">试听</button>
-              </div>
-              <div class="tts-note" style="padding:8px 6px 0">未识别到性别 / 年龄的角色按这三档套用；单个角色的音色在「朗读」页签里改。</div>
+              <!-- 三行「当前音色」，点行就地展开与朗读页签同一个音色选择器（搜索 + 固定高 240 的列表 + 试听） -->
+              <div id="defVoiceList"></div>
+              <div class="tts-note" style="padding:8px 6px 0">未识别到性别 / 年龄的角色按这三档套用；点一行展开音色列表，可搜索与试听；单个角色的音色在「朗读」页签里改。</div>
             </div>
 
             <div class="set-group">
@@ -1346,6 +1346,80 @@ $('ttsRoles').addEventListener('click', e=>{
     openRole = openRole===i ? -1 : i; voiceFilter=''; renderTts();
   }
 });
+/* ---- 设置 · 朗读的默认音色：三行「当前音色」，点行展开同一个音色选择器（规范 v2.4 §3.9） ---- */
+const DEF_SLOTS = [
+  {label:'旁白', vid:'403015'},
+  {label:'男声', vid:'402002'},
+  {label:'女声', vid:'403018'},
+];
+let openSlot = -1, slotFilter = '';
+
+function slotPickerHtml(){
+  return `<div class="vp" style="margin:2px 0 6px 8px">
+    <div class="searchbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="sdSearch" type="text" placeholder="搜索音色，如「俏皮」「男声」"></div>
+    <div class="vp-list" id="sdList"></div>
+  </div>`;
+}
+function renderSlotList(){
+  if(openSlot < 0) return;
+  const cur = DEF_SLOTS[openSlot].vid, kw = slotFilter.trim();
+  const list = VOICES.filter(v => !kw || v.n.includes(kw) || v.d.includes(kw));
+  const box = $('sdList'); if(!box) return;
+  box.innerHTML = list.length ? list.map(v=>`
+    <div class="vp-item" data-sv="${v.id}">
+      <span class="vi">${v.n}<i>${v.d}</i></span>
+      ${v.id===cur?'<span class="cur">当前</span>':''}
+      <button class="aud" data-saud="${v.id}">试听</button>
+    </div>`).join('') : '<div class="vp-empty">没有匹配的音色</div>';
+  /* 当前音色滚到列表中部（只滚列表，不带动面板） */
+  const curEl = box.querySelector('.cur');
+  if(curEl){
+    const item = curEl.closest('.vp-item');
+    box.scrollTop = Math.max(0, item.offsetTop - box.offsetTop - 88);
+  }
+}
+function renderDefVoices(){
+  const host = $('defVoiceList'); if(!host) return;
+  host.innerHTML = DEF_SLOTS.map((s,i)=>{
+    const v = voiceOf(s.vid);
+    return `<div class="tts-role def-slot ${i===openSlot?'on':''}" data-slot="${i}">
+      <span class="av">${s.label[0]}</span>
+      <span class="nm">${s.label}<i>${v.n}</i></span>
+      <svg class="chev ${i===openSlot?'dn':''}" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg>
+    </div>` + (i===openSlot ? slotPickerHtml() : '');
+  }).join('');
+  const si = $('sdSearch');
+  if(si){
+    si.value = slotFilter;
+    si.addEventListener('input', e=>{ slotFilter = e.target.value; renderSlotList(); });
+    renderSlotList();
+  }
+}
+$('defVoiceList').addEventListener('click', e=>{
+  const aud = e.target.closest('[data-saud]');
+  if(aud){
+    const v = voiceOf(aud.dataset.saud);
+    // 试听独占播放器：正在朗读就先停下（与朗读页签同一条规则）
+    let note = '';
+    if(ttsPlaying && !ttsStopped){ ttsPlaying = false; ttsStopped = true; renderTts(); note = ' · 已停止朗读'; }
+    toast(`试听：${v.n} · ${v.d}${note}`);
+    return;
+  }
+  const item = e.target.closest('[data-sv]');
+  if(item){
+    const slot = DEF_SLOTS[openSlot], label = slot.label;
+    slot.vid = item.dataset.sv; openSlot = -1; slotFilter = '';
+    renderDefVoices(); toast(`${label}默认音色：${voiceOf(slot.vid).n}`);
+    return;
+  }
+  const row = e.target.closest('[data-slot]');
+  if(row){
+    const i = +row.dataset.slot;
+    openSlot = openSlot===i ? -1 : i; slotFilter = ''; renderDefVoices();
+  }
+});
+
 $('ttsPlay').onclick = ()=>{ if(ttsDemo==='normal') ttsTogglePlay(); };
 $('ttsPrev').onclick = ()=>{
   if(segIdx>0){ segIdx--; ttsStopped=false; ttsPlaying=true; renderTts(); }
@@ -1740,7 +1814,7 @@ document.addEventListener('keydown', e=>{
 renderShelf(); renderSwatches(); setTheme(0, true);
 document.documentElement.style.setProperty('--read-size','19px');
 applyTypo();
-renderFonts(); renderTapGrid(); renderTts(); syncSpeed(0);
+renderFonts(); renderTapGrid(); renderTts(); renderDefVoices(); syncSpeed(0);
 </script>
 </body>
 </html>
