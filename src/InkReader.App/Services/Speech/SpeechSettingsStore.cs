@@ -232,6 +232,46 @@ public sealed class SpeechSettingsStore
         return map;
     }
 
+    /// <summary>
+    /// 把自动分配出来的音色记进本书映射，并返回合并后的映射（含旁白）。
+    ///
+    /// 记下来是为了稳定：同一本书里一个角色第一次被分配到某个音色后，换章、重启都还是它，
+    /// 不会因为下一章多了几个角色就被挤到别的音色上。性别未知的角色不记（这次只是落回旁白音色，
+    /// 后面的章节判断出性别后还要重新分配）。用户事后在朗读页签里改，走的是同一条映射，直接覆盖。
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, string>> RememberRoleVoicesAsync(
+        long bookId,
+        IReadOnlyList<RoleVoice> roster,
+        CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, string>(
+            await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
+        bool changed = false;
+        foreach (var role in roster)
+        {
+            string name = SpeechScriptBuilder.Normalize(role.Speaker);
+            if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) continue;
+            if (role.Gender == RoleGender.Unknown) continue;
+            if (map.ContainsKey(name)) continue;
+            if (Catalog.Find(role.VoiceId) is null) continue;
+            map[name] = role.VoiceId;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            _roleCache[bookId] = map;
+            await _library.SaveSettingAsync(
+                SettingsStore.RoleVoicesKey(bookId),
+                map.Select(kv => $"{kv.Key}={kv.Value}").ToArray(),
+                ct);
+        }
+
+        var effective = new Dictionary<string, string>(map, StringComparer.Ordinal);
+        effective.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
+        return effective;
+    }
+
     // ---- 平台实例 ----
 
     /// <summary>按当前设置创建一套朗读服务。缺省平台是腾讯云超自然 2.0。</summary>

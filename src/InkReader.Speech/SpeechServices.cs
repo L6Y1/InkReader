@@ -90,6 +90,7 @@ public sealed class SpeechServices
     }
 
     // ---- 缓存里的 DTO：用数组而不是只读接口，避免反序列化时依赖集合类型的推断 ----
+    // 年龄在缓存里仍写中文字符串：改过类型之后，早先缓存的分析结果还能直接读出来，不用重新花钱分析。
 
     private sealed record CachedRole(string Name, RoleGender Gender, string? AgeGroup);
 
@@ -98,7 +99,7 @@ public sealed class SpeechServices
     private sealed record CachedScript(CachedRole[] Roles, CachedSegment[] Segments);
 
     private static CachedScript ToCached(SpeechScript script) => new(
-        script.Roles.Select(r => new CachedRole(r.Name, r.Gender, r.AgeGroup)).ToArray(),
+        script.Roles.Select(r => new CachedRole(r.Name, r.Gender, AgeGroups.Label(r.Age))).ToArray(),
         script.Segments.Select(s => new CachedSegment(s.Speaker, s.Text, s.ChapterOffset)).ToArray());
 
     private static SpeechScript? TryReadCached(string json)
@@ -108,7 +109,7 @@ public sealed class SpeechServices
             var cached = JsonSerializer.Deserialize<CachedScript>(json, JsonOptions);
             if (cached?.Segments is not { Length: > 0 }) return null;
             return new SpeechScript(
-                cached.Roles?.Select(r => new SpeechRole(r.Name, r.Gender, r.AgeGroup)).ToArray() ?? [],
+                cached.Roles?.Select(r => new SpeechRole(r.Name, r.Gender, AgeGroups.Parse(r.AgeGroup))).ToArray() ?? [],
                 cached.Segments.Select(s => new SpeechSegment(s.Speaker, s.Text, s.ChapterOffset)).ToArray());
         }
         catch (JsonException)

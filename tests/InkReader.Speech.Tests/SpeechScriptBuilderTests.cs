@@ -1,4 +1,4 @@
-namespace InkReader.Speech.Tests;
+﻿namespace InkReader.Speech.Tests;
 
 public class SpeechScriptBuilderTests
 {
@@ -17,8 +17,8 @@ public class SpeechScriptBuilderTests
 
     private static SpeechScript Script() => new(
         [
-            new SpeechRole("林晚", RoleGender.Female, "青年"),
-            new SpeechRole("沈知白", RoleGender.Male, "青年"),
+            new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young),
+            new SpeechRole("沈知白", RoleGender.Male, AgeGroup.Young),
         ],
         [
             new SpeechSegment(SpeechScript.NarratorSpeaker, "江面上的雾是半夜起的。", 0),

@@ -141,15 +141,28 @@ public class TencentProviderTests
     }
 
     [Fact]
-    public void 音色目录覆盖超自然二点零的十个音色且默认值都在目录里()
+    public void 音色目录覆盖普通话超自然二点零音色且每个音色都有性别与年龄()
     {
         var catalog = TencentVoiceCatalog.Create();
 
-        Assert.Equal(10, catalog.Voices.Count);
+        // 2026-12-14 按官方音色列表补全：普通话 2.0 音色 23 个，方言与助手音色不收录
+        Assert.Equal(23, catalog.Voices.Count);
         Assert.Equal("tencent-supernatural-2.0", catalog.ProviderId);
         Assert.NotNull(catalog.Find(catalog.NarratorVoiceId));
         Assert.NotNull(catalog.Find(catalog.MaleVoiceId));
         Assert.NotNull(catalog.Find(catalog.FemaleVoiceId));
         Assert.All(catalog.Voices, v => Assert.Equal(6, v.Id.Length));
+        Assert.All(catalog.Voices, v => Assert.NotEqual(VoiceGender.Unspecified, v.Gender));
+        Assert.All(catalog.Voices, v => Assert.NotEqual(AgeGroup.Unspecified, v.Age));
+        Assert.Equal(catalog.Voices.Count, catalog.Voices.Select(v => v.Id).Distinct().Count());
+
+        // 每个性别都要有童声到老年可挑，否则「按年龄分配」在这些角色上会失效
+        foreach (var gender in new[] { VoiceGender.Male, VoiceGender.Female })
+        {
+            var ages = catalog.Voices.Where(v => v.Gender == gender).Select(v => v.Age).ToHashSet();
+            Assert.Contains(AgeGroup.Child, ages);
+            Assert.Contains(AgeGroup.Young, ages);
+            Assert.Contains(AgeGroup.Middle, ages);
+        }
     }
 }

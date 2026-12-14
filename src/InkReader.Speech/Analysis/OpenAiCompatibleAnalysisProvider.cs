@@ -21,7 +21,13 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         2. 旁白用 speaker "旁白"；对白用原文里出现过的说话人姓名，不要编造姓名，也不要用「他」「那人」。
         3. 同一角色始终使用同一个姓名；判断不出说话人时归到 "旁白"。
         4. 连续旁白可以合并成一条；对白必须单独成条，不要把两个人的对白放进同一条。
-        5. gender 取 "男" / "女" / "未知"；age 取 "少年" / "青年" / "中年" / "老年" / "未知"。
+        5. roles 只列本章开口说话的角色，不要列旁白；name 与 segments 里的 speaker 完全一致。
+        6. gender 只能是 "男" / "女" / "未知"，必须逐个角色判断：按称呼（姑娘、丫头、婆姨是女；小子、公子、老丈、师父是男）、
+           代词（她 / 他）、亲属关系（母亲、女儿、兄长）、身份与描写推断；只有正文完全没有任何线索时才写 "未知"。
+        7. age 只能是 "儿童" / "少年" / "青年" / "中年" / "老年" / "未知"，同样必须逐个判断：娃娃、小童、小师妹偏 "儿童"；
+           少年、少女、学徒偏 "少年"；公子、姑娘、年轻夫妻偏 "青年"；中年夫妇、掌门、妇人偏 "中年"；
+           老丈、老者、婆婆、祖父、白发、颤巍巍偏 "老年"。不要一律写 "未知"。
+        8. 不要为了朗读去改写正文，也不要给角色编造性格与外貌。
         """;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -39,8 +45,11 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
     }
 
-    /// <summary>含模型名，模型一换缓存自然失效。</summary>
-    public string Id => $"openai-compatible:{_options.Model}";
+    /// <summary>
+    /// 含模型名与提示词版本，任一变化缓存自然失效。
+    /// v2 起要求逐个角色判断性别与年龄（v1 的分析结果大量是「未知」），旧缓存不能再拿来用。
+    /// </summary>
+    public string Id => $"openai-compatible:v2:{_options.Model}";
 
     public string DisplayName => "AI 分角色分析";
 
@@ -151,7 +160,7 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
     {
         var roles = (wire.Roles ?? [])
             .Where(r => !string.IsNullOrWhiteSpace(r.Name))
-            .Select(r => new SpeechRole(r.Name!.Trim(), ParseGender(r.Gender), NullIfUnknown(r.Age)))
+            .Select(r => new SpeechRole(r.Name!.Trim(), ParseGender(r.Gender), AgeGroups.Parse(r.Age)))
             .GroupBy(r => r.Name, StringComparer.Ordinal)
             .Select(g => g.First())
             .ToArray();
@@ -194,9 +203,6 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         "女" or "女性" or "female" or "Female" => RoleGender.Female,
         _ => RoleGender.Unknown,
     };
-
-    private static string? NullIfUnknown(string? value)
-        => string.IsNullOrWhiteSpace(value) || value.Trim() is "未知" ? null : value.Trim();
 
     private static SpeechException MapStatus(HttpStatusCode status, string body)
     {

@@ -3,8 +3,9 @@ namespace InkReader.Speech;
 /// <summary>
 /// 把「章节脚本」变成「每句一条、音色已定」的播放队列。
 ///
-/// 音色解析顺序：本书角色映射 → 角色性别默认 → 旁白默认。
-/// 目录里不存在的音色 Id（换过平台或旧配置）自动落回默认值，不会让播放卡住。
+/// 音色解析顺序：本书角色映射 → 按性别与年龄自动分配 → 旁白默认。
+/// 自动分配由 <see cref="RoleVoiceAssigner"/> 统一给出，男角色配男声、女角色配女声，
+/// 同性别内按年龄挑、尽量不重复；目录里不存在的音色 Id（换过平台或旧配置）自动落回默认值。
 /// </summary>
 public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength = SentenceSplitter.DefaultMaxLength)
 {
@@ -15,13 +16,17 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
         SpeechScript script,
         IReadOnlyDictionary<string, string>? roleVoices = null)
     {
+        var assigned = RoleVoiceAssigner.Assign(script.Roles, catalog, roleVoices);
+        string narratorVoice = catalog.Coerce(
+            Lookup(roleVoices, SpeechScript.NarratorSpeaker) ?? Lookup(assigned, SpeechScript.NarratorSpeaker),
+            VoiceGender.Unspecified);
+
         var roster = new List<RoleVoice>
         {
-            new(SpeechScript.NarratorSpeaker, RoleGender.Unknown, catalog.Coerce(
-                Lookup(roleVoices, SpeechScript.NarratorSpeaker), VoiceGender.Unspecified)),
+            new(SpeechScript.NarratorSpeaker, RoleGender.Unknown, narratorVoice),
         };
 
-        var genders = script.Roles
+        var roles = script.Roles
             .GroupBy(r => Normalize(r.Name), StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
@@ -31,8 +36,12 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
             if (speaker.Length == 0 || speaker == SpeechScript.NarratorSpeaker) continue;
             if (roster.Any(r => r.Speaker == speaker)) continue;
 
-            RoleGender gender = genders.TryGetValue(speaker, out var role) ? role.Gender : RoleGender.Unknown;
-            roster.Add(new RoleVoice(speaker, gender, ResolveVoice(speaker, gender, roleVoices)));
+            RoleGender gender = roles.TryGetValue(speaker, out var role) ? role.Gender : RoleGender.Unknown;
+            // 没分到音色（性别未知、又没显式映射）的角色用旁白音色，和以前的行为一致
+            string voiceId = Lookup(assigned, speaker) is { } id && catalog.Find(id) is { } voice
+                ? voice.Id
+                : narratorVoice;
+            roster.Add(new RoleVoice(speaker, gender, voiceId));
         }
         return roster;
     }
@@ -41,27 +50,35 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
     public IReadOnlyList<SpokenLine> Build(
         SpeechScript script,
         IReadOnlyDictionary<string, string>? roleVoices = null)
+        => Build(script, BuildRoster(script, roleVoices));
+
+    /// <summary>
+    /// 用已经算好的角色表切队列：音色与 <see cref="BuildRoster"/> 展示的完全一致，
+    /// 界面上看到哪个角色用什么音色，播出来就是那个音色。
+    /// </summary>
+    public IReadOnlyList<SpokenLine> Build(SpeechScript script, IReadOnlyList<RoleVoice> roster)
     {
-        var genders = script.Roles
-            .GroupBy(r => Normalize(r.Name), StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var bySpeaker = new Dictionary<string, RoleVoice>(StringComparer.Ordinal);
+        foreach (var role in roster) bySpeaker[role.Speaker] = role;
+        string narratorVoice = bySpeaker.TryGetValue(SpeechScript.NarratorSpeaker, out var narrator)
+            ? narrator.VoiceId
+            : catalog.NarratorVoiceId;
 
         var lines = new List<SpokenLine>();
         foreach (var segment in script.Segments)
         {
             string speaker = Normalize(segment.Speaker);
-            bool narrator = speaker.Length == 0 || speaker == SpeechScript.NarratorSpeaker;
-            RoleGender gender = !narrator && genders.TryGetValue(speaker, out var role) ? role.Gender : RoleGender.Unknown;
-            string voiceId = narrator
-                ? catalog.Coerce(Lookup(roleVoices, SpeechScript.NarratorSpeaker), VoiceGender.Unspecified)
-                : ResolveVoice(speaker, gender, roleVoices);
+            bool isNarrator = speaker.Length == 0 || speaker == SpeechScript.NarratorSpeaker;
+            string voiceId = isNarrator
+                ? narratorVoice
+                : bySpeaker.TryGetValue(speaker, out var role) ? role.VoiceId : narratorVoice;
 
             foreach (var chunk in SentenceSplitter.Split(segment.Text, maxTextLength))
             {
                 int offset = segment.ChapterOffset < 0 ? -1 : segment.ChapterOffset + chunk.Start;
                 lines.Add(new SpokenLine(
                     lines.Count,
-                    narrator ? SpeechScript.NarratorSpeaker : speaker,
+                    isNarrator ? SpeechScript.NarratorSpeaker : speaker,
                     voiceId,
                     chunk.Text,
                     offset));
@@ -69,19 +86,6 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
         }
         return lines;
     }
-
-    private string ResolveVoice(string speaker, RoleGender gender, IReadOnlyDictionary<string, string>? roleVoices)
-    {
-        if (catalog.Find(Lookup(roleVoices, speaker)) is { } mapped) return mapped.Id;
-        return catalog.DefaultFor(ToVoiceGender(gender));
-    }
-
-    private static VoiceGender ToVoiceGender(RoleGender gender) => gender switch
-    {
-        RoleGender.Male => VoiceGender.Male,
-        RoleGender.Female => VoiceGender.Female,
-        _ => VoiceGender.Unspecified,
-    };
 
     private static string? Lookup(IReadOnlyDictionary<string, string>? map, string speaker)
         => map is not null && map.TryGetValue(speaker, out var voiceId) && voiceId.Length > 0 ? voiceId : null;

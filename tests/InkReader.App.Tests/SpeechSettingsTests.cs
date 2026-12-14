@@ -116,6 +116,39 @@ public sealed class SpeechSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task 自动分配的音色写回本书映射并且不再改动()
+    {
+        var (speech, _) = await CreateAsync();
+
+        // 第一次朗读：分配器给出音色，这里负责记住
+        var first = await speech.RememberRoleVoicesAsync(9,
+        [
+            new RoleVoice(SpeechScript.NarratorSpeaker, RoleGender.Unknown, speech.NarratorVoiceId),
+            new RoleVoice("林晚", RoleGender.Female, "403019"),
+            new RoleVoice("沈知白", RoleGender.Male, "403016"),
+            new RoleVoice("神秘人", RoleGender.Unknown, speech.NarratorVoiceId),   // 性别未知不记
+        ]);
+
+        Assert.Equal("403019", first["林晚"]);
+        Assert.Equal("403016", first["沈知白"]);
+        Assert.False(first.ContainsKey("神秘人"));
+
+        // 重开程序：映射还在，下一章就算候选变了也不会换音色
+        var (reloaded, _) = await CreateAsync();
+        var map = await reloaded.GetRoleVoicesAsync(9);
+        Assert.Equal("403019", map["林晚"]);
+        Assert.Equal("403016", map["沈知白"]);
+
+        var second = await reloaded.RememberRoleVoicesAsync(9,
+        [
+            new RoleVoice("林晚", RoleGender.Female, "403020"),
+            new RoleVoice("沈知白", RoleGender.Male, "403021"),
+        ]);
+        Assert.Equal("403019", second["林晚"]);   // 已有映射不被覆盖
+        Assert.Equal("403016", second["沈知白"]);
+    }
+
+    [Fact]
     public async Task 默认音色持久化()
     {
         var (speech, _) = await CreateAsync();

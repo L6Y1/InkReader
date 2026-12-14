@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace InkReader.Speech.Tests;
 
@@ -59,8 +59,8 @@ public class SpeechPipelineTests : IDisposable
             if (failure is not null) throw failure;
             return Task.FromResult(new SpeechScript(
                 [
-                    new SpeechRole("林晚", RoleGender.Female, "青年"),
-                    new SpeechRole("沈知白", RoleGender.Male, "青年"),
+                    new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young),
+                    new SpeechRole("沈知白", RoleGender.Male, AgeGroup.Young),
                 ],
                 [
                     new SpeechSegment(SpeechScript.NarratorSpeaker, "江面上的雾是半夜起的。", 0),

@@ -11,12 +11,14 @@ public enum VoiceGender
 /// <summary>
 /// 一个音色。<see cref="Id"/> 是平台自己的标识（腾讯云是 VoiceType 数字），
 /// 界面只按 Id 取用与保存，不解释它的含义。
+/// <see cref="Age"/> 是「这个音色适合演多大」，用来给不同年龄的角色挑音色。
 /// </summary>
 public sealed record VoiceInfo(
     string Id,
     string Name,
     VoiceGender Gender,
     string Scene,
+    AgeGroup Age = AgeGroup.Unspecified,
     bool SupportsTrial = true)
 {
     /// <summary>列表里的第二行文字，例如「磁性男声 · 中/英 · 24k」。</summary>

@@ -8,8 +8,58 @@ public enum RoleGender
     Female,
 }
 
+/// <summary>
+/// 年龄段：角色用它表达「听起来多大」，音色目录用它标注「适合演多大」。
+/// 两边共用一个枚举，挑音色时才能直接比距离。
+/// </summary>
+public enum AgeGroup
+{
+    Unspecified,
+    Child,
+    Teen,
+    Young,
+    Middle,
+    Senior,
+}
+
+/// <summary>年龄段的中文标签与解析。模型按「儿童 / 少年 / 青年 / 中年 / 老年」表达，这里集中翻译一处。</summary>
+public static class AgeGroups
+{
+    public static AgeGroup Parse(string? text) => text?.Trim() switch
+    {
+        "儿童" or "童" or "孩子" or "孩童" or "child" or "Child" => AgeGroup.Child,
+        "少年" or "青少年" or "teen" or "Teen" => AgeGroup.Teen,
+        "青年" or "青年成年" or "成年" or "young" or "Young" => AgeGroup.Young,
+        "中年" or "middle" or "Middle" => AgeGroup.Middle,
+        "老年" or "老人" or "老者" or "senior" or "Senior" or "Elderly" => AgeGroup.Senior,
+        _ => AgeGroup.Unspecified,
+    };
+
+    /// <summary>界面与提示里用的中文标签；未知返回空串。</summary>
+    public static string Label(AgeGroup age) => age switch
+    {
+        AgeGroup.Child => "儿童",
+        AgeGroup.Teen => "少年",
+        AgeGroup.Young => "青年",
+        AgeGroup.Middle => "中年",
+        AgeGroup.Senior => "老年",
+        _ => string.Empty,
+    };
+
+    /// <summary>从小到大排的序号，用于算年龄距离；未知按青年算，避免把没写年龄的角色配成童声或老年。</summary>
+    public static int Rank(AgeGroup age) => age switch
+    {
+        AgeGroup.Child => 1,
+        AgeGroup.Teen => 2,
+        AgeGroup.Young => 3,
+        AgeGroup.Middle => 4,
+        AgeGroup.Senior => 5,
+        _ => 3,
+    };
+}
+
 /// <summary>分析出来的角色。</summary>
-public sealed record SpeechRole(string Name, RoleGender Gender, string? AgeGroup = null);
+public sealed record SpeechRole(string Name, RoleGender Gender, AgeGroup Age = AgeGroup.Unspecified);
 
 /// <summary>
 /// 一段原文。<see cref="Speaker"/> 为 <see cref="SpeechScript.NarratorSpeaker"/> 时表示旁白。

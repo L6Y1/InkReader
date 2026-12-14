@@ -843,7 +843,8 @@ public partial class ReaderViewModel : ObservableObject
             _cloud = cloud;
 
             var builder = services.CreateBuilder();
-            var roleVoices = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
+            IReadOnlyDictionary<string, string> roleVoices =
+                await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
             var knownRoles = new List<string>();
 
             int startChapter = Session.ChapterIndex;
@@ -859,8 +860,12 @@ public partial class ReaderViewModel : ObservableObject
                 foreach (var role in script.Roles)
                     if (!knownRoles.Contains(role.Name)) knownRoles.Add(role.Name);
 
-                _cloudLines = builder.Build(script, roleVoices).ToArray();
-                Speech.LoadRoster(builder.BuildRoster(script, roleVoices));
+                // 角色表先算音色：男角色男声、女角色女声，同性别按年龄挑且尽量不重复；
+                // 分配结果当章就记进本书映射，下一章、下次打开还是同一个音色
+                var roster = builder.BuildRoster(script, roleVoices);
+                roleVoices = await _speechSettings.RememberRoleVoicesAsync(_bookId, roster, ct);
+                _cloudLines = builder.Build(script, roster).ToArray();
+                Speech.LoadRoster(roster);
                 if (_cloudLines.Length == 0) continue;
 
                 int startLine = 0;
