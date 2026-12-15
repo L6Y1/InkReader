@@ -477,6 +477,12 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .tts-role.reading .nm{font-weight:600}
 .vp{border:1px solid var(--border);border-radius:8px;background:var(--surface);margin:4px 8px 8px;padding:8px}
 .vp .searchbox{width:100%;height:30px;margin-bottom:6px}
+/* 档位筛选（v2.6 §3.11）：24 高胶囊 + 单行档位说明；列表仍是固定高 240 */
+.vp-chips{display:flex;gap:5px;margin-bottom:6px}
+.vp-chip{flex:none;height:24px;padding:0 10px;border-radius:12px;font-size:11.5px;color:var(--text2);background:transparent;transition:background .15s,color .15s}
+.vp-chip:hover{background:var(--surface2)}
+.vp-chip.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.vp-desc{font-size:11px;color:var(--text2);padding:0 2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vp-list{height:240px;overflow-y:auto}   /* 固定高 240 = 6 项 × 40，筛选后不跳 */
 .vp-item{display:flex;align-items:center;gap:8px;height:40px;padding:0 4px;border-radius:6px}
 .vp-item:hover{background:var(--surface2)}
@@ -486,6 +492,8 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .vp-item .aud{flex:none;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--text2)}
 .vp-item .aud:hover{color:var(--accent);border-color:var(--accent)}
 .vp-empty{text-align:center;padding:12px 0;font-size:12px;color:var(--text2)}
+.vp-more{margin-top:8px;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--accent);background:var(--surface)}
+.vp-more:hover{border-color:var(--accent)}
 /* 默认音色行：与朗读页签的角色行同一副样子（头像 + 两行文字 + 右侧指示） */
 .def-slot{cursor:pointer;border-radius:7px;margin-bottom:4px}
 .def-slot:hover{background:var(--surface2)}
@@ -678,12 +686,13 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
         <!-- 朗读页签（规范 v2.4 §3.8）：当前段卡片 / 控制行 / 语速 / 角色列表 / 就地展开的音色选择器 -->
         <div class="dpanel" data-panel="tts">
           <div class="tts-status">
-            <span class="dot"></span><span id="ttsState">在线 · 腾讯云超自然 2.0 · 第 2 / 4 段</span>
-            <span class="right">24k · mp3</span>
+            <span class="dot"></span><span id="ttsState">在线 · 第 2 / 4 段</span>
+            <span class="right">腾讯云 · 24k</span>
           </div>
           <div class="tts-notice" id="ttsNotice" hidden>
             <span class="nt" id="ttsNoticeText"></span>
             <button class="btn soft focusable" id="ttsNoticeBtn">打开设置</button>
+            <button class="btn soft focusable" id="ttsNoticeBtnAlt" hidden>打开设置</button>
           </div>
           <div class="tts-card" id="ttsCard">
             <div class="who"><b id="ttsWho">林晚</b><span id="ttsVoice">云小柚 · 俏皮女声</span></div>
@@ -704,7 +713,7 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
           <div class="tts-div"></div>
           <div class="tts-sec">本章角色 · 4</div>
           <div id="ttsRoles"></div>
-          <div class="tts-note">点角色可就地更换音色；修改后从下一句起生效。</div>
+          <div class="tts-note">点角色可就地更换音色；修改后从下一句起生效。<br>音色可以跨档位：点角色行，在列表顶部切换。</div>
           <div class="tts-demo"><button id="ttsDemo">演示：未配置密钥 / 错误状态 →</button></div>
         </div>
 
@@ -924,6 +933,18 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
             </div>
 
             <div class="set-group">
+              <h4>音色档位</h4>
+              <!-- v2.6 §3.11 A：四档全局单选；只决定默认音色与角色自动分配的来源，手动仍可跨档 -->
+              <div class="lh-seg" id="ttsTier">
+                <button data-v="super2" class="on">超自然 2.0</button>
+                <button data-v="super1">超自然 1.0</button>
+                <button data-v="large">大模型</button>
+                <button data-v="jp">精品</button>
+              </div>
+              <div class="tts-note" id="tierDesc" style="padding:8px 6px 0"></div>
+            </div>
+
+            <div class="set-group">
               <h4>播放</h4>
               <div class="set-row"><label>语速</label>
                 <input type="range" id="ttsRate" min="-10" max="10" step="1" value="0"><span class="val" id="ttsRateV">0</span>
@@ -935,7 +956,7 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
               <h4>默认音色</h4>
               <!-- 三行「当前音色」，点行就地展开与朗读页签同一个音色选择器（搜索 + 固定高 240 的列表 + 试听） -->
               <div id="defVoiceList"></div>
-              <div class="tts-note" style="padding:8px 6px 0">未识别到性别 / 年龄的角色按这三档套用；点一行展开音色列表，可搜索与试听；单个角色的音色在「朗读」页签里改。</div>
+              <div class="tts-note" style="padding:8px 6px 0">当前档位的默认音色；没有单独指定音色的角色按性别与年龄套用。点一行展开，可搜索、试听，也可以选用其他档位的音色。</div>
             </div>
 
             <div class="set-group">
@@ -1248,24 +1269,78 @@ function renderFonts(){
   });
 }
 
-/* ---- 朗读页签（规范 v2.4 §3.8） ---- */
-/* 音色目录由平台提供；界面只按 id 取，不硬编码「第几个音色是什么」 */
+/* ---- 朗读页签（规范 v2.6 §3.8 / §3.11） ---- */
+/* 音色目录三层：平台 → 档位 → 音色。音色数与单价都由目录带出，界面不写死 */
+const TIERS = [
+  {id:'super2', name:'超自然 2.0', short:'2.0',   price:'约 2.5 元/万字',   book:75,  desc:'最新一代，默认',
+   presets:['403015','402002','402001']},
+  {id:'super1', name:'超自然 1.0', short:'1.0',   price:'约 6.5 元/万字',   book:195, desc:'拟人度最高（带呼吸与气口），价格也最高',
+   presets:['502005','502006','502001']},
+  {id:'large',  name:'大模型',     short:'大模型', price:'约 1.2 元/万字起', book:36,  desc:'语气自然，有「阅读男声 / 阅读女声」，性价比档',
+   presets:['501000','501003','501002']},
+  {id:'jp',     name:'精品',       short:'精品',   price:'约 0.3 元/万字',   book:9,   desc:'经典音色、最省；采样率只到 16k',
+   presets:['101030','101054','101001']},
+];
+/* 官方音色列表（2026-12-08 版）：只收能读中文正文的音色；方言与纯英文音色不收 */
 const VOICES = [
-  {id:'403015', n:'云大渊', d:'宽厚男声 · 中/英 · 24k'},
-  {id:'402002', n:'云大围', d:'磁性男声 · 中/英 · 24k'},
-  {id:'403021', n:'云大岩', d:'稳重男声 · 中/英 · 24k'},
-  {id:'403016', n:'云小驰', d:'活力男声 · 中/英 · 24k'},
-  {id:'402001', n:'云小团', d:'温柔甜美女声 · 中/英 · 24k'},
-  {id:'402000', n:'云晓芙', d:'聊天女声 · 中/英 · 24k'},
-  {id:'403019', n:'云小柚', d:'俏皮女声 · 中/英 · 24k'},
-  {id:'403020', n:'云小灵', d:'活泼女声 · 中/英 · 24k'},
-  {id:'403018', n:'云佳宁', d:'柔和女声 · 中/英 · 24k'},
-  {id:'403017', n:'云嘉言', d:'干练女声 · 中/英 · 24k'},
+  /* 超自然 2.0 · 23 */
+  {id:'402000', t:'super2', n:'云晓芙', d:'聊天女声 · 中/英 · 24k'},
+  {id:'402001', t:'super2', n:'云小团', d:'温柔甜美女声 · 中/英 · 24k'},
+  {id:'402002', t:'super2', n:'云大围', d:'磁性男声 · 中/英 · 24k'},
+  {id:'403000', t:'super2', n:'云小朵', d:'特色女童声 · 中/英 · 24k'},
+  {id:'403001', t:'super2', n:'云小和', d:'聊天女声 · 中/英 · 24k'},
+  {id:'403002', t:'super2', n:'云小帅', d:'解说男声 · 中/英 · 24k'},
+  {id:'403003', t:'super2', n:'云小天', d:'青春校园男声 · 中/英 · 24k'},
+  {id:'403004', t:'super2', n:'云大川', d:'活力男老师 · 中/英 · 24k'},
+  {id:'403005', t:'super2', n:'云雅琴', d:'沉稳女老师 · 中/英 · 24k'},
+  {id:'403008', t:'super2', n:'云小洋', d:'机灵男童 · 中/英 · 24k'},
+  {id:'403009', t:'super2', n:'云嘉尔', d:'慵懒男声 · 中/英 · 24k'},
+  {id:'403010', t:'super2', n:'云嘉和', d:'温和男声 · 中/英 · 24k'},
+  {id:'403011', t:'super2', n:'云嘉瑜', d:'情感解说女声 · 中/英 · 24k'},
+  {id:'403012', t:'super2', n:'云嘉辉', d:'激情解说男声 · 中/英 · 24k'},
+  {id:'403013', t:'super2', n:'云小璇', d:'活力女青年 · 中/英 · 24k'},
+  {id:'403014', t:'super2', n:'云佳洁', d:'轻熟姐姐 · 中/英 · 24k'},
+  {id:'403015', t:'super2', n:'云大渊', d:'宽厚男声 · 中/英 · 24k'},
+  {id:'403016', t:'super2', n:'云小驰', d:'活力男声 · 中/英 · 24k'},
+  {id:'403017', t:'super2', n:'云嘉言', d:'干练女声 · 中/英 · 24k'},
+  {id:'403018', t:'super2', n:'云佳宁', d:'柔和女声 · 中/英 · 24k'},
+  {id:'403019', t:'super2', n:'云小柚', d:'俏皮女声 · 中/英 · 24k'},
+  {id:'403020', t:'super2', n:'云小灵', d:'活泼女声 · 中/英 · 24k'},
+  {id:'403021', t:'super2', n:'云大岩', d:'稳重男声 · 中/英 · 24k'},
+  /* 超自然 1.0 · 6 */
+  {id:'502001', t:'super1', n:'智小柔', d:'聊天女声 · 中/英 · 24k'},
+  {id:'502003', t:'super1', n:'智小敏', d:'聊天女声 · 中/英 · 24k'},
+  {id:'502004', t:'super1', n:'智小满', d:'营销女声 · 中/英 · 24k'},
+  {id:'502005', t:'super1', n:'智小解', d:'解说男声 · 中/英 · 24k'},
+  {id:'502006', t:'super1', n:'智小悟', d:'聊天男声 · 中/英 · 24k'},
+  {id:'502007', t:'super1', n:'智小虎', d:'聊天童声 · 中/英 · 24k'},
+  /* 大模型 · 8 */
+  {id:'501000', t:'large', n:'智斌', d:'阅读男声 · 中/英 · 24k'},
+  {id:'501003', t:'large', n:'智宇', d:'阅读男声 · 中 · 24k'},
+  {id:'501005', t:'large', n:'飞镜', d:'聊天男声 · 中 · 24k'},
+  {id:'501006', t:'large', n:'千嶂', d:'聊天男声 · 中 · 24k'},
+  {id:'501007', t:'large', n:'浅草', d:'聊天男声 · 中 · 24k'},
+  {id:'501001', t:'large', n:'智兰', d:'资讯女声 · 中 · 24k'},
+  {id:'501002', t:'large', n:'智菊', d:'阅读女声 · 中 · 24k'},
+  {id:'501004', t:'large', n:'月华', d:'聊天女声 · 中 · 24k'},
+  /* 精品 · 12（采样率只到 16k） */
+  {id:'101030', t:'jp', n:'智柯', d:'通用男声 · 中 · 16k'},
+  {id:'101054', t:'jp', n:'智友', d:'通用男声 · 中 · 16k'},
+  {id:'101004', t:'jp', n:'智云', d:'通用男声 · 中 · 16k'},
+  {id:'101013', t:'jp', n:'智辉', d:'新闻男声 · 中 · 16k'},
+  {id:'101021', t:'jp', n:'智瑞', d:'新闻男声 · 中 · 16k'},
+  {id:'101015', t:'jp', n:'智萌', d:'男童声 · 中 · 16k'},
+  {id:'101055', t:'jp', n:'智付', d:'通用女声 · 中 · 16k'},
+  {id:'101027', t:'jp', n:'智梅', d:'通用女声 · 中 · 16k'},
+  {id:'101026', t:'jp', n:'智希', d:'通用女声 · 中 · 16k'},
+  {id:'101011', t:'jp', n:'智燕', d:'新闻女声 · 中 · 16k'},
+  {id:'101001', t:'jp', n:'智瑜', d:'情感女声 · 中 · 16k'},
+  {id:'101016', t:'jp', n:'智甜', d:'女童声 · 中 · 16k'},
 ];
 const ROLES = [
   {n:'旁白',   av:'旁', vid:'403015'},
   {n:'林晚',   av:'林', vid:'403019'},
-  {n:'沈知白', av:'沈', vid:'402002'},
+  {n:'沈知白', av:'沈', vid:'501000'},   /* 跨档示例：当前档位 2.0，这一行显示「智斌 · 大模型 · 阅读男声」 */
   {n:'老艄公', av:'艄', vid:'403021'},
 ];
 /* 示例朗读队列：AI 分析 → 断句 → 角色 → 音色 */
@@ -1275,27 +1350,54 @@ const SEGS = [
   {r:2, t:'我不知道你在说什么。'},
   {r:3, t:'起船了——'},
 ];
-const voiceOf = id => VOICES.find(v=>v.id===id) || {n:'未选择', d:''};
-let segIdx = 1, openRole = -1, voiceFilter = '', ttsPlaying = true, ttsStopped = false, ttsDemo = 'normal', TTS_MODE = 'cloud';
+const voiceOf = id => VOICES.find(v=>v.id===id) || {n:'未选择', d:'', t:''};
+const tierOf = id => TIERS.find(t=>t.id===id);
+const tierOfVoice = v => tierOf(v && v.t) || TIERS[0];
+const voicesIn = id => VOICES.filter(v=>v.t===id);
+let CUR_TIER = 'super2';   /* 设置里的「当前音色档位」：默认超自然 2.0，与现状一致 */
+/* 跨档才在音色名后带「 · 档位短名」；同档保持干净 */
+const voiceLabel = v => v.t && v.t !== CUR_TIER ? `${v.n} · ${tierOf(v.t).short}` : v.n;
+let segIdx = 1, openRole = -1, voiceFilter = '', voiceTier = 'super2', ttsPlaying = true, ttsStopped = false, ttsDemo = 'normal', TTS_MODE = 'cloud';
 
-function pickerHtml(){
-  return `<div class="vp">
+function pickerHtml(prefix, extraStyle){
+  return `<div class="vp"${extraStyle ? ` style="${extraStyle}"` : ''}>
     <div class="searchbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="vpSearch" type="text" placeholder="搜索音色，如「俏皮」「男声」"></div>
-    <div class="vp-list" id="vpList"></div>
+      <input id="${prefix}Search" type="text" placeholder="搜索音色，如「俏皮」「男声」"></div>
+    <div class="vp-chips" id="${prefix}Chips"></div>
+    <div class="vp-desc" id="${prefix}Desc"></div>
+    <div class="vp-list" id="${prefix}List"></div>
   </div>`;
 }
-function renderVoiceList(){
-  if(openRole < 0) return;
-  const cur = ROLES[openRole].vid, kw = voiceFilter.trim();
-  const list = VOICES.filter(v => !kw || v.n.includes(kw) || v.d.includes(kw));
-  const box = $('vpList'); if(!box) return;
-  box.innerHTML = list.length ? list.map(v=>`
+/* 选择器内容（朗读页签与设置共用）：档位胶囊 + 档位说明 + 固定高 240 的列表；单档空态带「在全部档位里搜」 */
+function pickerBody(curVid, tier, kw){
+  const chips = `<button class="vp-chip ${tier==='all'?'on':''}" data-vt="all">全部</button>` +
+    TIERS.map(t=>`<button class="vp-chip ${tier===t.id?'on':''}" data-vt="${t.id}">${t.short}</button>`).join('');
+  const desc = tier==='all'
+    ? `全部档位 · ${VOICES.length} 个音色 · 按音色所属档位计费`
+    : `${tierOf(tier).name} · ${voicesIn(tier).length} 个音色 · ${tierOf(tier).price}`;
+  const k = kw.trim();
+  const list = VOICES.filter(v => (tier==='all' || v.t===tier) && (!k || v.n.includes(k) || v.d.includes(k) || tierOf(v.t).short.includes(k)));
+  let html;
+  if(list.length){
+    html = list.map(v=>`
     <div class="vp-item" data-vi="${v.id}">
-      <span class="vi">${v.n}<i>${v.d}</i></span>
-      ${v.id===cur?'<span class="cur">当前</span>':''}
+      <span class="vi">${v.n}<i>${tier==='all' ? tierOf(v.t).short + ' · ' : ''}${v.d}</i></span>
+      ${v.id===curVid?'<span class="cur">当前</span>':''}
       <button class="aud" data-aud="${v.id}">试听</button>
-    </div>`).join('') : '<div class="vp-empty">没有匹配的音色</div>';
+    </div>`).join('');
+  } else if(tier === 'all'){
+    html = '<div class="vp-empty">没有匹配的音色</div>';
+  } else {
+    html = '<div class="vp-empty">本档位没有匹配的音色<br><button class="vp-more" data-vall>在全部档位里搜</button></div>';
+  }
+  return {chips, desc, html};
+}
+function paintPicker(prefix, curVid, tier, kw){
+  const box = $(prefix+'List'); if(!box) return;
+  const body = pickerBody(curVid, tier, kw);
+  $(prefix+'Chips').innerHTML = body.chips;
+  $(prefix+'Desc').textContent = body.desc;
+  box.innerHTML = body.html;
   /* 当前音色滚到列表中部（只滚列表，不带动抽屉） */
   const curEl = box.querySelector('.cur');
   if(curEl){
@@ -1303,14 +1405,18 @@ function renderVoiceList(){
     box.scrollTop = Math.max(0, item.offsetTop - box.offsetTop - 88);
   }
 }
+function renderVoiceList(){
+  if(openRole < 0) return;
+  paintPicker('vp', ROLES[openRole].vid, voiceTier, voiceFilter);
+}
 function renderTts(){
   const seg = SEGS[segIdx], role = ROLES[seg.r], v = voiceOf(role.vid), n = SEGS.length;
   $('ttsWho').textContent = role.n;
-  $('ttsVoice').textContent = `${v.n} · ${v.d.split(' · ')[0]}`;
+  $('ttsVoice').textContent = `${voiceLabel(v)} · ${v.d.split(' · ')[0]}`;
   $('ttsText').textContent = seg.t;
   if(ttsDemo === 'normal'){
     $('ttsState').textContent = ttsStopped ? '已停止 · 点顶栏喇叭重新开始'
-      : ttsPlaying ? `在线 · 腾讯云超自然 2.0 · 第 ${segIdx+1} / ${n} 段`
+      : ttsPlaying ? `在线 · 第 ${segIdx+1} / ${n} 段`
       : `已暂停 · 第 ${segIdx+1} / ${n} 段`;
   }
   $('ttsPlay').innerHTML = ttsPlaying
@@ -1321,9 +1427,9 @@ function renderTts(){
     const rv = voiceOf(r.vid);
     return `<div class="tts-role ${i===seg.r?'reading':''}" data-i="${i}">
       <span class="av">${r.av}</span>
-      <span class="nm">${r.n}<i>${rv.n} · ${rv.d.split(' · ')[0]}</i></span>
+      <span class="nm">${r.n}<i>${voiceLabel(rv)} · ${rv.d.split(' · ')[0]}</i></span>
       <span class="tag">${i===seg.r && !ttsStopped ? (ttsPlaying?'正在读':'已暂停') : ''}</span>
-    </div>` + (i===openRole ? pickerHtml() : '');
+    </div>` + (i===openRole ? pickerHtml('vp') : '');
   }).join('');
   const si = $('vpSearch');
   if(si){
@@ -1346,51 +1452,44 @@ $('ttsRoles').addEventListener('click', e=>{
     toast(`试听：${v.n} · ${v.d}${note}`);
     return;
   }
+  /* 档位筛选与「在全部档位里搜」只重画选择器，不动搜索框焦点 */
+  const chip = e.target.closest('[data-vt]');
+  if(chip){
+    voiceTier = chip.dataset.vt;
+    paintPicker('vp', ROLES[openRole].vid, voiceTier, voiceFilter);
+    return;
+  }
+  if(e.target.closest('[data-vall]')){
+    voiceTier = 'all';
+    paintPicker('vp', ROLES[openRole].vid, voiceTier, voiceFilter);
+    return;
+  }
   const item = e.target.closest('.vp-item');
   if(item){
     const i = openRole, vid = item.dataset.vi;
     ROLES[i].vid = vid; openRole = -1; voiceFilter = '';
-    renderTts(); toast(`${ROLES[i].n} → ${voiceOf(vid).n} · 下一句生效`);
+    renderTts(); toast(`${ROLES[i].n} → ${voiceLabel(voiceOf(vid))} · 下一句生效`);
     return;
   }
   const role = e.target.closest('.tts-role');
   if(role){
     const i = +role.dataset.i;
-    openRole = openRole===i ? -1 : i; voiceFilter=''; renderTts();
+    openRole = openRole===i ? -1 : i; voiceFilter='';
+    /* 打开时默认停在当前音色所在档；没有当前音色时取设置里的当前档位 */
+    if(openRole >= 0) voiceTier = tierOfVoice(voiceOf(ROLES[i].vid)).id;
+    renderTts();
   }
 });
-/* ---- 设置 · 朗读的默认音色：三行「当前音色」，点行展开同一个音色选择器（规范 v2.4 §3.9） ---- */
-const DEF_SLOTS = [
-  {label:'旁白', vid:'403015'},
-  {label:'男声', vid:'402002'},
-  {label:'女声', vid:'403018'},
-];
-let openSlot = -1, slotFilter = '';
+/* ---- 设置 · 朗读的默认音色：三行「当前音色」，点行展开同一个音色选择器（规范 v2.6 §3.9 / §3.11） ---- */
+const DEF_SLOTS = ['旁白','男声','女声'].map((label,i)=>({label, vid: TIERS[0].presets[i]}));
+let openSlot = -1, slotFilter = '', slotTier = 'super2';
 
 function slotPickerHtml(){
-  return `<div class="vp" style="margin:2px 0 6px 8px">
-    <div class="searchbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input id="sdSearch" type="text" placeholder="搜索音色，如「俏皮」「男声」"></div>
-    <div class="vp-list" id="sdList"></div>
-  </div>`;
+  return pickerHtml('sd', 'margin:2px 0 6px 8px');
 }
 function renderSlotList(){
   if(openSlot < 0) return;
-  const cur = DEF_SLOTS[openSlot].vid, kw = slotFilter.trim();
-  const list = VOICES.filter(v => !kw || v.n.includes(kw) || v.d.includes(kw));
-  const box = $('sdList'); if(!box) return;
-  box.innerHTML = list.length ? list.map(v=>`
-    <div class="vp-item" data-sv="${v.id}">
-      <span class="vi">${v.n}<i>${v.d}</i></span>
-      ${v.id===cur?'<span class="cur">当前</span>':''}
-      <button class="aud" data-saud="${v.id}">试听</button>
-    </div>`).join('') : '<div class="vp-empty">没有匹配的音色</div>';
-  /* 当前音色滚到列表中部（只滚列表，不带动面板） */
-  const curEl = box.querySelector('.cur');
-  if(curEl){
-    const item = curEl.closest('.vp-item');
-    box.scrollTop = Math.max(0, item.offsetTop - box.offsetTop - 88);
-  }
+  paintPicker('sd', DEF_SLOTS[openSlot].vid, slotTier, slotFilter);
 }
 function renderDefVoices(){
   const host = $('defVoiceList'); if(!host) return;
@@ -1398,7 +1497,7 @@ function renderDefVoices(){
     const v = voiceOf(s.vid);
     return `<div class="tts-role def-slot ${i===openSlot?'on':''}" data-slot="${i}">
       <span class="av">${s.label[0]}</span>
-      <span class="nm">${s.label}<i>${v.n}</i></span>
+      <span class="nm">${s.label}<i>${voiceLabel(v)}</i></span>
       <svg class="chev ${i===openSlot?'dn':''}" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg>
     </div>` + (i===openSlot ? slotPickerHtml() : '');
   }).join('');
@@ -1410,26 +1509,40 @@ function renderDefVoices(){
   }
 }
 $('defVoiceList').addEventListener('click', e=>{
-  const aud = e.target.closest('[data-saud]');
+  const aud = e.target.closest('[data-aud]');
   if(aud){
-    const v = voiceOf(aud.dataset.saud);
+    const v = voiceOf(aud.dataset.aud);
     // 试听独占播放器：正在朗读就先停下（与朗读页签同一条规则）
     let note = '';
     if(ttsPlaying && !ttsStopped){ ttsPlaying = false; ttsStopped = true; renderTts(); note = ' · 已停止朗读'; }
     toast(`试听：${v.n} · ${v.d}${note}`);
     return;
   }
-  const item = e.target.closest('[data-sv]');
+  const chip = e.target.closest('[data-vt]');
+  if(chip){
+    slotTier = chip.dataset.vt;
+    paintPicker('sd', DEF_SLOTS[openSlot].vid, slotTier, slotFilter);
+    return;
+  }
+  if(e.target.closest('[data-vall]')){
+    slotTier = 'all';
+    paintPicker('sd', DEF_SLOTS[openSlot].vid, slotTier, slotFilter);
+    return;
+  }
+  const item = e.target.closest('.vp-item');
   if(item){
     const slot = DEF_SLOTS[openSlot], label = slot.label;
-    slot.vid = item.dataset.sv; openSlot = -1; slotFilter = '';
-    renderDefVoices(); toast(`${label}默认音色：${voiceOf(slot.vid).n}`);
+    slot.vid = item.dataset.vi; openSlot = -1; slotFilter = '';
+    renderDefVoices(); toast(`${label}默认音色：${voiceLabel(voiceOf(slot.vid))}`);
     return;
   }
   const row = e.target.closest('[data-slot]');
   if(row){
     const i = +row.dataset.slot;
-    openSlot = openSlot===i ? -1 : i; slotFilter = ''; renderDefVoices();
+    openSlot = openSlot===i ? -1 : i; slotFilter = '';
+    /* 打开时默认停在当前音色所在档 */
+    if(openSlot >= 0) slotTier = tierOfVoice(voiceOf(DEF_SLOTS[i].vid)).id;
+    renderDefVoices();
   }
 });
 
@@ -1458,6 +1571,7 @@ function setTtsDemo(mode){
   ttsDemo = mode;
   const notice = $('ttsNotice'), ctrl = $('ttsCtrl');
   notice.hidden = true; ctrl.classList.remove('disabled'); $('ttsCard').hidden = false;
+  $('ttsNoticeBtnAlt').hidden = true;
   if(mode==='nokey'){
     notice.className = 'tts-notice'; notice.hidden = false;
     $('ttsNoticeText').textContent = 'AI 分角色朗读需要先填写密钥';
@@ -1466,8 +1580,10 @@ function setTtsDemo(mode){
     $('ttsState').textContent = '未配置密钥';
   }else if(mode==='error'){
     notice.className = 'tts-notice err'; notice.hidden = false;
-    $('ttsNoticeText').textContent = '请求过于频繁（超自然音色 10 并发），已自动重试 1 次仍失败';
+    /* 额度类错误点名档位，引导去设置换一档（v2.6 §3.11 C） */
+    $('ttsNoticeText').textContent = `「${tierOf(CUR_TIER).name}」档的额度用完了（免费额度或资源包）。可在「设置 · 朗读 › 音色档位」换一档，或到腾讯云控制台续购。`;
     $('ttsNoticeBtn').textContent = '重试';
+    $('ttsNoticeBtnAlt').hidden = false;
     ctrl.classList.add('disabled');
     $('ttsState').textContent = '合成失败';
   }else{
@@ -1477,12 +1593,40 @@ function setTtsDemo(mode){
 $('ttsDemo').onclick = ()=>{
   const next = TTS_STATES[(TTS_STATES.indexOf(ttsDemo)+1) % TTS_STATES.length];
   setTtsDemo(next);
-  toast({normal:'已切回播放中', nokey:'演示：未配置密钥', error:'演示：接口错误'}[next]);
+  toast({normal:'已切回播放中', nokey:'演示：未配置密钥', error:'演示：额度用尽'}[next]);
 };
 $('ttsNoticeBtn').onclick = ()=>{
   if(ttsDemo==='nokey'){ openDrawer('set'); openSub('voice'); toast('请在「在线服务」填写密钥'); }
   else if(ttsDemo==='error'){ setTtsDemo('normal'); toast('已重试 · 继续朗读第 ' + (segIdx+1) + ' 段'); }
 };
+$('ttsNoticeBtnAlt').onclick = ()=>{
+  if(ttsDemo==='error'){ openDrawer('set'); openSub('voice'); toast('在「音色档位」换一档，下一次朗读按新档计费'); }
+};
+
+/* ---- 设置 · 朗读 › 音色档位（规范 v2.6 §3.11 A） ---- */
+function refreshTierDesc(){
+  const t = tierOf(CUR_TIER);
+  $('tierDesc').textContent = `${voicesIn(t.id).length} 个音色 · ${t.price}（30 万字的书约 ${t.book} 元）· ${t.desc}`;
+}
+segSet('ttsTier', v=>{
+  if(v === CUR_TIER) return;
+  const oldT = tierOf(CUR_TIER), newT = tierOf(v);
+  if(!newT) return;
+  /* 只替换仍停在旧档预设上的默认音色；手动改过的保留，并在行上带跨档短语 */
+  let kept = 0;
+  DEF_SLOTS.forEach((s,i)=>{
+    if(s.vid === oldT.presets[i]) s.vid = newT.presets[i];
+    else kept++;
+  });
+  CUR_TIER = v;
+  refreshTierDesc();
+  openSlot = -1; slotFilter = ''; openRole = -1; voiceFilter = '';
+  renderDefVoices(); renderTts();
+  /* 不打断正在进行的朗读（不动 ttsPlaying / ttsStopped） */
+  toast(kept === 0
+    ? `音色档位：${newT.name} · 默认音色换成 ${newT.presets.map(id=>voiceOf(id).n).join(' / ')}`
+    : `音色档位：${newT.name} · 已手动改过的默认音色保留`);
+});
 
 /* ---- 设置 · 朗读（规范 v2.4 §3.9） ---- */
 segSet('ttsMode', v=>{ TTS_MODE = v; toast(v==='cloud' ? '朗读方式：AI 分角色' : '朗读方式：系统朗读（离线）'); });
@@ -1496,9 +1640,6 @@ segSet('aiPreset', v=>{
   if(p){ $('aiBase').value = p.base; $('aiModel').value = p.model; toast(`分析服务：${p.name}`); }
   else { $('aiBase').focus(); toast('自定义：填写 OpenAI 兼容地址与模型名'); }
 });
-$('tryNarr').onclick   = ()=>toast('试听旁白：云大渊 · 宽厚男声');
-$('tryMale').onclick   = ()=>toast('试听男声：云大围 · 磁性男声');
-$('tryFemale').onclick = ()=>toast('试听女声：云佳宁 · 柔和女声');
 $('cacheClear').onclick = ()=>askConfirm('清理朗读缓存？',
   '已合成的音频和本章分析结果会被删除，下次朗读需要重新请求接口。',
   '清理', ()=>toast('缓存已清理 · 释放 128.4 MB'));
@@ -1860,7 +2001,7 @@ document.addEventListener('keydown', e=>{
 renderShelf(); renderSwatches(); setTheme(0, true);
 document.documentElement.style.setProperty('--read-size','19px');
 applyTypo();
-renderFonts(); renderTapGrid(); renderTts(); renderDefVoices(); syncSpeed(0);
+renderFonts(); renderTapGrid(); renderTts(); renderDefVoices(); refreshTierDesc(); syncSpeed(0);
 </script>
 </body>
 </html>
