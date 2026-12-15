@@ -1,6 +1,6 @@
 # CHG-20261214-01 AI 分角色云端朗读
 
-状态：实现中
+状态：已完成
 
 ## 目标
 
@@ -593,6 +593,37 @@ public interface ITextAnalysisProvider
 10. **音色选择子页**：点某行（例如固定组里一个未出场的角色）：预期朗读页签整体切换到「选择音色」子页——顶栏返回按钮 + 标题、当前角色卡（头像 + 角色名 + `固定角色 · 本章未出场 · 当前 …`）、一个与设置页相同的音色选择器（搜索 / 档位胶囊 / 固定高 240 音色列表 / 试听）和底部说明；此时角色列表（旁白 / 固定 / 临时三张面板）完全不可见，页面里只有一个音色列表在滚动，没有两层列表嵌套。点档位胶囊、搜音色、点试听：预期都留在子页、不返回，试听先停朗读且音色列表不跳回当前音色。点返回按钮（或按 Esc）：预期回到角色列表，不改音色、不弹 toast，之前的抽屉滚动位置、两个面板的组内滚动位置与临时面板搜索词都还在，焦点回到刚点的角色行。再进入子页选一个音色：预期自动返回角色列表并弹 toast（未出场固定角色为 `· 已保存`，出场角色 / 临时角色为 `· 下一句生效`），当前角色卡与列表音色同步更新；设置页里点默认音色行仍是原来的就地展开选择器（没有子页、没有上下文头）。
 11. 回归检查：角色进入 / 返回音色选择子页、试听、换章衔接、朗读跟随等既有行为与之前一致。
 
+### 实现结果（12-15，v2.7 固定角色与临时角色）
+
+#### 落地内容
+
+| 位置 | 内容 |
+|---|---|
+| `SettingsStore` | 新增 `RoleFixedKey(bookId) => tts.roles.fixed.{bookId}`；旧 `RoleVoicesKey` / `RoleManualKey` 只作迁移读取 |
+| `Services/Speech/SpeechSettingsStore.cs` | 改为按书固定表：`GetFixedRolesAsync`（键不存在时执行一次性迁移并写回固定键作为标记，只迁旧映射中手动标记过且音色有效的非旁白角色）、`IsFixedRoleAsync`、`SetFixedRoleVoiceAsync`（归一化 + 目录校验；已存在只更新音色保位，否则追加）、`RemoveFixedRoleAsync`、`GetEffectiveRoleVoicesAsync`（固定表 + 旁白默认）；删除 `RememberRoleVoicesAsync` 与手动标记写库；`FixedRoleVoice` 记录 |
+| `ViewModels/Speech/RoleVoiceVm.cs` | `SpeechRoleEntry`（Reader→Panel 的记录：说话人 / 性别 / 音色 / 是否固定 / 本章是否出场）与 `RoleVoiceVm`（行状态：首字、是否未出场、图钉提示、音色 / 副行、正在读 / 已暂停、是否当前） |
+| `ViewModels/Speech/RoleGroupViewModel.cs` | 组内源列表、`Query` / `Keyword` / `HasQuery` / `Total` / `MatchCount` / `CountText` / `ShowDivider` / `DividerText` / 空态 / 无命中；`Refresh` 用增量 `Sync`（不重建相同行，保留滚动），搜索 / 清空触发 `ResetScrollRequested` |
+| `ViewModels/Speech/SpeechPanelViewModel.cs` | 旁白 / 固定 / 临时三组编排（`LoadRoster`、`RebuildGroups`）、`SetCurrentSpeaker` / `UpdateVoice` / `RefreshTierLabels`；`PickingRole` / `IsPickingVoice` 子页状态与 `OpenRolePicker` / `CloseRolePicker`、角色卡副行 `PickingSubtitle` 与 `PickNote`；选定后自动返回并写 toast；`ToggleFixedAsync` 固定 / 删除联动清词；`OnTierChanged` / `OnLeavingPanel` 强制收子页并清搜索词 |
+| `ViewModels/ReaderViewModel.cs` | `ChapterPlan` 带固定角色快照；`BuildRoleEntries` 按分析角色表 + 固定表（含未出场固定）生成面板条目；`ApplyRoleVoiceAsync` 只对旁白 / 固定角色写库，临时角色仅改本章队列；新增 `PinFixedRoleAsync` / `RemoveFixedRoleAsync` / `LeaveSpeechPanel`；预取快照校验固定表 + 档位 + 旁白，变化时重建下一章 |
+| `ViewModels/ShellViewModel.cs` | 离开朗读页签或关闭抽屉时调用 `Reader.LeaveSpeechPanel()` |
+| `Themes/Icons.xaml` | 新增 `Ico.Pin` / `Ico.PinOff` / `Ico.Pencil` |
+| `Views/SpeechPanelView.xaml(.cs)` | 三张一体化卡片面板：组头 36（标题 + 计数胶囊 + 124×26 组内搜索含清除按钮）+ 固定高 176 列表；固定组出场 → `本章未出场 · K` 分隔行 → 未出场；角色行（26 圆形首字头像悬停 / 聚焦叠加铅笔「修改」图标、命中高亮、副行、正在读 / 已暂停、26×26 图钉）；互斥的音色选择子页（返回顶栏 + 当前角色卡 + 共用 `VoicePickerView` + 底部说明）。代码后置只做视觉：子页切换记录 / 恢复抽屉与面板滚动并归还角色行焦点、清除按钮后聚焦搜索框、Esc 先收子页再清搜索词、列表到边界后把滚轮交还抽屉 |
+| `Diagnostics/UiProbe.cs` | `DumpTtsPanelAsync` 改写为 v2.7 断言：三面板计数与固定高 176、组内搜索命中 `1 / 2` 与无命中、固定 / 删除联动、选择子页互斥与固定高 240、选定自动返回只改临时音色、未配置提示；新增截图 `14e-drawer-tts-pick.png` |
+| 测试 | `SpeechSettingsTests` 改写并新增固定表 / 删除 / 迁移（手动迁、纯自动不迁、迁移一次性）用例；`ReaderSpeechChapterTests` 预取改固定角色并新增「固定角色沿用保存音色且未出场固定角色进面板」「临时角色改音色不落固定表、固定角色改音色写回」；新增 `SpeechPanelTests` 7 条覆盖分组、搜索、空态、固定删除联动、子页进入 / 返回 / 选定、固定与旁白选音色写回、切档 / 离开 / 重载清理 |
+
+#### 与设计的差异（不改变用户可见行为）
+
+- 组内搜索 / 固定删除后重画列表时，视图模型对已存在的行做增量同步（只增删 / 移动变化项），而不是清空重建；效果与规范「非搜索重画保持滚动位置、输入或清空搜索词回顶部」一致，同时避免 `ItemsControl` 失去聚焦行。
+- 固定表不保存旁白；旁白继续走设置里的默认旁白音色，选音色写回默认值。
+- 旧 `tts.roles.{bookId}` / `tts.roles.manual.{bookId}` 保留在库里不删除，但迁移后不再读取，也不再写入。
+- 子页内切换档位胶囊、搜索音色、试听仍复用既有 `VoicePickerViewModel`，设置页的就地展开用法未改。
+
+#### 自动化验证结果（12-15）
+
+- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行，上限 150）；**386 个测试全部通过**（Core 84、Data 16、Speech 80、App 206）；探针诊断文件（含 `diag-tts.txt`）无 `FAIL`、无 `probe-error.txt`，正式数据库与正式朗读缓存未被修改。
+- `diag-tts.txt`：① 页签 5 段不截断；② 未开始无角色；③ 固定出场 1 / 未出场 1 / 临时 1、计数 `2 / 1`、列表高 `176 / 176`；④ 搜索命中计数 `1 / 2`、无命中「没有匹配的固定角色」OK；⑤ 设为固定后固定 2 / 临时 0，删除后临时恢复 1；⑥ 选择子页互斥、角色林晚、副行「临时角色 · 当前 云小柚」、可选音色 23、列表高 240；⑦ 选定后临时音色切到 `403008` 并返回列表；⑧ 未配置提示条与「打开设置」。
+- 截图：`artifacts/verify/14b-drawer-tts-playing.png`（三面板）、`14e-drawer-tts-pick.png`（选择子页）、`14c-drawer-tts-night.png`（夜间）。
+
 ## 用户验收步骤
 
 ### 验收环境
@@ -844,7 +875,7 @@ public interface ITextAnalysisProvider
 探针 `diag-voice.txt` 新增第 ④ 项：断言三个下拉的 `SelectionBoxItemTemplate` 都不为 null（修复前为 null，正是露出 ToString 的原因），并打印选中项的名字；第 ⑤ 项换一个音色，断言视图模型与存储同步。截图 `15d-settings-voice-voices.png`（纸白）与 `15c-settings-voice-night.png`（夜间）确认显示「云大渊」。
 注意：`ComboBox.Text` 在改用 `ItemTemplate` 之后仍然返回 `ToString()`，不能拿它当判据。
 
-状态：已修复，待用户复验；**12-14 后续**把默认音色整体换成与朗读页签共用的音色选择器（见「追加需求：设置 · 朗读的默认音色改用共用的音色选择器」），这一段的下拉框已不存在，记录保留当时的排查过程。
+状态：已修复，用户已复验（12-15）；**12-14 后续**把默认音色整体换成与朗读页签共用的音色选择器（见「追加需求：设置 · 朗读的默认音色改用共用的音色选择器」），这一段的下拉框已不存在，记录保留当时的排查过程。
 
 ## BUG-05
 
@@ -867,7 +898,7 @@ public interface ITextAnalysisProvider
 验证：
 探针 `diag-voice.txt` 第 ① 项断言系统朗读下 `CloudBlock` 为 `Collapsed`；第 ③ 项切到「AI 分角色」后断言变为 `Visible`，并各截一张图（`15-settings-voice.png` 只剩朗读方式与播放，`15b-settings-voice-service.png` 完整）。探针结尾还原为系统朗读，不影响后续检查。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-06
 
@@ -890,7 +921,7 @@ public interface ITextAnalysisProvider
 验证：
 `ReaderSessionTests` 新增两条——`SeekToOffset_WithoutHighlightLength_DoesNotHighlight`、`SeekToOffset_WithZeroHighlightLength_DoesNotHighlight`，修复前都读到 `HighlightStart = 50 / HighlightLength = 1`，修复后为 `-1 / 0`；`ReaderViewModelTests.OpenBook_Again_ResumesSavedPosition` 与 `JumpToBookmarkCommand_SeeksToBookmark` 补断言，恢复进度、跳书签后都不得留高亮。探针 `diag.txt` 增记 `highlight=-1/0`。顺带把 `CloudSpeechTests.WaitUntilAsync` 的超时从 3 秒放宽到 10 秒（全量验证时四个测试程序集并行，3 秒在负载下偶发超时，非功能问题）。`bash tools/verify.sh` 四关全绿，302 个测试通过。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-07
 
@@ -914,7 +945,7 @@ public interface ITextAnalysisProvider
 验证：
 探针 `diag-tts.txt` 第 ③ 项新增「列表高」断言：DataTemplate 里的控件没有 `x:Name`，用 `FindDescendant<ScrollViewer>` 取到列表的 `ActualHeight`，要求 240（±1.5），写入 `列表高=240 OK`，截图 `14b-drawer-tts-playing.png`。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-08
 
@@ -937,7 +968,7 @@ public interface ITextAnalysisProvider
 验证：
 新增 `ReaderSpeechTests.试听音色会先停掉正在进行的云端朗读`：假平台 + 阻塞式假播放器，先启动朗读并等到播放器真的在播，再调 `TrialVoiceAsync`，断言播放器收到 `stop`、第二次播放开始、`IsTtsActive` 与 `IsTtsPaused` 都为 false。修复前该用例卡在等待 `stop` 上超时。App 测试 149 个全过。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-09
 
@@ -961,7 +992,7 @@ public interface ITextAnalysisProvider
 验证：
 新增 4 个测试：`OpenAiProviderTests.模型吃掉缩进与空行时仍能定位到原文`、`模型改写段尾时用段首定位`（改前这两条断言 `-1` 失败）；`ReaderSpeechStartTests.前一段位置未知时仍从选中的句子读起`（改前从第一句合成）、`位置未知时点顶栏仍从页首第一句开始`（守住不跳内容）。App 测试 170 个、Speech 测试 67 个全过，探针 11 个诊断文件无 `FAIL`。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-10
 
@@ -995,7 +1026,7 @@ public interface ITextAnalysisProvider
 把 `ShouldFollowLine` 临时改回旧语义时这条用例失败，确认它抓的是这个 bug）、`朗读跟随只向后推进不往回拽`（页内 / 页前 / 未越界 / 正好越界 / 已越界 五种取值）、
 `朗读中翻页后点顶栏从翻到的页开始读`（翻页 → 停 → 起，起点 = 翻到的那一页）。App 测试 177 个全过，探针 11 个诊断文件无 `FAIL`。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-11
 
@@ -1040,7 +1071,7 @@ public interface ITextAnalysisProvider
 
 **验证**：`bash tools/verify.sh` 四关全绿：0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**369 个测试全部通过**（Core 84、Data 16、Speech 75、App 194）；探针 11 个诊断文件无 `FAIL`，无 `probe-error.txt`，正式数据库与朗读缓存未修改。新增用例连续 4 轮通过。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-13
 
@@ -1063,7 +1094,7 @@ public interface ITextAnalysisProvider
 
 **验证**：`bash tools/verify.sh` 四关全绿：0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**374 个测试全部通过**（Core 84、Data 16、Speech 80、App 194，Speech 新增 5 条：模型全标旁白时重试并采用第二次结果、连续两次仍全标旁白时抛分析错误、正文有引号但无角色段也重试、纯旁白章节不重试、降级结果不写缓存）；探针 11 个诊断文件无 `FAIL`，无 `probe-error.txt`，正式数据库与朗读缓存未被修改。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## BUG-14
 
@@ -1081,9 +1112,10 @@ public interface ITextAnalysisProvider
 
 **验证**：`bash tools/verify.sh` 四关全绿：0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行）；**376 个测试全部通过**（Core 84、Data 16、Speech 80、App 196，App 新增 2 条：切档后旧档自动分配按新档重挑并写回、手动选过的跨档音色切档后原样保留）；探针 11 个诊断文件无 `FAIL`，无 `probe-error.txt`，正式数据库与朗读缓存未被修改。
 
-状态：已修复，待用户复验
+状态：已修复，用户已复验（12-15）
 
 ## 验收记录
 
 - 2026-12-14：BUG-01（顶栏朗读按钮点一次后被禁用）、BUG-02（在任意输入框粘贴时因依赖副本崩溃）、BUG-03（目录跳章后正文与章标题不同章）由用户复验通过。修复后的代码与文档已提交为 `c63c3f0`。
 - 工作项整体状态仍为 `待用户验收`：朗读主流程的场景 A–J（含真的听到分角色效果、改音色、缓存命中）走完后，再把状态改为 `已完成` 并归档。
+- 2026-12-15：用户确认「验证通过」，验收通过。本次覆盖规范 v2.7 固定角色与临时角色（场景 U、`SpeechPanelTests` 与 `diag-tts.txt` / `14b`、`14e` 截图），此前待复验的 BUG-04～BUG-14、v2.6 音色档位与朗读主流程一并确认通过。工作项状态改为 `已完成` 并归档；代码与文档随 CHG-20261214-01 的 v2.7 提交进入工作分支，未合并 `main`。

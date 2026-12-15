@@ -325,7 +325,7 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         var analysis = new FakeAnalysis((request, _) => Task.FromResult(NarrateWithRole(request.Text)));
         var player = new ManualPlayer();
         var (reader, tts, _) = await CreateAsync(player, RoleBook, analysis);
-        await reader.ApplyRoleVoiceAsync("林晚", f1);
+        await reader.PinFixedRoleAsync("林晚", f1);   // 固定角色：改音色与预取快照都按本书固定表
 
         await reader.ToggleTtsCommand.ExecuteAsync(null);
         await player.WaitPlayedAsync(1);
@@ -336,7 +336,7 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         Assert.Equal(Ch1Role, player.Played[^1]);
         await WaitUntilAsync(() => tts.Requests.Any(r => r.Text == Ch2Narr));
 
-        // 预取完成后、读完本章之前改角色音色
+        // 预取完成后、读完本章之前改固定角色的音色：固定表变化，下一章不能沿用旧快照
         await reader.ApplyRoleVoiceAsync("林晚", f2);
 
         player.Release();                  // 读完第一章 → 第二章旁白开口
@@ -379,6 +379,81 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         Assert.Contains("密钥无效", reader.SpeechErrorText);
         Assert.False(reader.IsTtsActive);
         Assert.Equal(2, analysis.Requests.Count);
+    }
+
+    [Fact]
+    public async Task 固定角色沿用保存音色且未出场固定角色也进朗读面板()
+    {
+        const string fixedVoice = "403019";
+        var analysis = new FakeAnalysis((request, _) => Task.FromResult(NarrateWithRole(request.Text)));
+        var player = new ManualPlayer();
+        var (reader, tts, _) = await CreateAsync(player, RoleBook, analysis);
+        await reader.PinFixedRoleAsync("林晚", fixedVoice);
+        await reader.PinFixedRoleAsync("周伯", "403015");
+
+        await reader.ToggleTtsCommand.ExecuteAsync(null);
+        await player.WaitPlayedAsync(1);
+        await WaitUntilAsync(() => tts.Requests.Any(r => r.Text == Ch1Role));
+
+        var fixedGroup = reader.Speech.FixedGroup;
+        var lin = Assert.Single(fixedGroup.Present);
+        Assert.Equal("林晚", lin.Speaker);
+        Assert.Equal(fixedVoice, lin.VoiceId);
+        Assert.True(lin.IsFixed);
+        Assert.Contains("女声", lin.Subtitle);
+
+        var missing = Assert.Single(fixedGroup.Missing);
+        Assert.Equal("周伯", missing.Speaker);
+        Assert.Equal("403015", missing.VoiceId);
+        Assert.True(missing.IsMissing);
+        Assert.True(missing.IsFixed);
+        Assert.False(missing.IsPresent);
+        Assert.False(missing.IsCurrent);
+        Assert.Equal(0, reader.Speech.TempGroup.Total);
+        Assert.NotNull(reader.Speech.Narrator);
+        Assert.False(reader.Speech.Narrator!.HasPin);
+        Assert.False(reader.Speech.Narrator.IsFixed);
+        Assert.Equal(reader.Speech.VoiceLabel(reader.Speech.Narrator.VoiceId), reader.Speech.Narrator.Subtitle);
+
+        // 固定角色保存的跨档 / 显式音色原样用于朗读，不被自动分配替换
+        Assert.Equal(fixedVoice, tts.Requests.Last(r => r.Text == Ch1Role).VoiceId);
+        await reader.ToggleTtsCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task 临时角色改音色不落固定表固定角色改音色写回()
+    {
+        const string f1 = "403013";
+        const string f2 = "402000";
+        var analysis = new FakeAnalysis((request, _) => Task.FromResult(NarrateWithRole(request.Text)));
+        var player = new ManualPlayer();
+        var (reader, _, _) = await CreateAsync(player, RoleBook, analysis);
+        long bookId = (await _host.Library.GetShelfAsync()).Single().Id;
+
+        async Task<IReadOnlyList<FixedRoleVoice>> SavedAsync()
+        {
+            var store = _host.CreateStore();
+            var check = new SpeechSettingsStore(store, _host.Library);
+            check.Load(await store.LoadAsync());
+            return await check.GetFixedRolesAsync(bookId);
+        }
+
+        await reader.ToggleTtsCommand.ExecuteAsync(null);
+        await player.WaitPlayedAsync(1);
+
+        await reader.ApplyRoleVoiceAsync("林晚", f1);           // 临时角色：只改本章队列
+        Assert.Empty(await SavedAsync());
+
+        await reader.PinFixedRoleAsync("林晚", f1);              // 设为固定：写入固定表
+        Assert.Equal(f1, Assert.Single(await SavedAsync()).VoiceId);
+
+        await reader.ApplyRoleVoiceAsync("林晚", f2);           // 固定角色改音色：写回固定表
+        Assert.Equal(f2, Assert.Single(await SavedAsync()).VoiceId);
+
+        await reader.RemoveFixedRoleAsync("林晚");               // 删除固定：从固定表移除
+        Assert.Empty(await SavedAsync());
+
+        await reader.ToggleTtsCommand.ExecuteAsync(null);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)

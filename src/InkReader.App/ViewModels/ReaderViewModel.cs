@@ -69,7 +69,7 @@ public partial class ReaderViewModel : ObservableObject
         Session.Changed += OnSessionChanged;
 
         Search = new SearchViewModel(() => Session.Book);
-        Speech = new SpeechPanelViewModel(this, speechSettings);
+        Speech = new SpeechPanelViewModel(this, speechSettings, messenger);
         _isCloudMode = speechSettings?.Mode == TtsReadMode.Cloud;
         if (speechSettings is not null)
         {
@@ -867,7 +867,44 @@ public partial class ReaderViewModel : ObservableObject
         IReadOnlyList<RoleVoice> Roster,
         SpokenLine[] Lines,
         IReadOnlyDictionary<string, string> RoleVoices,
-        string TierId);
+        string TierId,
+        IReadOnlyList<FixedRoleVoice> FixedRoles);
+
+    /// <summary>
+    /// 把「分析角色表 + 本书固定角色表」合成面板条目：旁白与本章出场角色按分析顺序在前，
+    /// 本章未出场的固定角色按固定表顺序追加在后（只展示、不参与朗读）。
+    /// </summary>
+    private static List<SpeechRoleEntry> BuildRoleEntries(
+        IReadOnlyList<RoleVoice> roster,
+        IReadOnlyList<FixedRoleVoice> fixedRoles)
+    {
+        var fixedNames = fixedRoles.Select(r => r.Speaker).ToHashSet(StringComparer.Ordinal);
+        var presentNames = new HashSet<string>(StringComparer.Ordinal);
+        var entries = new List<SpeechRoleEntry>();
+        foreach (var role in roster)
+        {
+            string speaker = SpeechScriptBuilder.Normalize(role.Speaker);
+            presentNames.Add(speaker);
+            bool narrator = speaker == SpeechScript.NarratorSpeaker;
+            entries.Add(new SpeechRoleEntry(
+                speaker,
+                role.Gender,
+                role.VoiceId,
+                !narrator && fixedNames.Contains(speaker),
+                IsPresent: true));
+        }
+        foreach (var fixedRole in fixedRoles)
+        {
+            if (presentNames.Contains(fixedRole.Speaker)) continue;
+            entries.Add(new SpeechRoleEntry(
+                fixedRole.Speaker,
+                RoleGender.Unknown,
+                fixedRole.VoiceId,
+                IsFixed: true,
+                IsPresent: false));
+        }
+        return entries;
+    }
 
     /// <summary>两份角色映射是否相同（与遍历顺序无关）。</summary>
     private static bool SameRoleVoices(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b)
@@ -924,15 +961,19 @@ public partial class ReaderViewModel : ObservableObject
             _cloud = cloud;
 
             var builder = services.CreateBuilder();
+            var fixedRoles = await _speechSettings.GetFixedRolesAsync(_bookId, ct);
             IReadOnlyDictionary<string, string> roleVoices =
                 await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
             var knownRoles = new List<string>();
             int chapterCount = Session.Chapters.Count;
 
             // 准备一章：读文本 → 取脚本（未命中缓存时调用分析）→ 角色表与逐句队列。
-            // 只依赖传入的映射与档位快照、不写库，因此可以在后台提前为下一章调用。
+            // 只依赖传入的固定角色快照 / 映射与档位、不写库，因此可以在后台提前为下一章调用。
             async Task<ChapterPlan?> PlanAsync(
-                int index, IReadOnlyDictionary<string, string> roles, IReadOnlyList<string> known)
+                int index,
+                IReadOnlyList<FixedRoleVoice> fixedSnapshot,
+                IReadOnlyDictionary<string, string> roles,
+                IReadOnlyList<string> known)
             {
                 if (index < 0 || index >= chapterCount) return null;
                 string text = await book.LoadChapterTextAsync(index, ct);
@@ -940,17 +981,21 @@ public partial class ReaderViewModel : ObservableObject
                 string tier = _speechSettings.TierId;
                 var roster = builder.BuildRoster(script, roles, tier);
                 var lines = builder.Build(script, roster).ToArray();
-                return new ChapterPlan(index, script, roster, lines, roles, tier);
+                return new ChapterPlan(index, script, roster, lines, roles, tier, fixedSnapshot);
             }
 
             // 预取下一章：脚本分析（AI 调用）与本章播放并行；第一句的合成等本章最后一句开始播放再做，
             // 保持「同一时刻只有一个合成请求」。失败先记下来，等真的读到下一章再按正常路径报错。
             async Task<(ChapterPlan? Plan, Exception? Error)> PrefetchNextAsync(
-                int index, IReadOnlyDictionary<string, string> roles, IReadOnlyList<string> known, Task lastLinePlaying)
+                int index,
+                IReadOnlyList<FixedRoleVoice> fixedSnapshot,
+                IReadOnlyDictionary<string, string> roles,
+                IReadOnlyList<string> known,
+                Task lastLinePlaying)
             {
                 try
                 {
-                    var plan = await PlanAsync(index, roles, known);
+                    var plan = await PlanAsync(index, fixedSnapshot, roles, known);
                     if (plan is null || plan.Lines.Length == 0) return (plan, null);
 
                     await lastLinePlaying.WaitAsync(ct);
@@ -999,6 +1044,7 @@ public partial class ReaderViewModel : ObservableObject
                         // 预取之后用户可能改了角色音色或档位：与快照不一致就按当前设置重建，
                         // 否则下一章会沿用改之前的音色
                         var latest = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
+                        var latestFixed = await _speechSettings.GetFixedRolesAsync(_bookId, ct);
                         string tierNow = _speechSettings.TierId;
                         if (tierNow == fetched.TierId && SameRoleVoices(latest, fetched.RoleVoices))
                         {
@@ -1006,6 +1052,7 @@ public partial class ReaderViewModel : ObservableObject
                         }
                         else
                         {
+                            // 固定表新增 / 删除 / 改了音色、或切过档：按最新快照重建角色表与队列
                             var roster = builder.BuildRoster(fetched.Script, latest, tierNow);
                             plan = fetched with
                             {
@@ -1013,26 +1060,28 @@ public partial class ReaderViewModel : ObservableObject
                                 Lines = builder.Build(fetched.Script, roster).ToArray(),
                                 RoleVoices = latest,
                                 TierId = tierNow,
+                                FixedRoles = latestFixed,
                             };
                         }
                     }
                 }
                 if (plan is null)
                 {
+                    fixedRoles = await _speechSettings.GetFixedRolesAsync(_bookId, ct);
                     roleVoices = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
-                    plan = await PlanAsync(chapter, roleVoices, knownRoles);
+                    plan = await PlanAsync(chapter, fixedRoles, roleVoices, knownRoles);
                 }
                 if (plan is null) break;
 
                 foreach (var role in plan.Script.Roles)
                     if (!knownRoles.Contains(role.Name)) knownRoles.Add(role.Name);
 
-                // 角色表先算音色：男角色男声、女角色女声，同性别按年龄挑且尽量不重复；
-                // 自动分配只在本档位里挑（不跨档借音色）；分配结果当章就记进本书映射，
-                // 下一章、下次打开还是同一个音色，手动选过的跨档音色原样保留
-                roleVoices = await _speechSettings.RememberRoleVoicesAsync(_bookId, plan.Roster, ct);
+                // 固定角色沿用保存音色、不参与自动分配；临时角色每章按当前档位、性别与年龄重新分配，
+                // 只在当前章内存里生效，不写入固定表
+                roleVoices = plan.RoleVoices;
+                fixedRoles = plan.FixedRoles;
                 _cloudLines = plan.Lines;
-                Speech.LoadRoster(plan.Roster);
+                Speech.LoadRoster(BuildRoleEntries(plan.Roster, plan.FixedRoles));
                 if (_cloudLines.Length == 0) continue;
 
                 int startLine = 0;
@@ -1061,7 +1110,7 @@ public partial class ReaderViewModel : ObservableObject
                     if (chapter + 1 < chapterCount)
                     {
                         prefetch = PrefetchNextAsync(chapter + 1,
-                            roleVoices, knownRoles.ToArray(), lastLinePlaying.Task);
+                            fixedRoles, roleVoices, knownRoles.ToArray(), lastLinePlaying.Task);
                     }
 
                     bool completed = await cloud.SpeakAsync(_cloudLines, startLine,
@@ -1146,9 +1195,12 @@ public partial class ReaderViewModel : ObservableObject
     /// <summary>换档后刷新角色行与当前句卡片上的跨档后缀（正在读的那一句照常读，不中断）。</summary>
     private void OnTierChanged()
     {
-        Speech.RefreshTierLabels();
+        Speech.OnTierChanged();
         if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
     }
+
+    /// <summary>离开朗读页签或关闭抽屉：收起音色选择子页并清空组内搜索词（规范 v2.7 §3.12 E）。</summary>
+    public void LeaveSpeechPanel() => Speech.OnLeavingPanel();
 
     /// <summary>播放进度变化：更新卡片，并把页码跟到当前句所在页（只前进，不回退重读）。</summary>
     private void OnCloudChanged(object? sender, EventArgs e)
@@ -1161,7 +1213,7 @@ public partial class ReaderViewModel : ObservableObject
         TtsLineIndex = cloud.CurrentIndex;
         TtsLineCount = cloud.LineCount;
         IsTtsPaused = cloud.IsPaused;
-        Speech.SetCurrentSpeaker(line.Speaker);
+        Speech.SetCurrentSpeaker(line.Speaker, cloud.IsPaused);
         _ = FollowLineAsync(cloud.ChapterIndex, line);
     }
 
@@ -1245,17 +1297,33 @@ public partial class ReaderViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
-    /// <summary>改角色音色：写库 + 更新尚未播放的句子（当前句不打断）。</summary>
+    /// <summary>
+    /// 改角色音色（规范 v2.7 §3.12）：旁白写默认音色；固定角色写回本书固定表；
+    /// 临时角色只改当前章内存里的队列，不落库。只影响尚未播放的句子（当前句不打断）。
+    /// </summary>
     public async Task ApplyRoleVoiceAsync(string speaker, string voiceId)
     {
         if (_speechSettings is null) return;
         if (speaker == SpeechScript.NarratorSpeaker)
             await _speechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, voiceId);
-        else
-            await _speechSettings.SetRoleVoiceAsync(_bookId, speaker, voiceId);
+        else if (await _speechSettings.IsFixedRoleAsync(_bookId, speaker))
+            await _speechSettings.SetFixedRoleVoiceAsync(_bookId, speaker, voiceId);
 
         _cloud?.SetVoiceForSpeaker(speaker, voiceId);
-        _messenger.Send(new Messages.Toast("音色已更新，下一句生效"));
+    }
+
+    /// <summary>临时角色设为固定：把角色名与当前显示的音色按本书保存（当前章队列不变）。</summary>
+    public async Task PinFixedRoleAsync(string speaker, string voiceId)
+    {
+        if (_speechSettings is null) return;
+        await _speechSettings.SetFixedRoleVoiceAsync(_bookId, speaker, voiceId);
+    }
+
+    /// <summary>删除固定角色：从本书固定表移除；当前章队列不变，下一章按临时角色重新分配。</summary>
+    public async Task RemoveFixedRoleAsync(string speaker)
+    {
+        if (_speechSettings is null) return;
+        await _speechSettings.RemoveFixedRoleAsync(_bookId, speaker);
     }
 
     /// <summary>试听一个音色：合成一句样例播放，不改变任何映射。正在云端朗读时先停下。</summary>

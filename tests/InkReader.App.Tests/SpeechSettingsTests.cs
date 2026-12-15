@@ -86,23 +86,42 @@ public sealed class SpeechSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task 角色音色按书保存并补上旁白默认()
+    public async Task 固定角色按书保存且顺序稳定并补上旁白默认()
     {
         var (speech, _) = await CreateAsync();
 
-        await speech.SetRoleVoiceAsync(bookId: 42, "林晚", "402000");
-        await speech.SetRoleVoiceAsync(bookId: 42, "沈知白", "403015");
+        await speech.SetFixedRoleVoiceAsync(bookId: 42, "林晚", "402000");
+        await speech.SetFixedRoleVoiceAsync(bookId: 42, "沈知白", "403015");
+        var snapshot = await speech.GetFixedRolesAsync(42);
+
+        Assert.Equal(["林晚", "沈知白"], snapshot.Select(r => r.Speaker).ToArray());
+        Assert.Equal(["402000", "403015"], snapshot.Select(r => r.VoiceId).ToArray());
 
         var map = await speech.GetEffectiveRoleVoicesAsync(42);
         Assert.Equal("402000", map["林晚"]);
         Assert.Equal("403015", map["沈知白"]);
         Assert.Equal(speech.NarratorVoiceId, map[SpeechScript.NarratorSpeaker]);
 
+        // 更新已有固定角色的音色：保持原位置，不追加重复项；旧快照不被改写（供预取校验）
+        await speech.SetFixedRoleVoiceAsync(42, "林晚", "403019");
+        Assert.Equal(["林晚", "沈知白"], snapshot.Select(r => r.Speaker).ToArray());
+        var updated = await speech.GetFixedRolesAsync(42);
+        Assert.Equal(["林晚", "沈知白"], updated.Select(r => r.Speaker).ToArray());
+        Assert.Equal("403019", updated[0].VoiceId);
+
+        // 旁白不参与固定表；角色名按分配器口径归一化（去空白）
+        await speech.SetFixedRoleVoiceAsync(42, SpeechScript.NarratorSpeaker, "403019");
+        await speech.SetFixedRoleVoiceAsync(42, " 阿 福 ", "403015");
+        Assert.DoesNotContain(await speech.GetFixedRolesAsync(42), r => r.Speaker == SpeechScript.NarratorSpeaker);
+        Assert.Contains(await speech.GetFixedRolesAsync(42), r => r.Speaker == "阿福");
+
         // 另一本书不受影响
-        Assert.Empty(await speech.GetRoleVoicesAsync(bookId: 43));
+        Assert.Empty(await speech.GetFixedRolesAsync(43));
 
         var (reloaded, _) = await CreateAsync();
-        Assert.Equal("402000", (await reloaded.GetRoleVoicesAsync(42))["林晚"]);
+        var saved = await reloaded.GetFixedRolesAsync(42);
+        Assert.Equal(["林晚", "沈知白", "阿福"], saved.Select(r => r.Speaker).ToArray());
+        Assert.Equal("403019", saved[0].VoiceId);
     }
 
     [Fact]
@@ -110,42 +129,71 @@ public sealed class SpeechSettingsTests : IDisposable
     {
         var (speech, _) = await CreateAsync();
 
-        await speech.SetRoleVoiceAsync(bookId: 7, "林晚", "已经下架的音色");
+        await speech.SetFixedRoleVoiceAsync(bookId: 7, "林晚", "已经下架的音色");
 
-        Assert.Equal(speech.Catalog.NarratorVoiceId, (await speech.GetRoleVoicesAsync(7))["林晚"]);
+        Assert.Equal(speech.Catalog.NarratorVoiceId, (await speech.GetFixedRolesAsync(7))[0].VoiceId);
     }
 
     [Fact]
-    public async Task 自动分配的音色写回本书映射并且不再改动()
+    public async Task 删除固定角色后不再作为显式映射交给分配器()
     {
         var (speech, _) = await CreateAsync();
+        await speech.SetFixedRoleVoiceAsync(9, "林晚", "403019");
+        await speech.SetFixedRoleVoiceAsync(9, "沈知白", "403016");
+        Assert.True(await speech.IsFixedRoleAsync(9, "林晚"));
 
-        // 第一次朗读：分配器给出音色，这里负责记住
-        var first = await speech.RememberRoleVoicesAsync(9,
-        [
-            new RoleVoice(SpeechScript.NarratorSpeaker, RoleGender.Unknown, speech.NarratorVoiceId),
-            new RoleVoice("林晚", RoleGender.Female, "403019"),
-            new RoleVoice("沈知白", RoleGender.Male, "403016"),
-            new RoleVoice("神秘人", RoleGender.Unknown, speech.NarratorVoiceId),   // 性别未知不记
-        ]);
+        Assert.True(await speech.RemoveFixedRoleAsync(9, "林晚"));
+        Assert.False(await speech.RemoveFixedRoleAsync(9, "林晚"));
+        Assert.False(await speech.IsFixedRoleAsync(9, "林晚"));
+        Assert.True(await speech.IsFixedRoleAsync(9, "沈知白"));
 
-        Assert.Equal("403019", first["林晚"]);
-        Assert.Equal("403016", first["沈知白"]);
-        Assert.False(first.ContainsKey("神秘人"));
+        var effective = await speech.GetEffectiveRoleVoicesAsync(9);
+        Assert.False(effective.ContainsKey("林晚"));
+        Assert.Equal("403016", effective["沈知白"]);
 
-        // 重开程序：映射还在，下一章就算候选变了也不会换音色
         var (reloaded, _) = await CreateAsync();
-        var map = await reloaded.GetRoleVoicesAsync(9);
-        Assert.Equal("403019", map["林晚"]);
-        Assert.Equal("403016", map["沈知白"]);
+        Assert.Equal(["沈知白"], (await reloaded.GetFixedRolesAsync(9)).Select(r => r.Speaker).ToArray());
+    }
 
-        var second = await reloaded.RememberRoleVoicesAsync(9,
-        [
-            new RoleVoice("林晚", RoleGender.Female, "403020"),
-            new RoleVoice("沈知白", RoleGender.Male, "403021"),
-        ]);
-        Assert.Equal("403019", second["林晚"]);   // 已有映射不被覆盖
-        Assert.Equal("403016", second["沈知白"]);
+    [Fact]
+    public async Task 旧映射只把手动选过的角色迁为固定角色()
+    {
+        await _host.Library.SaveSettingAsync(SettingsStore.RoleVoicesKey(5),
+            new[] { "林晚=403019", "沈知白=403016", "周伯=403015" });
+        await _host.Library.SaveSettingAsync(SettingsStore.RoleManualKey(5),
+            new[] { "林晚", "周伯" });
+
+        var (speech, _) = await CreateAsync();
+        var migrated = await speech.GetFixedRolesAsync(5);
+
+        // 只迁手动选过且在旧映射里有效的角色；纯自动分配的不再永久锁定
+        Assert.Equal(["林晚", "周伯"], migrated.Select(r => r.Speaker).ToArray());
+        Assert.Equal(["403019", "403015"], migrated.Select(r => r.VoiceId).ToArray());
+        var storedFixed = await _host.Library.GetSettingAsync<string[]>(SettingsStore.RoleFixedKey(5));
+        Assert.Equal(["林晚=403019", "周伯=403015"], storedFixed ?? []);
+
+        // 固定表键已存在：之后旧映射再变化也不迁移，删掉的固定角色不会被旧数据带回
+        await _host.Library.SaveSettingAsync(SettingsStore.RoleVoicesKey(5),
+            new[] { "林晚=403019", "沈知白=403016", "周伯=403015", "阿福=403015" });
+        await _host.Library.SaveSettingAsync(SettingsStore.RoleManualKey(5),
+            new[] { "林晚", "周伯", "阿福" });
+        var (reloaded, _) = await CreateAsync();
+        Assert.Equal(["林晚", "周伯"], (await reloaded.GetFixedRolesAsync(5)).Select(r => r.Speaker).ToArray());
+    }
+
+    [Fact]
+    public async Task 没有手动记录时旧自动映射不被锁定且写回空固定表()
+    {
+        await _host.Library.SaveSettingAsync(SettingsStore.RoleVoicesKey(6),
+            new[] { "林晚=403019", "沈知白=403016" });
+
+        var (speech, _) = await CreateAsync();
+        var migrated = await speech.GetFixedRolesAsync(6);
+
+        Assert.Empty(migrated);
+        Assert.NotNull(await _host.Library.GetSettingAsync<string[]>(SettingsStore.RoleFixedKey(6)));
+        var effective = await speech.GetEffectiveRoleVoicesAsync(6);
+        Assert.Equal([SpeechScript.NarratorSpeaker], effective.Keys.ToArray());
     }
 
     [Fact]
@@ -258,43 +306,11 @@ public sealed class SpeechSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task 切档后旧档自动分配的音色按新档重挑并写回()
+    public async Task 切档后固定角色保留原音色而临时角色按新档自动分配()
     {
         var (speech, _) = await CreateAsync();
-        await speech.RememberRoleVoicesAsync(9,
-        [
-            new RoleVoice(SpeechScript.NarratorSpeaker, RoleGender.Unknown, speech.NarratorVoiceId),
-            new RoleVoice("林晚", RoleGender.Female, "403019"),   // 超自然 2.0 自动分配
-        ]);
-        Assert.Equal("403019", (await speech.GetRoleVoicesAsync(9))["林晚"]);
+        await speech.SetFixedRoleVoiceAsync(9, "林晚", "403019");   // 超自然 2.0 手动保存
 
-        await speech.SetTierAsync("premium");
-
-        // 旧档自动分配不再作为显式映射锁定，分配器会按当前档位重挑
-        var effective = await speech.GetEffectiveRoleVoicesAsync(9);
-        Assert.False(effective.ContainsKey("林晚"));
-
-        var builder = new SpeechScriptBuilder(speech.Catalog);
-        var script = new SpeechScript(
-            [new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young)],
-            [new SpeechSegment("林晚", "你好。", 0)]);
-        var roster = builder.BuildRoster(script, effective, speech.TierId);
-        var picked = roster.Single(r => r.Speaker == "林晚");
-
-        Assert.Equal("premium", speech.Catalog.TierOf(picked.VoiceId)?.Id);
-
-        var remembered = await speech.RememberRoleVoicesAsync(9, roster);
-        Assert.Equal(picked.VoiceId, remembered["林晚"]);
-
-        var (reloaded, _) = await CreateAsync();
-        Assert.Equal(picked.VoiceId, (await reloaded.GetRoleVoicesAsync(9))["林晚"]);
-    }
-
-    [Fact]
-    public async Task 手动选过的跨档音色切档后原样保留()
-    {
-        var (speech, _) = await CreateAsync();
-        await speech.SetRoleVoiceAsync(9, "林晚", "403019");   // 手动选了超自然 2.0 的音色
         await speech.SetTierAsync("premium");
 
         var effective = await speech.GetEffectiveRoleVoicesAsync(9);
@@ -302,17 +318,19 @@ public sealed class SpeechSettingsTests : IDisposable
 
         var builder = new SpeechScriptBuilder(speech.Catalog);
         var script = new SpeechScript(
-            [new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young)],
-            [new SpeechSegment("林晚", "你好。", 0)]);
+            [
+                new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young),
+                new SpeechRole("沈知白", RoleGender.Male, AgeGroup.Middle),
+            ],
+            [new SpeechSegment("林晚", "你好。", 0), new SpeechSegment("沈知白", "嗯。", 4)]);
         var roster = builder.BuildRoster(script, effective, speech.TierId);
-        Assert.Equal("403019", roster.Single(r => r.Speaker == "林晚").VoiceId);
 
-        await speech.RememberRoleVoicesAsync(9, roster);
+        Assert.Equal("403019", roster.Single(r => r.Speaker == "林晚").VoiceId);   // 固定角色原样保留
+        Assert.False(effective.ContainsKey("沈知白"));                             // 临时角色不进显式映射
+        Assert.Equal("premium", speech.Catalog.TierOf(roster.Single(r => r.Speaker == "沈知白").VoiceId)?.Id);
 
         var (reloaded, _) = await CreateAsync();
-        var map = await reloaded.GetRoleVoicesAsync(9);
-        Assert.Equal("403019", map["林晚"]);
-        Assert.Equal("403019", (await reloaded.GetEffectiveRoleVoicesAsync(9))["林晚"]);
+        Assert.Equal("403019", (await reloaded.GetFixedRolesAsync(9))[0].VoiceId);
     }
 
     public void Dispose() => _host.Dispose();

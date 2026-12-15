@@ -125,7 +125,11 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private bool _isDrawerOpen;
 
-    partial void OnIsDrawerOpenChanged(bool value) => NotifyTabs();
+    partial void OnIsDrawerOpenChanged(bool value)
+    {
+        if (!value && _tab == DrawerTab.Tts) Reader.LeaveSpeechPanel();
+        NotifyTabs();
+    }
 
     public bool IsTocTab => IsDrawerOpen && _tab == DrawerTab.Toc;
     public bool IsBookmarksTab => IsDrawerOpen && _tab == DrawerTab.Bookmarks;
@@ -155,6 +159,7 @@ public partial class ShellViewModel : ObservableObject
     private void SetTab(DrawerTab tab)
     {
         if (tab == _tab) return;
+        if (_tab == DrawerTab.Tts) Reader.LeaveSpeechPanel();
         _tab = tab;
         Settings.CloseSubPage();
         NotifyTabs();

@@ -13,6 +13,7 @@ using InkReader.App.Services.Speech;
 using InkReader.App.Text;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
+using InkReader.App.ViewModels.Speech;
 using InkReader.Core.Settings;
 using InkReader.Speech;
 using InkReader.Data.Services;
@@ -324,8 +325,9 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     }
 
     /// <summary>
-    /// 朗读页签（规范 v2.4 §3.8 / §3.9）：5 个页签单行不截断、播放态结构完整、
-    /// 音色就地展开、未配置密钥时可去设置。播放态用视图模型属性模拟，不联网、不出声。
+    /// 朗读页签（规范 v2.7 §3.12）：5 个页签单行不截断、三张角色面板与固定高 176 / 组内搜索 /
+    /// 固定与删除 / 音色选择子页（与设置共用的选择器固定高 240）/ 未配置密钥时可去设置。
+    /// 播放态用视图模型属性模拟，不联网、不出声；固定表的改动用临时库，结束后恢复。
     /// </summary>
     private async Task DumpTtsPanelAsync(string dir)
     {
@@ -347,18 +349,21 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
         // ② 未开始：显示「开始朗读」，还没有角色
         bool idle = panel.SpeechStartButton.Visibility == Visibility.Visible
-                    && panel.SpeechRoleList.Items.Count == 0;
-        lines.Add($"② 未开始: 开始按钮={panel.SpeechStartButton.Visibility} 角色数={panel.SpeechRoleList.Items.Count} {(idle ? "OK" : "FAIL")}");
+                    && !Reader.Speech.HasRoles
+                    && Reader.Speech.FixedGroup.Total == 0
+                    && Reader.Speech.TempGroup.Total == 0;
+        lines.Add($"② 未开始: 开始按钮={panel.SpeechStartButton.Visibility} 有角色={Reader.Speech.HasRoles} {(idle ? "OK" : "FAIL")}");
         Snap(dir, "14-drawer-tts-idle.png");
 
-        // ③ 播放态（模拟）：卡片 / 控制行 / 语速 / 角色列表 + 就地展开的音色选择器
+        // ③ 播放态（模拟）：三张角色面板（旁白 / 固定角色 / 临时角色）+ 固定高 176 + 搜索 + 固定操作
         var catalog = Reader.Speech.Catalog;
         await Settings.SpeechSettings!.SetModeAsync(TtsReadMode.Cloud);
         Reader.Speech.LoadRoster(
         [
-            new RoleVoice(SpeechScript.NarratorSpeaker, RoleGender.Unknown, catalog.NarratorVoiceId),
-            new RoleVoice("林晚", RoleGender.Female, "403019"),
-            new RoleVoice("沈知白", RoleGender.Male, "402002"),
+            new SpeechRoleEntry(SpeechScript.NarratorSpeaker, RoleGender.Unknown, catalog.NarratorVoiceId, IsFixed: false, IsPresent: true),
+            new SpeechRoleEntry("林晚", RoleGender.Female, "403019", IsFixed: false, IsPresent: true),
+            new SpeechRoleEntry("沈知白", RoleGender.Male, "402002", IsFixed: true, IsPresent: true),
+            new SpeechRoleEntry("周伯", RoleGender.Unknown, catalog.NarratorVoiceId, IsFixed: true, IsPresent: false),
         ]);
         Reader.Speech.SetCurrentSpeaker("林晚");
         Reader.IsTtsActive = true;
@@ -369,28 +374,62 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Reader.TtsLineCount = 4;
         await Task.Delay(250);
 
-        var role = Reader.Speech.Roles[1];
-        Reader.Speech.TogglePickerCommand.Execute(role);
-        await Task.Delay(350);
+        var tempRole = Reader.Speech.TempGroup.Present[0];
+        bool panelsOk = Reader.Speech.HasRoles
+                        && Reader.Speech.Narrator is not null
+                        && Reader.Speech.FixedGroup.Present.Count == 1
+                        && Reader.Speech.FixedGroup.Missing.Count == 1
+                        && Reader.Speech.TempGroup.Present.Count == 1
+                        && panel.SpeechFixedDivider.Visibility == Visibility.Visible
+                        && panel.SpeechFixedCountLabel.Text == "2"
+                        && panel.SpeechTempCountLabel.Text == "1"
+                        && tempRole.IsCurrent
+                        && panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
+        bool heightsOk = Math.Abs(panel.SpeechFixedListScroller.ActualHeight - 176) < 1.5
+                         && Math.Abs(panel.SpeechTempListScroller.ActualHeight - 176) < 1.5;
+        lines.Add($"③ 角色面板: 固定出场={Reader.Speech.FixedGroup.Present.Count} 未出场={Reader.Speech.FixedGroup.Missing.Count} "
+                  + $"临时={Reader.Speech.TempGroup.Present.Count} 计数={panel.SpeechFixedCountLabel.Text}/{panel.SpeechTempCountLabel.Text} "
+                  + $"当前角色={tempRole.IsCurrent} 列表高={panel.SpeechFixedListScroller.ActualHeight:0}/{panel.SpeechTempListScroller.ActualHeight:0} "
+                  + $"{(panelsOk && heightsOk ? "OK" : "FAIL")}");
 
-        bool stageOk = panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
-        bool rowsOk = panel.SpeechRoleList.Items.Count == 3 && role.IsCurrent;
-        int expectedOptions = catalog.VoicesIn(catalog.ResolveTierId(Settings.SpeechSettings!.TierId)).Count;
-        bool pickerOk = role.IsExpanded && role.Picker.IsOpen
-                        && role.Picker.Options.Count == expectedOptions
-                        && role.Picker.TierChips.Count == catalog.Tiers.Count + 1
-                        && role.Picker.Options.Count(o => o.IsCurrent) == 1;
+        // 组内搜索：只筛本组、计数变「命中 / 总数」、无命中给文案且高度不变、清空恢复
+        Reader.Speech.FixedGroup.Query = "沈";
+        await Task.Delay(120);
+        string searchCount = panel.SpeechFixedCountLabel.Text;
+        bool searchOk = Reader.Speech.FixedGroup.Present.Count == 1
+                        && Reader.Speech.FixedGroup.Missing.Count == 0
+                        && searchCount == "1 / 2"
+                        && panel.SpeechFixedDivider.Visibility != Visibility.Visible
+                        && (panel.SpeechFixedPresentList.Tag as string) == "沈";
+        Reader.Speech.FixedGroup.Query = "无此人";
+        await Task.Delay(120);
+        bool noMatchOk = Reader.Speech.FixedGroup.ShowEmpty
+                         && panel.SpeechFixedEmpty.Visibility == Visibility.Visible
+                         && panel.SpeechFixedEmpty.Text == "没有匹配的固定角色"
+                         && Math.Abs(panel.SpeechFixedListScroller.ActualHeight - 176) < 1.5;
+        Reader.Speech.FixedGroup.Query = string.Empty;
+        await Task.Delay(120);
+        lines.Add($"④ 组内搜索: 命中计数={searchCount} 无命中={panel.SpeechFixedEmpty.Text} "
+                  + $"搜索联动={(searchOk && noMatchOk ? "OK" : "FAIL")}");
 
-        // 音色选择器固定高 240（6 项）：音色再多、筛选或空态都不让整页顶长
-        // 模板里现在还有档位胶囊那一组 ItemsControl，所以从选择器控件本身读列表的滚动容器
-        var pickerRow = panel.SpeechRoleList.ItemContainerGenerator.ContainerFromIndex(1);
-        var pickerView = FindDescendant<VoicePickerView>(pickerRow);
-        double pickerHeight = pickerView?.VoiceListScroller.ActualHeight ?? 0;
-        bool pickerHeightOk = Math.Abs(pickerHeight - 240) < 1.5;
-        lines.Add($"③ 播放态: 状态行=\"{panel.SpeechStageLabel.Text}\" 角色数={panel.SpeechRoleList.Items.Count} "
-                  + $"当前角色={role.IsCurrent} 可选音色={role.Picker.Options.Count} "
-                  + $"列表高={pickerHeight:0} {(pickerHeightOk ? "OK" : "FAIL")} "
-                  + $"{(stageOk && rowsOk && pickerOk ? "OK" : "FAIL")}");
+        // 固定 / 删除固定：临时角色移入固定组出场段，删除后落回临时组
+        await Reader.Speech.ToggleFixedCommand.ExecuteAsync(tempRole);
+        await Task.Delay(150);
+        bool pinOk = tempRole.IsFixed
+                     && Reader.Speech.FixedGroup.Present.Count == 2
+                     && Reader.Speech.FixedGroup.Missing.Count == 1
+                     && Reader.Speech.FixedGroup.CountText == "3"
+                     && Reader.Speech.TempGroup.Total == 0
+                     && Reader.Speech.TempGroup.EmptyText == "本章角色都已设为固定。"
+                     && tempRole.PinTooltip == "删除固定角色";
+        await Reader.Speech.ToggleFixedCommand.ExecuteAsync(tempRole);
+        await Task.Delay(150);
+        bool unpinOk = !tempRole.IsFixed
+                       && Reader.Speech.FixedGroup.Total == 2
+                       && Reader.Speech.TempGroup.Total == 1
+                       && tempRole.PinTooltip == "设为固定角色";
+        lines.Add($"⑤ 固定/删除: 设为固定={Reader.Speech.FixedGroup.Total} 删除后临时={Reader.Speech.TempGroup.Total} "
+                  + $"{(pinOk && unpinOk ? "OK" : "FAIL")}");
         Snap(dir, "14b-drawer-tts-playing.png");
 
         SetThemeForProbe("夜间");
@@ -399,16 +438,48 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         SetThemeForProbe("纸白");
         await Task.Delay(250);
 
-        // ④ 未配置密钥：走一次真实的「开始朗读」，应出提示条与「打开设置」，不启动播放
+        // ⑥ 音色选择子页：与角色列表互斥、共用选择器固定高 240、选定自动返回并只改本章临时音色
+        Reader.Speech.OpenRolePickerCommand.Execute(tempRole);
+        await Task.Delay(350);
+        int expectedOptions = catalog.VoicesIn(catalog.ResolveTierId(Settings.SpeechSettings!.TierId)).Count;
+        var picker = panel.SpeechPickPicker;
+        bool pickOpen = Reader.Speech.IsPickingVoice
+                        && panel.SpeechHomeScroll.Visibility != Visibility.Visible
+                        && panel.SpeechPickScroll.Visibility == Visibility.Visible
+                        && panel.SpeechPickName.Text == "林晚"
+                        && panel.SpeechPickSub.Text == $"临时角色 · 当前 {Reader.Speech.VoiceLabel(tempRole.VoiceId)}"
+                        && panel.SpeechPickNote.Text.StartsWith("选定音色后自动返回角色列表")
+                        && Reader.Speech.Picker.Options.Count == expectedOptions
+                        && Reader.Speech.Picker.TierChips.Count == catalog.Tiers.Count + 1
+                        && Reader.Speech.Picker.Options.Count(o => o.IsCurrent) == 1
+                        && Math.Abs(picker.VoiceListScroller.ActualHeight - 240) < 1.5;
+        lines.Add($"⑥ 选择子页: 列表页可见={panel.SpeechHomeScroll.Visibility} 子页可见={panel.SpeechPickScroll.Visibility} "
+                  + $"角色={panel.SpeechPickName.Text} 副行=\"{panel.SpeechPickSub.Text}\" 可选音色={Reader.Speech.Picker.Options.Count} "
+                  + $"列表高={picker.VoiceListScroller.ActualHeight:0} {(pickOpen ? "OK" : "FAIL")}");
+        Snap(dir, "14e-drawer-tts-pick.png");
+
+        var picked = Reader.Speech.Picker.Options.First(o => !o.IsCurrent);
+        Reader.Speech.Picker.SelectCommand.Execute(picked);
+        await Task.Delay(300);
+        bool pickSelectOk = !Reader.Speech.IsPickingVoice
+                            && panel.SpeechHomeScroll.Visibility == Visibility.Visible
+                            && panel.SpeechPickScroll.Visibility != Visibility.Visible
+                            && tempRole.VoiceId == picked.Id
+                            && Reader.Speech.TempGroup.Present.Count == 1;
+        lines.Add($"⑦ 选定音色: 临时角色音色={tempRole.VoiceId} 期望={picked.Id} 返回列表={panel.SpeechHomeScroll.Visibility} "
+                  + $"{(pickSelectOk ? "OK" : "FAIL")}");
+
+        // ⑧ 未配置密钥：走一次真实的「开始朗读」，应出提示条与「打开设置」，不启动播放
         Reader.IsTtsActive = false;
         Reader.Speech.Clear();
+        await Task.Delay(120);
         await Reader.ToggleTtsCommand.ExecuteAsync(null);
         await Task.Delay(350);
         bool nokeyOk = Reader.HasSpeechError
                        && Reader.SpeechErrorCanOpenSettings
                        && panel.SpeechSettingsButton.Visibility == Visibility.Visible
                        && !Reader.IsTtsActive;
-        lines.Add($"④ 未配置: HasError={Reader.HasSpeechError} 可去设置={Reader.SpeechErrorCanOpenSettings} "
+        lines.Add($"⑧ 未配置: HasError={Reader.HasSpeechError} 可去设置={Reader.SpeechErrorCanOpenSettings} "
                   + $"按钮={panel.SpeechSettingsButton.Visibility} 播放中={Reader.IsTtsActive} "
                   + $"{(nokeyOk ? "OK" : "FAIL")}");
         Snap(dir, "14d-drawer-tts-nokey.png");

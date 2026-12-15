@@ -32,7 +32,7 @@ public static class AiServicePresets
 }
 
 /// <summary>
-/// 朗读相关设置的读写门面：朗读方式、在线服务与密钥、默认音色、每本书的角色映射。
+/// 朗读相关设置的读写门面：朗读方式、在线服务与密钥、默认音色、每本书的固定角色表。
 /// 密钥只以 DPAPI 密文落盘；明文仅在本对象里保留一份，用于签名。
 /// </summary>
 public sealed class SpeechSettingsStore
@@ -41,8 +41,7 @@ public sealed class SpeechSettingsStore
     private readonly Data.Services.LibraryService _library;
     private readonly SecretProtector _protector = new();
     private readonly Func<SpeechServices>? _servicesFactory;
-    private readonly Dictionary<long, Dictionary<string, string>> _roleCache = [];
-    private readonly Dictionary<long, HashSet<string>> _manualCache = [];
+    private readonly Dictionary<long, List<FixedRoleVoice>> _fixedCache = [];
 
     public SpeechSettingsStore(
         SettingsStore store,
@@ -246,167 +245,132 @@ public sealed class SpeechSettingsStore
         return new TierSwitchResult(next, replaced, kept);
     }
 
-    // ---- 每本书的角色 → 音色 ----
+    // ---- 每本书的固定角色表 ----
 
-    public async Task<IReadOnlyDictionary<string, string>> GetRoleVoicesAsync(long bookId, CancellationToken ct = default)
+    /// <summary>
+    /// 一本书里用户显式保存的固定角色（角色名已归一化，音色 Id 已校验），按加入顺序排列。
+    /// 只有「设为固定」与「给固定角色改音色」写入，「删除固定角色」移除；临时角色只在章节内存里，不落库。
+    /// </summary>
+    public async Task<IReadOnlyList<FixedRoleVoice>> GetFixedRolesAsync(long bookId, CancellationToken ct = default)
     {
-        if (_roleCache.TryGetValue(bookId, out var cached)) return cached;
+        if (_fixedCache.TryGetValue(bookId, out var cached)) return cached;
 
-        string[] rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleVoicesKey(bookId), ct)
-                        ?? [];
+        string[]? rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleFixedKey(bookId), ct);
+        List<FixedRoleVoice> list;
+        if (rows is null)
+        {
+            // 固定表键不存在 = 旧版本数据：只把旧映射里手动选过音色的角色迁成固定角色，
+            // 纯自动分配留下的映射不再永久锁定；迁移完写回空表 / 迁移结果作为一次性标记。
+            list = await MigrateLegacyRolesAsync(bookId, ct);
+            await SaveFixedRolesAsync(bookId, list, ct);
+        }
+        else
+        {
+            list = ParseFixedRoles(rows);
+            _fixedCache[bookId] = list;
+        }
+        return list;
+    }
+
+    /// <summary>该角色在本书固定表里吗（角色名按分配器口径归一化）。</summary>
+    public async Task<bool> IsFixedRoleAsync(long bookId, string role, CancellationToken ct = default)
+    {
+        string name = SpeechScriptBuilder.Normalize(role);
+        if (name.Length == 0) return false;
+        return (await GetFixedRolesAsync(bookId, ct)).Any(r => r.Speaker == name);
+    }
+
+    /// <summary>设为固定 / 给固定角色改音色：新增时追加到固定表末尾，已存在时只更新音色、保持位置。</summary>
+    public async Task SetFixedRoleVoiceAsync(long bookId, string role, string voiceId, CancellationToken ct = default)
+    {
+        string name = SpeechScriptBuilder.Normalize(role);
+        if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) return;
+
+        var list = new List<FixedRoleVoice>(await GetFixedRolesAsync(bookId, ct));
+        string coerced = Catalog.Coerce(voiceId);
+        int index = list.FindIndex(r => r.Speaker == name);
+        if (index >= 0)
+            list[index] = new FixedRoleVoice(name, coerced);
+        else
+            list.Add(new FixedRoleVoice(name, coerced));
+        await SaveFixedRolesAsync(bookId, list, ct);
+    }
+
+    /// <summary>删除固定角色及其保存音色。返回是否真的移除了。</summary>
+    public async Task<bool> RemoveFixedRoleAsync(long bookId, string role, CancellationToken ct = default)
+    {
+        string name = SpeechScriptBuilder.Normalize(role);
+        if (name.Length == 0) return false;
+
+        var list = new List<FixedRoleVoice>(await GetFixedRolesAsync(bookId, ct));
+        if (list.RemoveAll(r => r.Speaker == name) == 0) return false;
+        await SaveFixedRolesAsync(bookId, list, ct);
+        return true;
+    }
+
+    /// <summary>
+    /// 交给分配器 / 预取快照的显式映射：固定角色原样保留（含跨档音色），再补上旁白的默认音色。
+    /// 临时角色不在这里，由 <see cref="InkReader.Speech.RoleVoiceAssigner"/> 按当前档位、性别与年龄分配。
+    /// </summary>
+    public async Task<Dictionary<string, string>> GetEffectiveRoleVoicesAsync(long bookId, CancellationToken ct = default)
+    {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var role in await GetFixedRolesAsync(bookId, ct))
+            map[role.Speaker] = role.VoiceId;
+        map[SpeechScript.NarratorSpeaker] = NarratorVoiceId;
+        return map;
+    }
+
+    private List<FixedRoleVoice> ParseFixedRoles(IEnumerable<string> rows)
+    {
+        var list = new List<FixedRoleVoice>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string row in rows)
         {
             int split = row.IndexOf('=');
             if (split <= 0 || split == row.Length - 1) continue;
-            string role = SpeechScriptBuilder.Normalize(row[..split]);
+            string name = SpeechScriptBuilder.Normalize(row[..split]);
             string voiceId = row[(split + 1)..].Trim();
-            if (role.Length > 0 && Catalog.Find(voiceId) is not null)
-                map[role] = voiceId;
-        }
-        _roleCache[bookId] = map;
-        return map;
-    }
-
-    /// <summary>手动选过音色的角色集合；旧数据没有这份记录时视为自动分配，切档后可重挑。</summary>
-    private async Task<HashSet<string>> GetManualRolesAsync(long bookId, CancellationToken ct = default)
-    {
-        if (_manualCache.TryGetValue(bookId, out var cached)) return cached;
-
-        string[] rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleManualKey(bookId), ct)
-                        ?? [];
-        var set = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string row in rows)
-        {
-            string name = SpeechScriptBuilder.Normalize(row);
-            if (name.Length > 0) set.Add(name);
-        }
-        _manualCache[bookId] = set;
-        return set;
-    }
-
-    private async Task SaveManualRolesAsync(long bookId, HashSet<string> manual, CancellationToken ct)
-    {
-        _manualCache[bookId] = manual;
-        await _library.SaveSettingAsync(SettingsStore.RoleManualKey(bookId), manual.ToArray(), ct);
-    }
-
-    /// <summary>
-    /// 筛出可以当显式映射交给分配器的角色：手动选过的一律保留（跨档也不动）；
-    /// 自动分配、但音色属于其他档位的映射不再锁死，留给分配器在当前所选档位里重挑。
-    /// </summary>
-    private Dictionary<string, string> FilterForCurrentTier(
-        IReadOnlyDictionary<string, string> map, HashSet<string> manual)
-    {
-        var effective = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (role, voiceId) in map)
-        {
-            if (manual.Contains(role))
-            {
-                effective[role] = voiceId;
-                continue;
-            }
-            if (Catalog.TierOf(voiceId) is { } tier
-                && !string.Equals(tier.Id, TierId, StringComparison.Ordinal))
-                continue;
-            effective[role] = voiceId;
-        }
-        return effective;
-    }
-
-    public async Task SetRoleVoiceAsync(long bookId, string role, string? voiceId, CancellationToken ct = default)
-    {
-        string name = SpeechScriptBuilder.Normalize(role);
-        if (name.Length == 0) return;
-
-        var map = new Dictionary<string, string>(
-            await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
-        var manual = new HashSet<string>(await GetManualRolesAsync(bookId, ct), StringComparer.Ordinal);
-        if (voiceId is null)
-        {
-            map.Remove(name);
-            manual.Remove(name);
-        }
-        else
-        {
-            map[name] = Catalog.Coerce(voiceId);
-            manual.Add(name);
-        }
-
-        _roleCache[bookId] = map;
-        await _library.SaveSettingAsync(
-            SettingsStore.RoleVoicesKey(bookId),
-            map.Select(kv => $"{kv.Key}={kv.Value}").ToArray(),
-            ct);
-        await SaveManualRolesAsync(bookId, manual, ct);
-    }
-
-    /// <summary>本书映射 + 旁白（映射里可能没有旁白，用设置里的默认值补上）。</summary>
-    public async Task<Dictionary<string, string>> GetEffectiveRoleVoicesAsync(long bookId, CancellationToken ct = default)
-    {
-        var map = new Dictionary<string, string>(
-            await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
-        var effective = FilterForCurrentTier(map, await GetManualRolesAsync(bookId, ct));
-        effective.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
-        return effective;
-    }
-
-    /// <summary>
-    /// 把自动分配出来的音色记进本书映射，并返回合并后的映射（含旁白）。
-    ///
-    /// 记下来是为了稳定：同一本书里一个角色第一次被分配到某个音色后，换章、重启都还是它，
-    /// 不会因为下一章多了几个角色就被挤到别的音色上。性别未知的角色不记（这次只是落回旁白音色，
-    /// 后面的章节判断出性别后还要重新分配）。用户事后在朗读页签里改，走的是同一条映射，直接覆盖。
-    ///
-    /// 音色档位是「优先来源」：当前所选档位的音色优先进入自动分配；旧版本自动分配落到其他档位的
-    /// 映射不再锁死，切档后按新档位的重挑结果覆盖（手动选过的跨档音色仍原样保留）。
-    /// </summary>
-    public async Task<IReadOnlyDictionary<string, string>> RememberRoleVoicesAsync(
-        long bookId,
-        IReadOnlyList<RoleVoice> roster,
-        CancellationToken ct = default)
-    {
-        var map = new Dictionary<string, string>(
-            await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
-        var manual = await GetManualRolesAsync(bookId, ct);
-        bool changed = false;
-        foreach (var role in roster)
-        {
-            string name = SpeechScriptBuilder.Normalize(role.Speaker);
             if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) continue;
-            if (manual.Contains(name)) continue;
-            if (role.Gender == RoleGender.Unknown) continue;
-            if (Catalog.Find(role.VoiceId) is null) continue;
-
-            if (!map.TryGetValue(name, out var existing))
-            {
-                map[name] = role.VoiceId;
-                changed = true;
-                continue;
-            }
-            if (string.Equals(existing, role.VoiceId, StringComparison.Ordinal)) continue;
-
-            // 旧档自动分配的映射：跟随当前档位换成重挑后的音色；本档已有映射保持不动
-            if (Catalog.TierOf(existing) is { } oldTier
-                && !string.Equals(oldTier.Id, TierId, StringComparison.Ordinal))
-            {
-                map[name] = role.VoiceId;
-                changed = true;
-            }
+            if (Catalog.Find(voiceId) is null) continue;
+            if (!seen.Add(name)) continue;
+            list.Add(new FixedRoleVoice(name, voiceId));
         }
+        return list;
+    }
 
-        if (changed)
+    private async Task<List<FixedRoleVoice>> MigrateLegacyRolesAsync(long bookId, CancellationToken ct)
+    {
+        string[] legacyRows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleVoicesKey(bookId), ct) ?? [];
+        string[] manualRows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleManualKey(bookId), ct) ?? [];
+        var manual = new HashSet<string>(
+            manualRows.Select(SpeechScriptBuilder.Normalize).Where(n => n.Length > 0),
+            StringComparer.Ordinal);
+        var migrated = new List<FixedRoleVoice>();
+        if (manual.Count == 0) return migrated;
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string row in legacyRows)
         {
-            _roleCache[bookId] = map;
-            await _library.SaveSettingAsync(
-                SettingsStore.RoleVoicesKey(bookId),
-                map.Select(kv => $"{kv.Key}={kv.Value}").ToArray(),
-                ct);
+            int split = row.IndexOf('=');
+            if (split <= 0 || split == row.Length - 1) continue;
+            string name = SpeechScriptBuilder.Normalize(row[..split]);
+            string voiceId = row[(split + 1)..].Trim();
+            if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) continue;
+            if (!manual.Contains(name) || !seen.Add(name)) continue;
+            if (Catalog.Find(voiceId) is null) continue;
+            migrated.Add(new FixedRoleVoice(name, voiceId));
         }
+        return migrated;
+    }
 
-        var effective = FilterForCurrentTier(map, manual);
-        effective.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
-        return effective;
+    private async Task SaveFixedRolesAsync(long bookId, List<FixedRoleVoice> list, CancellationToken ct)
+    {
+        _fixedCache[bookId] = list;
+        await _library.SaveSettingAsync(
+            SettingsStore.RoleFixedKey(bookId),
+            list.Select(r => $"{r.Speaker}={r.VoiceId}").ToArray(),
+            ct);
     }
 
     // ---- 平台实例 ----
@@ -469,3 +433,6 @@ public static class SpeechPaths
         }
     }
 }
+
+/// <summary>一本书的固定角色：归一化后的角色名与保存的音色 Id。</summary>
+public sealed record FixedRoleVoice(string Speaker, string VoiceId);

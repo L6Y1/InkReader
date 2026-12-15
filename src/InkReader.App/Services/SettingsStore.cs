@@ -38,14 +38,19 @@ public sealed class SettingsStore : IAsyncDisposable
     /// <summary>音色档位（规范 v2.6 §3.11）：缺省为超自然 2.0，与升级前的行为一致。</summary>
     public const string KeyTtsTier = "reader.tts_tier";
 
-    /// <summary>每本书的角色 → 音色映射（string[]，每项「角色=音色Id」）。</summary>
+    /// <summary>旧版每本书的角色 → 音色映射（string[]，每项「角色=音色Id」）。仅用于迁入固定角色表。</summary>
     public static string RoleVoicesKey(long bookId) => $"tts.roles.{bookId}";
 
     /// <summary>
-    /// 每本书在朗读页签里手动选过音色的角色名（string[]）。
-    /// 手动选过的跨档音色切档后原样保留；不在这里的映射视为自动分配，切档后按当前档位重挑。
+    /// 每本书在朗读页签里手动选过音色的角色名（string[]）。仅用于从旧版本一次性迁入固定角色表。
     /// </summary>
     public static string RoleManualKey(long bookId) => $"tts.roles.manual.{bookId}";
+
+    /// <summary>
+    /// 每本书的固定角色表（string[]，每项「角色=音色Id」，保持加入顺序）。
+    /// 仅由「设为固定」「给固定角色改音色」写入，「删除固定角色」移除；临时角色不落库。
+    /// </summary>
+    public static string RoleFixedKey(long bookId) => $"tts.roles.fixed.{bookId}";
 
     public const string KeyPageHeader = "page.header";
     public const string KeyPageFooter = "page.footer";
