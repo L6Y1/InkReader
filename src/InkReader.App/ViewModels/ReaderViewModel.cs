@@ -72,7 +72,11 @@ public partial class ReaderViewModel : ObservableObject
         Speech = new SpeechPanelViewModel(this, speechSettings);
         _isCloudMode = speechSettings?.Mode == TtsReadMode.Cloud;
         if (speechSettings is not null)
+        {
             speechSettings.ModeChanged += (_, _) => IsCloudMode = speechSettings.Mode == TtsReadMode.Cloud;
+            // 换档只影响「显示上是否带跨档后缀」与之后的新角色自动分配，不打断正在进行的朗读
+            speechSettings.TierChanged += (_, _) => OnTierChanged();
+        }
 
         _progressTimer = new DispatcherTimer { Interval = ProgressSaveDelay };
         _progressTimer.Tick += OnProgressTimerTick;
@@ -914,8 +918,9 @@ public partial class ReaderViewModel : ObservableObject
                     if (!knownRoles.Contains(role.Name)) knownRoles.Add(role.Name);
 
                 // 角色表先算音色：男角色男声、女角色女声，同性别按年龄挑且尽量不重复；
-                // 分配结果当章就记进本书映射，下一章、下次打开还是同一个音色
-                var roster = builder.BuildRoster(script, roleVoices);
+                // 自动分配只在本档位里挑（不跨档借音色）；分配结果当章就记进本书映射，
+                // 下一章、下次打开还是同一个音色，手动选过的跨档音色原样保留
+                var roster = builder.BuildRoster(script, roleVoices, _speechSettings.TierId);
                 roleVoices = await _speechSettings.RememberRoleVoicesAsync(_bookId, roster, ct);
                 _cloudLines = builder.Build(script, roster).ToArray();
                 Speech.LoadRoster(roster);
@@ -1005,13 +1010,20 @@ public partial class ReaderViewModel : ObservableObject
         return Math.Min(reached, lines.Count);
     }
 
+    /// <summary>换档后刷新角色行与当前句卡片上的跨档后缀（正在读的那一句照常读，不中断）。</summary>
+    private void OnTierChanged()
+    {
+        Speech.RefreshTierLabels();
+        if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
+    }
+
     /// <summary>播放进度变化：更新卡片，并把页码跟到当前句所在页（只前进，不回退重读）。</summary>
     private void OnCloudChanged(object? sender, EventArgs e)
     {
         if (_cloud is not { CurrentLine: { } line } cloud) return;
 
         TtsSpeaker = line.Speaker;
-        TtsVoiceName = Speech.Catalog.NameOf(line.VoiceId);
+        TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
         TtsLinePreview = line.Text.Length <= 40 ? line.Text : line.Text[..40] + "…";
         TtsLineIndex = cloud.CurrentIndex;
         TtsLineCount = cloud.LineCount;
@@ -1177,11 +1189,14 @@ public partial class ReaderViewModel : ObservableObject
         _cloudCts?.Cancel();
         _cloudCts = null;
 
-        if (_cloud is not null)
+        // 先摘下引用再用局部变量操作：播放循环的 finally 可能在另一条线程上把它置空，
+        // 直接读字段会在判空与调用之间被抢走（测试里没有 UI 同步上下文时必现）
+        var cloud = _cloud;
+        _cloud = null;
+        if (cloud is not null)
         {
-            _cloud.Changed -= OnCloudChanged;
-            _cloud.Stop();
-            _cloud = null;
+            cloud.Changed -= OnCloudChanged;
+            cloud.Stop();
         }
 
         _ttsActive = false;

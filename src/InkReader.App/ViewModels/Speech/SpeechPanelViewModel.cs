@@ -73,13 +73,31 @@ public partial class SpeechPanelViewModel : ObservableObject
 
     public string ProviderName => Catalog.ProviderName;
 
-    /// <summary>状态行右侧的平台与采样率角标（音色目录只由平台提供，这里取显示名）。</summary>
+    /// <summary>
+    /// 状态行右侧的平台与采样率角标（规范 v2.6 §3.11 C）：角色可以跨档，
+    /// 角标不再替整张角色表报一个档位，只报平台与采样率，如「腾讯云 · 24k」。
+    /// </summary>
     public string ProviderBadge
     {
         get
         {
-            string shortName = Catalog.ProviderName.Split('·').LastOrDefault()?.Trim() ?? Catalog.ProviderName;
+            string shortName = Catalog.ProviderName.Split('·')[0].Trim();
+            if (shortName.Length == 0) shortName = Catalog.ProviderName;
             return $"{shortName} · 24k";
+        }
+    }
+
+    /// <summary>界面显示的音色名：跨档时带「 · 档位短名」，同档原名。</summary>
+    public string VoiceLabel(string? voiceId)
+        => _settings is not null ? _settings.VoiceLabel(voiceId) : Catalog.NameOf(voiceId);
+
+    /// <summary>档位切换后刷新所有角色行的跨档后缀（音色本身不变）。</summary>
+    public void RefreshTierLabels()
+    {
+        foreach (var role in Roles)
+        {
+            role.VoiceName = VoiceLabel(role.VoiceId);
+            role.Picker.SetCurrent(role.VoiceId);
         }
     }
 
@@ -94,7 +112,7 @@ public partial class SpeechPanelViewModel : ObservableObject
             Speaker = r.Speaker,
             Gender = r.Gender,
             VoiceId = r.VoiceId,
-            VoiceName = Catalog.NameOf(r.VoiceId),
+            VoiceName = VoiceLabel(r.VoiceId),
             IsCurrent = r.Speaker == current,
             IsExpanded = r.Speaker == expanded,
             Picker = new VoicePickerViewModel(Catalog),
@@ -121,7 +139,7 @@ public partial class SpeechPanelViewModel : ObservableObject
         var role = Roles.FirstOrDefault(r => r.Speaker == speaker);
         if (role is null) return;
         role.VoiceId = voiceId;
-        role.VoiceName = Catalog.NameOf(voiceId);
+        role.VoiceName = VoiceLabel(voiceId);
         role.Picker.SetCurrent(voiceId);
     }
 
@@ -154,7 +172,8 @@ public partial class SpeechPanelViewModel : ObservableObject
         => role.Picker.Open(
             role.VoiceId,
             voiceId => _ = ApplyVoiceAsync(role, voiceId),
-            voiceId => _ = _reader.TrialVoiceAsync(voiceId));
+            voiceId => _ = _reader.TrialVoiceAsync(voiceId),
+            _settings?.TierId);
 
     private async Task ApplyVoiceAsync(RoleVoiceVm role, string voiceId)
     {

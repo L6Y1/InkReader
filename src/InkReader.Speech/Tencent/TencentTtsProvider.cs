@@ -53,6 +53,8 @@ public sealed class TencentTtsProvider : ITtsProvider
                 "还没有填写腾讯云密钥，请到「设置 · 朗读」里填写。", "missing-secret");
 
         int voiceType = ParseVoiceType(request.VoiceId);
+        // 采样率取小：精品音色最高只支持 16k，不能沿用设置里的 24k，否则会被平台拒绝
+        int sampleRate = Math.Min(_options.SampleRate, Catalog.Find(request.VoiceId)?.MaxSampleRate ?? _options.SampleRate);
         string payload = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["Text"] = request.Text,
@@ -60,7 +62,7 @@ public sealed class TencentTtsProvider : ITtsProvider
             ["VoiceType"] = voiceType,
             ["Volume"] = _options.Volume,
             ["Speed"] = MapSpeed(request.SpeedPercent),
-            ["SampleRate"] = _options.SampleRate,
+            ["SampleRate"] = sampleRate,
             ["Codec"] = _options.Codec,
             ["PrimaryLanguage"] = 1,
             ["ModelType"] = 1,
@@ -100,7 +102,8 @@ public sealed class TencentTtsProvider : ITtsProvider
             throw new SpeechException(SpeechErrorKind.Network, "网络连接失败，请检查网络后重试。", ex.Message, ex);
         }
 
-        return ParseBody(body);
+        string? tierName = Catalog.TierOf(request.VoiceId)?.Name;
+        return ParseBody(body, tierName);
     }
 
     /// <summary>语速刻度 -10～10 线性映射到接口的 -2～2（接口默认 0）。</summary>
@@ -118,7 +121,7 @@ public sealed class TencentTtsProvider : ITtsProvider
             "当前音色不可用，请在朗读面板里重新选择。", $"voice={voiceId}");
     }
 
-    private static SynthesizedAudio ParseBody(string body)
+    private static SynthesizedAudio ParseBody(string body, string? tierName = null)
     {
         JsonDocument document;
         try
@@ -141,7 +144,7 @@ public sealed class TencentTtsProvider : ITtsProvider
             {
                 string code = error.TryGetProperty("Code", out var c) ? c.GetString() ?? string.Empty : string.Empty;
                 string message = error.TryGetProperty("Message", out var m) ? m.GetString() ?? string.Empty : string.Empty;
-                throw MapError(code, message);
+                throw MapError(code, message, tierName);
             }
 
             if (!response.TryGetProperty("Audio", out var audio) || audio.GetString() is not { Length: > 0 } base64)
@@ -160,8 +163,11 @@ public sealed class TencentTtsProvider : ITtsProvider
         }
     }
 
-    /// <summary>错误码 → 用户能看懂的提示。原始码只进 Detail（写崩溃日志）。</summary>
-    internal static SpeechException MapError(string code, string message)
+    /// <summary>
+    /// 错误码 → 用户能看懂的提示。原始码只进 Detail（写崩溃日志）。
+    /// <paramref name="tierName"/> 是本次请求所用音色的档位名（如「精品」），额度类错误要拿它点名哪一档没钱了。
+    /// </summary>
+    internal static SpeechException MapError(string code, string message, string? tierName = null)
     {
         string detail = string.IsNullOrEmpty(message) ? code : $"{code}: {message}";
         if (code.Contains("TextTooLong", StringComparison.OrdinalIgnoreCase))
@@ -178,7 +184,12 @@ public sealed class TencentTtsProvider : ITtsProvider
             || code.Contains("NoFreeAmount", StringComparison.OrdinalIgnoreCase)
             || code.Contains("ResourceUnavailable", StringComparison.OrdinalIgnoreCase)
             || code.Contains("UserNotRegistered", StringComparison.OrdinalIgnoreCase))
-            return new SpeechException(SpeechErrorKind.Quota, "腾讯云账户余额不足或尚未开通语音合成服务。", detail);
+        {
+            string text = string.IsNullOrEmpty(tierName)
+                ? "腾讯云账户余额不足或尚未开通语音合成服务。"
+                : $"「{tierName}」档的额度用完了（免费额度或资源包）。可在「设置 · 朗读 › 音色档位」换一档，或到腾讯云控制台续购。";
+            return new SpeechException(SpeechErrorKind.Quota, text, detail);
+        }
         if (code.Contains("InvalidParameter", StringComparison.OrdinalIgnoreCase))
             return new SpeechException(SpeechErrorKind.BadRequest, "语音合成参数不合法，请换一个音色再试。", detail);
         return new SpeechException(SpeechErrorKind.Server, "语音合成失败，请稍后重试。", detail);

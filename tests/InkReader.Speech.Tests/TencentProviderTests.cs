@@ -141,13 +141,67 @@ public class TencentProviderTests
     }
 
     [Fact]
-    public void 音色目录覆盖普通话超自然二点零音色且每个音色都有性别与年龄()
+    public async Task 精品音色请求采样率压到16k其余保持24k()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            """{"Response":{"Audio":"AQID","SessionId":"s","RequestId":"r"}}"""));
+        var provider = Provider(handler);
+
+        await provider.SynthesizeAsync(new SynthesisRequest("你好。", "101030"));
+        await provider.SynthesizeAsync(new SynthesisRequest("你好。", "501000"));
+        await provider.SynthesizeAsync(new SynthesisRequest("你好。", "502005"));
+
+        Assert.Equal(3, handler.Requests.Count);
+        int RateOf(int index)
+        {
+            using var doc = JsonDocument.Parse(handler.Requests[index].Body);
+            return doc.RootElement.GetProperty("SampleRate").GetInt32();
+        }
+        Assert.Equal(16000, RateOf(0));   // 精品：上限 16k，不沿用设置的 24k
+        Assert.Equal(24000, RateOf(1));   // 大模型
+        Assert.Equal(24000, RateOf(2));   // 超自然 1.0
+    }
+
+    [Fact]
+    public async Task 额度用尽时的提示点名当前音色档位()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            """{"Response":{"Error":{"Code":"FailedOperation.NoFreeAmount","Message":"no free amount"},"RequestId":"r"}}"""));
+        var provider = Provider(handler);
+
+        var ex = await Assert.ThrowsAsync<SpeechException>(() =>
+            provider.SynthesizeAsync(new SynthesisRequest("你好。", "101030")));
+
+        Assert.Equal(SpeechErrorKind.Quota, ex.Kind);
+        Assert.Contains("「精品」档的额度用完了", ex.Message);
+        Assert.Contains("设置 · 朗读 › 音色档位", ex.Message);
+        Assert.True(ex.CanOpenSettings);
+        Assert.True(ex.CanRetry);
+    }
+
+    [Fact]
+    public void 额度错误没有档位信息时用通用提示()
+    {
+        var ex = TencentTtsProvider.MapError("FailedOperation.NoFreeAmount", "detail");
+
+        Assert.Equal(SpeechErrorKind.Quota, ex.Kind);
+        Assert.Contains("余额不足", ex.Message);
+    }
+
+    [Fact]
+    public void 音色目录覆盖四档音色且每档有预设与性别年龄覆盖()
     {
         var catalog = TencentVoiceCatalog.Create();
 
-        // 2026-12-14 按官方音色列表补全：普通话 2.0 音色 23 个，方言与助手音色不收录
-        Assert.Equal(23, catalog.Voices.Count);
+        // 2026-12-08 官方音色列表：四档共 49 个（2.0 23 / 1.0 6 / 大模型 8 / 精品 12），方言与纯英文不收录
+        Assert.Equal(49, catalog.Voices.Count);
         Assert.Equal("tencent-supernatural-2.0", catalog.ProviderId);
+        Assert.Equal(["super2", "super1", "large", "premium"], catalog.Tiers.Select(t => t.Id));
+        Assert.Equal("super2", catalog.DefaultTierId);
+        Assert.Equal(23, catalog.VoicesIn("super2").Count);
+        Assert.Equal(6, catalog.VoicesIn("super1").Count);
+        Assert.Equal(8, catalog.VoicesIn("large").Count);
+        Assert.Equal(12, catalog.VoicesIn("premium").Count);
         Assert.NotNull(catalog.Find(catalog.NarratorVoiceId));
         Assert.NotNull(catalog.Find(catalog.MaleVoiceId));
         Assert.NotNull(catalog.Find(catalog.FemaleVoiceId));
@@ -155,14 +209,46 @@ public class TencentProviderTests
         Assert.All(catalog.Voices, v => Assert.NotEqual(VoiceGender.Unspecified, v.Gender));
         Assert.All(catalog.Voices, v => Assert.NotEqual(AgeGroup.Unspecified, v.Age));
         Assert.Equal(catalog.Voices.Count, catalog.Voices.Select(v => v.Id).Distinct().Count());
+        Assert.All(catalog.Voices, v => Assert.NotEqual(string.Empty, v.TierId));
 
-        // 每个性别都要有童声到老年可挑，否则「按年龄分配」在这些角色上会失效
-        foreach (var gender in new[] { VoiceGender.Male, VoiceGender.Female })
+        // 每档的「旁白 / 男声 / 女声」预设都必须在本档目录里，且性别对得上
+        foreach (var tier in catalog.Tiers)
         {
-            var ages = catalog.Voices.Where(v => v.Gender == gender).Select(v => v.Age).ToHashSet();
-            Assert.Contains(AgeGroup.Child, ages);
-            Assert.Contains(AgeGroup.Young, ages);
-            Assert.Contains(AgeGroup.Middle, ages);
+            var voices = catalog.VoicesIn(tier.Id);
+            Assert.Contains(voices, v => v.Id == tier.NarratorVoiceId);
+            Assert.Contains(voices, v => v.Id == tier.MaleVoiceId && v.Gender == VoiceGender.Male);
+            Assert.Contains(voices, v => v.Id == tier.FemaleVoiceId && v.Gender == VoiceGender.Female);
+
+            // 每个性别都要有青年 / 中年可挑，否则「按年龄分配」在这些角色上会失效
+            foreach (var gender in new[] { VoiceGender.Male, VoiceGender.Female })
+            {
+                var ages = voices.Where(v => v.Gender == gender).Select(v => v.Age).ToHashSet();
+                Assert.True(ages.Contains(AgeGroup.Young) || ages.Contains(AgeGroup.Middle),
+                    $"{tier.Name} 缺少 {gender} 的青年 / 中年音色");
+            }
         }
+
+        // 精品档采样率上限 16k，其余三档 24k
+        Assert.All(catalog.VoicesIn("premium"), v => Assert.Equal(16000, v.MaxSampleRate));
+        Assert.All(catalog.Voices.Where(v => v.TierId != "premium"), v => Assert.Equal(24000, v.MaxSampleRate));
+        Assert.Equal(16000, catalog.FindTier("premium")!.MaxSampleRate);
+    }
+
+    [Fact]
+    public void 跨档音色名带档位短名同档不带()
+    {
+        var catalog = TencentVoiceCatalog.Create();
+
+        Assert.Equal("云大渊", catalog.NameWithTier("403015", "super2"));
+        Assert.Equal("智斌 · 大模型", catalog.NameWithTier("501000", "super2"));
+        Assert.Equal("智斌", catalog.NameWithTier("501000", "large"));
+        Assert.Equal("智柯 · 精品", catalog.NameWithTier("101030", "super2"));
+        Assert.Equal("未选择", catalog.NameWithTier("不存在", "super2"));
+
+        // 选择器里选「全部」时元信息带短名，单档时不带
+        Assert.Equal("大模型 · 阅读男声 · 中/英 · 24k",
+            catalog.DescriptionIn(catalog.Find("501000")!, showTier: true));
+        Assert.Equal("阅读男声 · 中/英 · 24k",
+            catalog.DescriptionIn(catalog.Find("501000")!, showTier: false));
     }
 }

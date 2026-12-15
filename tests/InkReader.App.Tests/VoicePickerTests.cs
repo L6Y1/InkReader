@@ -18,14 +18,18 @@ public sealed class VoicePickerTests
     private static readonly VoiceCatalog Catalog = TencentVoiceCatalog.Create();
 
     [Fact]
-    public void 展开时列出全部音色并只标一个当前()
+    public void 展开时默认停在当前音色所在档并只标一个当前()
     {
         var picker = new VoicePickerViewModel(Catalog);
 
-        picker.Open("402002", _ => { }, _ => { });
+        picker.Open("402002", _ => { }, _ => { });   // 402002 在超自然 2.0
 
         Assert.True(picker.IsOpen);
-        Assert.Equal(Catalog.Voices.Count, picker.Options.Count);
+        Assert.Equal(TencentVoiceCatalog.TierSuper2, picker.SelectedTierId);
+        Assert.Equal(Catalog.VoicesIn(TencentVoiceCatalog.TierSuper2).Count, picker.Options.Count);
+        Assert.Equal(5, picker.TierChips.Count);   // 全部 / 2.0 / 1.0 / 大模型 / 精品
+        Assert.True(picker.HasTierFilter);
+        Assert.Single(picker.TierChips, c => c.IsSelected && c.Id == TencentVoiceCatalog.TierSuper2);
         var current = Assert.Single(picker.Options, o => o.IsCurrent);
         Assert.Equal("402002", current.Id);
         Assert.Equal(Catalog.NameOf("402002"), current.Name);
@@ -35,7 +39,7 @@ public sealed class VoicePickerTests
     public void 按音色名或描述筛选且不区分大小写()
     {
         var picker = new VoicePickerViewModel(Catalog);
-        picker.Open(Catalog.NarratorVoiceId, _ => { }, _ => { });
+        picker.Open(Catalog.NarratorVoiceId, _ => { }, _ => { });   // 默认 2.0 档
 
         picker.Filter = "云大渊";
         var byName = Assert.Single(picker.Options);
@@ -47,6 +51,7 @@ public sealed class VoicePickerTests
 
         picker.Filter = "没有这个音色";
         Assert.Empty(picker.Options);
+        Assert.Equal("本档位没有匹配的音色", picker.EmptyText);
     }
 
     [Fact]
@@ -60,7 +65,82 @@ public sealed class VoicePickerTests
         picker.Open(null, _ => { }, _ => { });
 
         Assert.Equal(string.Empty, picker.Filter);
-        Assert.Equal(Catalog.Voices.Count, picker.Options.Count);
+        // 没有当前音色、也没传设置档位：停默认档（超自然 2.0）
+        Assert.Equal(TencentVoiceCatalog.TierSuper2, picker.SelectedTierId);
+        Assert.Equal(Catalog.VoicesIn(TencentVoiceCatalog.TierSuper2).Count, picker.Options.Count);
+    }
+
+    [Fact]
+    public void 切到全部档位时跨档列出且元信息带档位短名()
+    {
+        var picker = new VoicePickerViewModel(Catalog);
+        picker.Open("402002", _ => { }, _ => { });
+        Assert.Equal("超自然 2.0 · 23 个音色 · 约 2.5 元/万字", picker.TierSummary);
+
+        picker.SelectTierCommand.Execute(picker.TierChips.First(c => c.Id == "all"));
+
+        Assert.Equal("all", picker.SelectedTierId);
+        Assert.Equal(49, picker.Options.Count);
+        Assert.Equal("全部档位 · 49 个音色 · 按音色所属档位计费", picker.TierSummary);
+        var premium = picker.Options.First(o => o.Id == "101030");
+        Assert.Equal("精品 · 通用男声 · 中 · 16k", premium.Description);
+        var large = picker.Options.First(o => o.Id == "501000");
+        Assert.StartsWith("大模型 · ", large.Description);
+        Assert.Contains(picker.TierChips, c => c.Label == "精品" && c.IsSelected == false);
+    }
+
+    [Fact]
+    public void 切到单档时说明行与元信息跟着换()
+    {
+        var picker = new VoicePickerViewModel(Catalog);
+        picker.Open("402002", _ => { }, _ => { });
+
+        picker.SelectTierCommand.Execute(picker.TierChips.First(c => c.Label == "大模型"));
+
+        Assert.Equal(TencentVoiceCatalog.TierLarge, picker.SelectedTierId);
+        Assert.Equal(8, picker.Options.Count);
+        Assert.Equal("大模型 · 8 个音色 · 约 1.2 元/万字起", picker.TierSummary);
+        Assert.Contains(picker.Options, o => o.Id == "501000");
+        Assert.DoesNotContain(picker.Options, o => o.Description.StartsWith("大模型 · ", StringComparison.Ordinal));
+        Assert.All(picker.Options, o => Assert.Equal(TencentVoiceCatalog.TierLarge, Catalog.Find(o.Id)!.TierId));
+    }
+
+    [Fact]
+    public void 单档没有结果时可一键在全部档位里搜并保留关键字()
+    {
+        var picker = new VoicePickerViewModel(Catalog);
+        picker.Open("402002", _ => { }, _ => { });   // 2.0 档
+
+        picker.Filter = "智斌";
+
+        Assert.Empty(picker.Options);
+        Assert.True(picker.IsEmpty);
+        Assert.True(picker.CanSearchAllTiers);
+        Assert.Equal("本档位没有匹配的音色", picker.EmptyText);
+
+        picker.SearchAllTiersCommand.Execute(null);
+
+        Assert.Equal("all", picker.SelectedTierId);
+        Assert.Equal("智斌", picker.Filter);   // 关键字保留
+        var hit = Assert.Single(picker.Options);
+        Assert.Equal("501000", hit.Id);
+        Assert.Contains("大模型", hit.Description);
+        Assert.False(picker.CanSearchAllTiers);
+
+        picker.Filter = "没有这个音色";
+        Assert.Equal("没有匹配的音色", picker.EmptyText);
+        Assert.False(picker.CanSearchAllTiers);
+    }
+
+    [Fact]
+    public void 打开时没有当前音色取设置里的当前档位()
+    {
+        var picker = new VoicePickerViewModel(Catalog);
+
+        picker.Open(null, _ => { }, _ => { }, currentTierId: TencentVoiceCatalog.TierLarge);
+
+        Assert.Equal(TencentVoiceCatalog.TierLarge, picker.SelectedTierId);
+        Assert.Equal(8, picker.Options.Count);
     }
 
     [Fact]
@@ -76,6 +156,8 @@ public sealed class VoicePickerTests
 
         Assert.False(picker.IsOpen);
         Assert.Empty(picker.Options);
+        Assert.Empty(picker.TierChips);
+        Assert.False(picker.HasTierFilter);
         Assert.Null(selected);   // 收起后回调已断开，不会再去改音色
     }
 
@@ -105,7 +187,8 @@ public sealed class VoicePickerTests
         panel.ToggleDefaultVoicePickerCommand.Execute(narrator);
         Assert.True(narrator.IsExpanded);
         Assert.True(narrator.Picker.IsOpen);
-        Assert.Equal(speech.Catalog.Voices.Count, narrator.Picker.Options.Count);
+        Assert.Equal(TencentVoiceCatalog.TierSuper2, narrator.Picker.SelectedTierId);
+        Assert.Equal(speech.Catalog.VoicesIn(TencentVoiceCatalog.TierSuper2).Count, narrator.Picker.Options.Count);
 
         var other = narrator.Picker.Options.First(o => !o.IsCurrent);
         string maleBefore = speech.MaleVoiceId;

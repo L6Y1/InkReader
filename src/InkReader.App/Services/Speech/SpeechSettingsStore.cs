@@ -52,6 +52,7 @@ public sealed class SpeechSettingsStore
         _library = library;
         _servicesFactory = servicesFactory;
         Catalog = TencentVoiceCatalog.Create();
+        TierId = Catalog.DefaultTierId;
         NarratorVoiceId = Catalog.NarratorVoiceId;
         MaleVoiceId = Catalog.MaleVoiceId;
         FemaleVoiceId = Catalog.FemaleVoiceId;
@@ -78,6 +79,17 @@ public sealed class SpeechSettingsStore
     public string MaleVoiceId { get; private set; }
 
     public string FemaleVoiceId { get; private set; }
+
+    /// <summary>当前音色档位（规范 v2.6 §3.11）：默认超自然 2.0，与升级前行为一致。</summary>
+    public string TierId { get; private set; }
+
+    public VoiceTierInfo? Tier => Catalog.FindTier(TierId);
+
+    /// <summary>档位被切走（设置页切换后触发）。阅读页据此刷新角色行与卡片上的跨档后缀。</summary>
+    public event EventHandler? TierChanged;
+
+    /// <summary>界面显示的音色名：跨档时带「 · 档位短名」，同档原名。</summary>
+    public string VoiceLabel(string? voiceId) => Catalog.NameWithTier(voiceId, TierId);
 
     /// <summary>DM 密文的原文（只在内存里）。</summary>
     public string? TencentSecretId { get; private set; }
@@ -117,6 +129,9 @@ public sealed class SpeechSettingsStore
         AiPresetId = AiServicePresets.Find(values.AiPreset).Id;
         AiBaseUrl = values.AiBaseUrl ?? AiServicePresets.Find(AiPresetId).BaseUrl;
         AiModel = values.AiModel ?? AiServicePresets.Find(AiPresetId).Model;
+
+        // 历史配置没有这个键：按默认档（超自然 2.0）处理，旧默认音色与角色映射原样有效
+        TierId = Catalog.ResolveTierId(values.TtsTier);
 
         TencentSecretId = _protector.Unprotect(values.SecretTencentId);
         TencentSecretKey = _protector.Unprotect(values.SecretTencentKey);
@@ -182,6 +197,52 @@ public sealed class SpeechSettingsStore
                 NarratorVoiceId = coerced;
                 return _store.SaveAsync(SettingsStore.KeyTtsVoiceNarrator, coerced);
         }
+    }
+
+    /// <summary>
+    /// 切换音色档位（规范 v2.6 §3.11 A）：
+    /// - 只把**仍停在旧档预设上**的默认音色换成新档预设；已经手动改过的保留（哪怕它正好是新档音色）；
+    /// - 按性别套用的角色映射、书里已单独选过的角色都不动（映射里存的是音色 Id，跨档也有效）；
+    /// - 不打断正在进行的朗读——音频缓存键本来就含 voiceId，切档不重新分析、不清缓存。
+    /// 返回这一跳实际换了哪些默认音色、有没有保留项，供界面拼 toast。
+    /// </summary>
+    public async Task<TierSwitchResult?> SetTierAsync(string tierId)
+    {
+        if (Catalog.FindTier(tierId) is not { } next) return null;
+        VoiceTierInfo? old = Tier;
+        if (old is null || old.Id == next.Id) return new TierSwitchResult(next, [], false);
+
+        var replaced = new List<string>();
+        bool kept = false;
+
+        if (NarratorVoiceId == old.NarratorVoiceId)
+        {
+            NarratorVoiceId = Catalog.Coerce(next.NarratorVoiceId, VoiceGender.Unspecified);
+            await _store.SaveAsync(SettingsStore.KeyTtsVoiceNarrator, NarratorVoiceId);
+            replaced.Add(Catalog.NameOf(NarratorVoiceId));
+        }
+        else kept = true;
+
+        if (MaleVoiceId == old.MaleVoiceId)
+        {
+            MaleVoiceId = Catalog.Coerce(next.MaleVoiceId, VoiceGender.Male);
+            await _store.SaveAsync(SettingsStore.KeyTtsVoiceMale, MaleVoiceId);
+            replaced.Add(Catalog.NameOf(MaleVoiceId));
+        }
+        else kept = true;
+
+        if (FemaleVoiceId == old.FemaleVoiceId)
+        {
+            FemaleVoiceId = Catalog.Coerce(next.FemaleVoiceId, VoiceGender.Female);
+            await _store.SaveAsync(SettingsStore.KeyTtsVoiceFemale, FemaleVoiceId);
+            replaced.Add(Catalog.NameOf(FemaleVoiceId));
+        }
+        else kept = true;
+
+        TierId = next.Id;
+        await _store.SaveAsync(SettingsStore.KeyTtsTier, next.Id);
+        TierChanged?.Invoke(this, EventArgs.Empty);
+        return new TierSwitchResult(next, replaced, kept);
     }
 
     // ---- 每本书的角色 → 音色 ----
@@ -304,6 +365,15 @@ public sealed class SpeechSettingsStore
         await _store.SaveAsync(SettingsStore.KeySecretTencentKey, _protector.Protect(TencentSecretKey) ?? string.Empty);
         await _store.SaveAsync(SettingsStore.KeySecretAiKey, _protector.Protect(AiApiKey) ?? string.Empty);
     }
+}
+
+/// <summary>切换档位的结果：换成哪个档、哪些默认音色被换成新档预设、是否保留了手动改过的项。</summary>
+public sealed record TierSwitchResult(VoiceTierInfo Tier, IReadOnlyList<string> ReplacedNames, bool KeptManual)
+{
+    /// <summary>切档 toast 的文案（规范 v2.6 §3.11 A）。</summary>
+    public string ToastText => KeptManual
+        ? $"音色档位：{Tier.Name} · 已手动改过的默认音色保留"
+        : $"音色档位：{Tier.Name} · 默认音色换成 {string.Join(" / ", ReplacedNames)}";
 }
 
 /// <summary>朗读相关文件的位置。探针运行时跟着探针目录走，不碰正式缓存。</summary>

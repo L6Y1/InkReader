@@ -215,6 +215,12 @@
             </TextBlock.Style>
         </TextBlock>
 
+        <!-- 底注（规范 v2.6 §3.11 C）：角色行音色可以跨档，跨档时音色名后带「 · 档位短名」 -->
+        <TextBlock DockPanel.Dock="Bottom" Text="音色可以跨档位：点角色行，在列表顶部切换。"
+                   FontSize="11" Margin="6,4,6,0" TextWrapping="Wrap" LineHeight="16"
+                   Foreground="{DynamicResource Ink.Text2}"
+                   Visibility="{Binding Speech.HasRoles, Converter={StaticResource Bool2Vis}}"/>
+
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Margin="0,0,0,6">
             <ItemsControl x:Name="SpeechRoleList" ItemsSource="{Binding Speech.Roles}">

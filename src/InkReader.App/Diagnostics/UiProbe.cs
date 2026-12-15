@@ -375,19 +375,17 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
         bool stageOk = panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
         bool rowsOk = panel.SpeechRoleList.Items.Count == 3 && role.IsCurrent;
+        int expectedOptions = catalog.VoicesIn(catalog.ResolveTierId(Settings.SpeechSettings!.TierId)).Count;
         bool pickerOk = role.IsExpanded && role.Picker.IsOpen
-                        && role.Picker.Options.Count == catalog.Voices.Count
+                        && role.Picker.Options.Count == expectedOptions
+                        && role.Picker.TierChips.Count == catalog.Tiers.Count + 1
                         && role.Picker.Options.Count(o => o.IsCurrent) == 1;
 
-        // 音色选择器固定高 240（6 项）：23 个音色全展开会把整页顶长，筛选后高度也不该跳
-        // 搜索框的 TextBox 模板里也有 ScrollViewer，得从音色 ItemsControl 往上找它所在的那一个
+        // 音色选择器固定高 240（6 项）：音色再多、筛选或空态都不让整页顶长
+        // 模板里现在还有档位胶囊那一组 ItemsControl，所以从选择器控件本身读列表的滚动容器
         var pickerRow = panel.SpeechRoleList.ItemContainerGenerator.ContainerFromIndex(1);
-        var voiceList = FindDescendant<ItemsControl>(pickerRow);
-        double pickerHeight = 0;
-        for (DependencyObject? node = voiceList; node is not null; node = VisualTreeHelper.GetParent(node))
-        {
-            if (node is ScrollViewer scroller) { pickerHeight = scroller.ActualHeight; break; }
-        }
+        var pickerView = FindDescendant<VoicePickerView>(pickerRow);
+        double pickerHeight = pickerView?.VoiceListScroller.ActualHeight ?? 0;
         bool pickerHeightOk = Math.Abs(pickerHeight - 240) < 1.5;
         lines.Add($"③ 播放态: 状态行=\"{panel.SpeechStageLabel.Text}\" 角色数={panel.SpeechRoleList.Items.Count} "
                   + $"当前角色={role.IsCurrent} 可选音色={role.Picker.Options.Count} "
@@ -547,18 +545,22 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         panel.ToggleDefaultVoicePickerCommand.Execute(narrator);
         await Task.Delay(500);
         var slotRow = voice.DefaultVoiceList.ItemContainerGenerator.ContainerFromIndex(0);
-        var slotList = FindDescendant<ItemsControl>(slotRow);
-        double slotPickerHeight = 0;
-        for (DependencyObject? node = slotList; node is not null; node = VisualTreeHelper.GetParent(node))
-        {
-            if (node is ScrollViewer scroller) { slotPickerHeight = scroller.ActualHeight; break; }
-        }
+        var slotPickerView = FindDescendant<VoicePickerView>(slotRow);
+        double slotPickerHeight = slotPickerView?.VoiceListScroller.ActualHeight ?? 0;
         int slotOptions = narrator.Picker.Options.Count;
+        var pickCatalog = Settings.SpeechSettings!.Catalog;
+        int expectedInTier = pickCatalog.VoicesIn(pickCatalog.DefaultTierId).Count;
+        bool chipsOk = narrator.Picker.TierChips.Count == pickCatalog.Tiers.Count + 1
+                       && narrator.Picker.SelectedTierId == pickCatalog.DefaultTierId
+                       && narrator.Picker.TierSummary == "超自然 2.0 · 23 个音色 · 约 2.5 元/万字";
         bool slotPickerOk = narrator.IsExpanded && narrator.Picker.IsOpen
-                            && slotOptions == Settings.SpeechSettings!.Catalog.Voices.Count
+                            && slotOptions == expectedInTier
+                            && chipsOk
                             && narrator.Picker.Options.Count(o => o.IsCurrent) == 1
                             && Math.Abs(slotPickerHeight - 240) < 1.5;
-        lines.Add($"⑤ 默认音色选择器: 展开={narrator.IsExpanded} 音色项={slotOptions} "
+        lines.Add($"⑤ 默认音色选择器: 展开={narrator.IsExpanded} 音色项={slotOptions} 期望={expectedInTier} "
+                  + $"档位胶囊={narrator.Picker.TierChips.Count} 当前档={narrator.Picker.SelectedTierId} "
+                  + $"说明=\"{narrator.Picker.TierSummary}\" "
                   + $"当前标记={narrator.Picker.Options.Count(o => o.IsCurrent)} 列表高={slotPickerHeight:0} "
                   + $"{(slotPickerOk ? "OK" : "FAIL")}");
         voice.DefaultVoiceList.BringIntoView();
@@ -583,6 +585,43 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Settings.SpeechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, beforeVoice);
         panel.Reload();
         await Task.Delay(300);
+
+        // ⑦ 音色档位（规范 v2.6 §3.11 A）：四档四选一、说明行、切档换默认音色并 toast；切回原档恢复
+        voice.TierSegList.BringIntoView();
+        // 上一步「选中默认音色」的 toast 会自动挂 2 秒多，等它淡出再截图，免得 toast 文字与已还原的默认行对不上
+        for (int i = 0; i < 30 && _shell.IsToastVisible; i++) await Task.Delay(100);
+        await Task.Delay(120);
+        Snap(dir, "15f-settings-voice-tiers.png");
+        bool tierInit = panel.TierOptions.Count == 4
+                        && panel.TierOptions[0].IsSelected
+                        && Settings.SpeechSettings.TierId == "super2"
+                        && panel.TierSummary.StartsWith("23 个音色 · 约 2.5 元/万字", StringComparison.Ordinal);
+        var largeOption = panel.TierOptions.First(t => t.Id == "large");
+        await panel.SelectTierCommand.ExecuteAsync(largeOption);
+        await Task.Delay(400);
+        bool tierSwitched = Settings.SpeechSettings.TierId == "large"
+                            && largeOption.IsSelected
+                            && panel.TierSummary.StartsWith("8 个音色 · 约 1.2 元/万字起", StringComparison.Ordinal)
+                            && panel.DefaultSlots.Select(s => s.VoiceName).SequenceEqual(["智斌", "智宇", "智菊"]);
+        // 选择器在档位切换后默认停在当前档：展开旁白行看「大模型」筛选（8 项）
+        panel.ToggleDefaultVoicePickerCommand.Execute(panel.DefaultSlots[0]);
+        await Task.Delay(350);
+        bool tierPicker = panel.DefaultSlots[0].Picker.SelectedTierId == "large"
+                          && panel.DefaultSlots[0].Picker.Options.Count == 8
+                          && panel.DefaultSlots[0].Picker.TierSummary == "大模型 · 8 个音色 · 约 1.2 元/万字起";
+        panel.ToggleDefaultVoicePickerCommand.Execute(panel.DefaultSlots[0]);   // 收起
+        await Task.Delay(200);
+        Snap(dir, "15g-settings-voice-tier-large.png");
+        lines.Add($"⑦ 音色档位: 四档={panel.TierOptions.Count} 初始={tierInit} 切到大模型={tierSwitched} "
+                  + $"默认行={string.Join(" / ", panel.DefaultSlots.Select(s => s.VoiceName))} "
+                  + $"选择器停新档={tierPicker} "
+                  + $"{(tierInit && tierSwitched && tierPicker ? "OK" : "FAIL")}");
+        // 切回默认档，后续探针与再次运行从默认开始
+        await panel.SelectTierCommand.ExecuteAsync(panel.TierOptions.First(t => t.Id == "super2"));
+        await Task.Delay(300);
+        lines.Add($"⑧ 还原档位: {Settings.SpeechSettings.TierId} 默认行="
+                  + $"{string.Join(" / ", panel.DefaultSlots.Select(s => s.VoiceName))} "
+                  + $"{(Settings.SpeechSettings.TierId == "super2" && panel.DefaultSlots.Select(s => s.VoiceName).SequenceEqual(["云大渊", "云大围", "云小团"]) ? "OK" : "FAIL")}");
 
         SetThemeForProbe("夜间");
         await Task.Delay(300);

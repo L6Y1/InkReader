@@ -24,6 +24,8 @@ public partial class VoiceSettingsViewModel : ObservableObject
         _messenger = messenger;
         Presets = new ObservableCollection<AiPresetOption>(
             AiServicePresets.All.Select(p => new AiPresetOption(p.Id, p.Name)));
+        TierOptions = new ObservableCollection<TierOptionVm>(
+            settings.Catalog.Tiers.Select(t => new TierOptionVm(t.Id, t.Name)));
         DefaultSlots = new ObservableCollection<DefaultVoiceSlotVm>(
         [
             new DefaultVoiceSlotVm("旁白", VoiceGender.Unspecified, settings.Catalog),
@@ -72,6 +74,46 @@ public partial class VoiceSettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(ModeHint));
         await _settings.SetModeAsync(mode);
         _messenger.Send(new Messages.Toast(mode == TtsReadMode.Cloud ? "朗读方式：AI 分角色" : "朗读方式：系统朗读"));
+    }
+
+    // ---- 音色档位（规范 v2.6 §3.11 A） ----
+
+    /// <summary>四档音色（超自然 2.0 / 超自然 1.0 / 大模型 / 精品），由目录带出。</summary>
+    public ObservableCollection<TierOptionVm> TierOptions { get; }
+
+    public bool HasTiers => TierOptions.Count > 0;
+
+    /// <summary>选中档的说明行：音色数 · 单价（30 万字的书约 N 元）· 一句话。</summary>
+    public string TierSummary
+        => _settings.Tier is { } tier
+            ? tier.Summary(_settings.Catalog.VoicesIn(tier.Id).Count)
+            : string.Empty;
+
+    /// <summary>点档位：换默认音色（只换仍停在旧档预设上的）并保存，不打断正在进行的朗读。</summary>
+    [RelayCommand]
+    private async Task SelectTierAsync(TierOptionVm? option)
+    {
+        if (option is null || option.Id == _settings.TierId) return;
+        var result = await _settings.SetTierAsync(option.Id);
+        if (result is null) return;
+        SyncTiers();
+        RefreshSlotLabels();
+        NotifyVoiceIds();
+        _messenger.Send(new Messages.Toast(result.ToastText));
+    }
+
+    private void SyncTiers()
+    {
+        foreach (var item in TierOptions) item.IsSelected = item.Id == _settings.TierId;
+        OnPropertyChanged(nameof(TierSummary));
+    }
+
+    /// <summary>档位变了，三行默认音色的显示名要重算（跨档后缀随当前档位变化）。</summary>
+    private void RefreshSlotLabels()
+    {
+        SyncSlot(DefaultSlots[0], _settings.NarratorVoiceId);
+        SyncSlot(DefaultSlots[1], _settings.MaleVoiceId);
+        SyncSlot(DefaultSlots[2], _settings.FemaleVoiceId);
     }
 
     // ---- 在线服务 ----
@@ -176,7 +218,8 @@ public partial class VoiceSettingsViewModel : ObservableObject
         => slot.Picker.Open(
             slot.VoiceId,
             voiceId => _ = ApplyDefaultVoiceAsync(slot, voiceId),
-            voiceId => _messenger.Send(new Messages.PreviewVoice(voiceId)));
+            voiceId => _messenger.Send(new Messages.PreviewVoice(voiceId)),
+            _settings.TierId);
 
     /// <summary>选中就写库并收起：默认音色没有「预览」一说，选完即为生效值。</summary>
     private async Task ApplyDefaultVoiceAsync(DefaultVoiceSlotVm slot, string voiceId)
@@ -196,7 +239,7 @@ public partial class VoiceSettingsViewModel : ObservableObject
     private void SyncSlot(DefaultVoiceSlotVm slot, string voiceId)
     {
         slot.VoiceId = voiceId;
-        slot.VoiceName = _settings.Catalog.NameOf(voiceId);
+        slot.VoiceName = _settings.VoiceLabel(voiceId);   // 跨档带「 · 档位短名」
         slot.Picker.SetCurrent(voiceId);
     }
 
@@ -254,6 +297,7 @@ public partial class VoiceSettingsViewModel : ObservableObject
             SyncSlot(DefaultSlots[0], _settings.NarratorVoiceId);
             SyncSlot(DefaultSlots[1], _settings.MaleVoiceId);
             SyncSlot(DefaultSlots[2], _settings.FemaleVoiceId);
+            SyncTiers();
         }
         finally
         {
@@ -265,6 +309,7 @@ public partial class VoiceSettingsViewModel : ObservableObject
         TencentMaskText = _settings.TencentSecretIdMask ?? "未填写";
         AiKeyMaskText = _settings.AiApiKeyMask ?? "未填写";
         OnPropertyChanged(nameof(ModeHint));
+        OnPropertyChanged(nameof(TierSummary));
         OnPropertyChanged(nameof(HasTencentSecret));
         OnPropertyChanged(nameof(HasAiService));
     }
@@ -278,6 +323,16 @@ public partial class VoiceSettingsViewModel : ObservableObject
 
     private static string? NullIfEmpty(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+/// <summary>音色档位的一项（超自然 2.0 / 超自然 1.0 / 大模型 / 精品）。</summary>
+public partial class TierOptionVm(string id, string name) : ObservableObject
+{
+    public string Id { get; } = id;
+
+    public string Name { get; } = name;
+
+    [ObservableProperty] private bool _isSelected;
 }
 
 /// <summary>AI 预设的一项。</summary>

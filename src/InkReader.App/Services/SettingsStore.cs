@@ -35,6 +35,9 @@ public sealed class SettingsStore : IAsyncDisposable
     public const string KeyTtsVoiceMale = "tts.voice.male";
     public const string KeyTtsVoiceFemale = "tts.voice.female";
 
+    /// <summary>音色档位（规范 v2.6 §3.11）：缺省为超自然 2.0，与升级前的行为一致。</summary>
+    public const string KeyTtsTier = "reader.tts_tier";
+
     /// <summary>每本书的角色 → 音色映射（string[]，每项「角色=音色Id」）。</summary>
     public static string RoleVoicesKey(long bookId) => $"tts.roles.{bookId}";
 
@@ -97,6 +100,7 @@ public sealed class SettingsStore : IAsyncDisposable
         public string? VoiceNarrator { get; init; }
         public string? VoiceMale { get; init; }
         public string? VoiceFemale { get; init; }
+        public string? TtsTier { get; init; }
         public RunningHeadFoot Running { get; init; } = RunningHeadFoot.Default;
         public Typography Typo { get; init; } = new();
     }
@@ -133,6 +137,7 @@ public sealed class SettingsStore : IAsyncDisposable
             VoiceNarrator = await library.GetSettingAsync<string>(KeyTtsVoiceNarrator, ct),
             VoiceMale = await library.GetSettingAsync<string>(KeyTtsVoiceMale, ct),
             VoiceFemale = await library.GetSettingAsync<string>(KeyTtsVoiceFemale, ct),
+            TtsTier = await library.GetSettingAsync<string>(KeyTtsTier, ct),
             Running = RunningHeadFoot.FromStorage(
                 await library.GetSettingAsync<string>(KeyPageHeader, ct),
                 await library.GetSettingAsync<string>(KeyPageFooter, ct),

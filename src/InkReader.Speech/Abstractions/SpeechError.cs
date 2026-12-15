@@ -49,9 +49,9 @@ public sealed class SpeechException : Exception
     /// <summary>厂商原始错误码或响应片段（不含密钥）。</summary>
     public string? Detail { get; }
 
-    /// <summary>提示条上的第二个按钮：能不能直接去设置里改。</summary>
-    public bool CanOpenSettings => Kind is SpeechErrorKind.NotConfigured or SpeechErrorKind.Auth;
+    /// <summary>提示条上的「打开设置」按钮：配置类与额度类错误都可以直接去设置里改（换档位）。</summary>
+    public bool CanOpenSettings => Kind is SpeechErrorKind.NotConfigured or SpeechErrorKind.Auth or SpeechErrorKind.Quota;
 
-    /// <summary>提示条上的重试按钮：断网和限流值得重试，参数错误不值得。</summary>
-    public bool CanRetry => Kind is SpeechErrorKind.Network or SpeechErrorKind.RateLimited or SpeechErrorKind.Server;
+    /// <summary>提示条上的重试按钮：断网、限流与服务端错误值得重试；额度类在续购或换档后也允许重试。</summary>
+    public bool CanRetry => Kind is SpeechErrorKind.Network or SpeechErrorKind.RateLimited or SpeechErrorKind.Server or SpeechErrorKind.Quota;
 }

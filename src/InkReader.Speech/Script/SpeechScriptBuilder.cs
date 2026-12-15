@@ -11,15 +11,20 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
 {
     public VoiceCatalog Catalog => catalog;
 
-    /// <summary>角色表，旁白永远排第一项，方便界面直接展示。</summary>
+    /// <summary>
+    /// 角色表，旁白永远排第一项，方便界面直接展示。
+    /// <paramref name="tierId"/> 是自动分配所用的音色档位（只在本档内挑，显式映射不受限）。
+    /// </summary>
     public IReadOnlyList<RoleVoice> BuildRoster(
         SpeechScript script,
-        IReadOnlyDictionary<string, string>? roleVoices = null)
+        IReadOnlyDictionary<string, string>? roleVoices = null,
+        string? tierId = null)
     {
-        var assigned = RoleVoiceAssigner.Assign(script.Roles, catalog, roleVoices);
-        string narratorVoice = catalog.Coerce(
-            Lookup(roleVoices, SpeechScript.NarratorSpeaker) ?? Lookup(assigned, SpeechScript.NarratorSpeaker),
-            VoiceGender.Unspecified);
+        var assigned = RoleVoiceAssigner.Assign(script.Roles, catalog, roleVoices, tierId);
+        string? explicitNarrator = Lookup(roleVoices, SpeechScript.NarratorSpeaker);
+        string narratorVoice = explicitNarrator is not null && catalog.Find(explicitNarrator) is { } voiced
+            ? voiced.Id
+            : catalog.DefaultFor(VoiceGender.Unspecified, tierId);
 
         var roster = new List<RoleVoice>
         {

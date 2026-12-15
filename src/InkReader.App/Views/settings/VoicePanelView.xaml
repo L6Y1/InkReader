@@ -127,7 +127,7 @@
             <TextBlock FontSize="11" Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,10"
                        Text="{Binding VoicePanel.AiKeyMaskText, StringFormat=已保存的 Key：{0}}"/>
 
-            <TextBlock Text="腾讯云语音合成（超自然 2.0）" FontSize="11"
+            <TextBlock Text="腾讯云语音合成" FontSize="11"
                        Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,6"/>
             <TextBlock Text="SecretId" FontSize="11" Margin="6,0,6,4"
                        Foreground="{DynamicResource Ink.Text2}"/>
@@ -155,10 +155,39 @@
                     Style="{StaticResource PrimaryButton}" Margin="6,0,6,6"
                     HorizontalAlignment="Stretch" Click="OnSaveServiceClick"/>
 
+            <!-- 音色档位（规范 v2.6 §3.11 A）：四档全局单选，决定默认音色与角色自动分配的来源，手动仍可跨档 -->
+            <StackPanel Visibility="{Binding VoicePanel.HasTiers, Converter={StaticResource Bool2Vis}}">
+                <TextBlock Text="音色档位" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Ink.Text2}" Margin="6,6,6,8"/>
+                <Border Margin="6,0,6,6" CornerRadius="9" Padding="3"
+                        Background="{DynamicResource Ink.Surface2}">
+                    <ItemsControl x:Name="TierSegList" ItemsSource="{Binding VoicePanel.TierOptions}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <RadioButton GroupName="TtsTierSeg" Style="{StaticResource SegRadio}"
+                                             IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                             Command="{Binding DataContext.VoicePanel.SelectTierCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                             CommandParameter="{Binding}">
+                                    <TextBlock Text="{Binding Name}" FontSize="12.5"/>
+                                </RadioButton>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+                <TextBlock x:Name="TierSummaryLabel" Text="{Binding VoicePanel.TierSummary}"
+                           FontSize="11" TextWrapping="Wrap" LineHeight="16"
+                           Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,10"/>
+            </StackPanel>
+
             <!-- 默认音色：三行「当前音色」，点行就地展开音色选择器（与朗读页签同一个组件） -->
             <TextBlock Text="默认音色" FontSize="12" FontWeight="SemiBold"
                        Foreground="{DynamicResource Ink.Text2}" Margin="6,10,6,8"/>
-            <TextBlock Text="没有单独指定音色的角色按性别套用；旁白恒用第一项。点一行展开音色列表，可以搜索与试听。"
+            <TextBlock Text="当前档位的默认音色；没有单独指定音色的角色按性别与年龄套用。点一行展开，可搜索、试听，也可以选用其他档位的音色。"
                        FontSize="11" TextWrapping="Wrap" LineHeight="16"
                        Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
 

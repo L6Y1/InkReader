@@ -1,6 +1,6 @@
 # 测试与验证
 
-> 只记录当前可以执行的验证方法。最后更新：2026-12-14。
+> 只记录当前可以执行的验证方法。最后更新：2026-12-15。
 
 ## 1. 完整验证
 
@@ -35,21 +35,21 @@ bash tools/verify.sh
 
 ## 3. 单元测试
 
-测试项目使用 xUnit。最近一次完整验证（2026-12-14）共有 344 个测试：
+测试项目使用 xUnit。最近一次完整验证（2026-12-15）共有 363 个测试：
 
 | 项目 | 覆盖内容 | 数量 |
 |---|---|---|
 | `tests/InkReader.Core.Tests` | 编码识别、章节索引、分页、页眉页脚、排版设置、搜索、点击区映射 | 84 |
 | `tests/InkReader.Data.Tests` | 书架仓储、书签仓储、阅读进度与设置、章节索引缓存、书架服务 | 16 |
-| `tests/InkReader.Speech.Tests` | 断句与切片、脚本装配、分段定位（空白差异与改写段尾）、角色音色分配（性别 / 年龄 / 不重复）、腾讯云签名与错误映射、OpenAI 兼容解析、文件缓存、全流程降级 | 67 |
-| `tests/InkReader.App.Tests` | WPF 文本分页、正文选中与命中换算、视图模型、朗读播放与设置（含角色映射写回、试听先停朗读、共用的音色选择器与行样式、从选中处起读的起点与未知位置、朗读跟随不拽回翻页） | 177 |
+| `tests/InkReader.Speech.Tests` | 断句与切片、脚本装配、分段定位（空白差异与改写段尾）、角色音色分配（性别 / 年龄 / 不重复 / 只在本档位内）、四档音色目录与跨档命名、精品档 16k 采样率、腾讯云签名与错误映射（额度文案点名档位）、OpenAI 兼容解析、文件缓存、全流程降级 | 75 |
+| `tests/InkReader.App.Tests` | WPF 文本分页、正文选中与命中换算、视图模型、朗读播放与设置（含角色映射写回、试听先停朗读、共用的音色选择器与行样式、选择器档位胶囊与空态、音色档位切换与持久化、从选中处起读的起点与未知位置、朗读跟随不拽回翻页） | 188 |
 
 - Core 测试不依赖界面，可以直接运行。
 - Data 测试使用临时数据库，不读取用户的书架数据。
 - Speech 测试不访问网络：用假的 `HttpMessageHandler` 记录请求体与请求头，断言语义而不是字节顺序；缓存测试写入临时目录；全流程测试用一个假平台（假语音合成 + 假文本分析）跑通「分析 → 角色 → 断句 → 合成 → 缓存」，用来保证接入新平台不需要改动调用方。密钥相关断言会检查异常文本中不出现明文。
-- App 测试分为两类：WPF 文本分页测试，以及界面层迁移到 MVVM 之后新增的视图模型测试（`ReaderSessionTests`、`ReaderViewModelTests`、`SettingsStoreTests`、`SettingsViewModelTests`、`ShelfViewModelTests`、`ReaderSpeechTests`、`SpeechSettingsTests`、`CloudSpeechTests`）。视图模型测试使用临时数据库和临时生成的样书，不需要 `Application` 对象，公共环境在 `TestHost.cs` 中。
+- App 测试分为两类：WPF 文本分页测试，以及界面层迁移到 MVVM 之后新增的视图模型测试（`ReaderSessionTests`、`ReaderViewModelTests`、`SettingsStoreTests`、`SettingsViewModelTests`、`ShelfViewModelTests`、`ReaderSpeechTests`、`SpeechSettingsTests`、`CloudSpeechTests`、`VoicePickerTests`、`VoiceTierTests`）。视图模型测试使用临时数据库和临时生成的样书，不需要 `Application` 对象，公共环境在 `TestHost.cs` 中。
 - 正文选中的测试（`PageSelectionTests`）与分页测试一样在 STA 线程里构造 `PageView`，固定行高与段间距后直接用坐标点断言「点在哪 → 第几个字」，避免依赖字体度量；`ReaderSpeechStartTests` 用会记录合成文本的假朗读与假播放器验证起点：顶栏默认从页首、选中处从该句起读、读完继续往下走，以及「前一段位置未知时仍从选中的句子读起」。段落定位的测试（`OpenAiProviderTests`）直接用「模型把缩进/空行吃掉」与「模型改写段尾」两种返回，断言偏移指回原文的正确字符。
-- 朗读相关的界面测试不需要联网：`CloudSpeechTests` 使用假的语音平台与假播放器（`WaveOutEvent` 不启动），`SpeechSettingsTests` 只验证密钥以密文落库、掩码末 4 位、模式通知与角色映射。
+- 朗读相关的界面测试不需要联网：`CloudSpeechTests` 使用假的语音平台与假播放器（`WaveOutEvent` 不启动）；`SpeechSettingsTests` 验证密钥以密文落库、掩码末 4 位、模式通知、角色映射，以及音色档位的缺省值、持久化与「切档只换未手改的默认音色」；`VoiceTierTests` 验证设置面板的四档单选、切档换默认音色与说明行、手动音色带跨档短名；`VoicePickerTests` 验证选择器默认停当前音色所在档、档位胶囊切换、跨档短名、单档空态与「在全部档位里搜」。
 - `ClipboardTests` 需要桌面会话：它在 STA 线程里真实写入、读回一次剪贴板文本（先保存并恢复用户原内容），并检查输出目录里没有 WPF 框架程序集的私有副本。后者是 2026-12-14 粘贴崩溃的回归守卫，见 `docs/conventions.md` 第 9 节第 8 条。
 - `SearchViewModel` 通过 `Application.Current.Dispatcher` 把搜索结果送回界面线程，没有 `Application` 对象时无法测试，目前没有单元测试，见 `docs/known-issues.md` 的 ISS-006。
 
@@ -63,7 +63,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ### 4.1 截图
 
-截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`（系统朗读，下半个面板收起）、`15b-settings-voice-service.png`（AI 分角色，完整面板）、`15c-settings-voice-night.png`（夜间）、`15d-settings-voice-voices.png`（默认音色的三行，与朗读页签角色行同一副样子）、`15e-settings-voice-picker.png`（点某一行就地展开的音色选择器）、`16-select-speak.png`（正文选中一段并浮出「从这里开始听」）。
+截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`15-settings-voice.png`（系统朗读，下半个面板收起）、`15b-settings-voice-service.png`（AI 分角色，完整面板）、`15c-settings-voice-night.png`（夜间）、`15d-settings-voice-voices.png`（默认音色的三行，与朗读页签角色行同一副样子）、`15e-settings-voice-picker.png`（点某一行就地展开的音色选择器）、`15f-settings-voice-tiers.png`（设置 · 朗读的音色档位四选一与说明行）、`15g-settings-voice-tier-large.png`（切到「大模型」档后的默认音色行与 toast）、`16-select-speak.png`（正文选中一段并浮出「从这里开始听」）。
 
 ### 4.2 诊断文件
 
@@ -79,8 +79,8 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 | `diag-running.txt` | 页眉页脚的几何关系、文字与分隔线宽度、联动、隐藏后的重排 |
 | `diag-typo.txt` | 排版二级面板的导航、分段不越界、对齐、分隔线、边距、字距、字重、自定义、恢复默认 |
 | `diag-jumpback.txt` | 回退提示的出现位置、页码口径、点击回退、翻页后隐藏 |
-| `diag-tts.txt` | 抽屉五个页签的几何关系、朗读页在未开始与播放状态下显示的内容、角色行展开音色列表、未配置密钥时的错误提示 |
-| `diag-voice.txt` | 设置内朗读页的朗读方式、预设项、默认音色三行、密钥掩码行；系统朗读时在线服务块是否收起、切到 AI 分角色后是否出现、点默认音色行展开的选择器（23 项、当前标记一个、列表高 240）、选中后行上的名字与存储是否同步、是否自动收起 |
+| `diag-tts.txt` | 抽屉五个页签的几何关系、朗读页在未开始与播放状态下显示的内容、角色行展开音色列表（默认停当前档、胶囊数量、列表高 240）、未配置密钥时的错误提示 |
+| `diag-voice.txt` | 设置内朗读页的朗读方式、预设项、默认音色三行、密钥掩码行；系统朗读时在线服务块是否收起、切到 AI 分角色后是否出现、点默认音色行展开的选择器（当前档内的音色数、档位胶囊 5 个、当前档、说明行、当前标记一个、列表高 240）、选中后行上的名字与存储是否同步、是否自动收起；音色档位四档单选与说明行、切到「大模型」后默认音色行换成新档预设且选择器停在新档、切回默认档还原 |
 | `diag-select.txt` | 正文选中：坐标换算的字符下标、选区文本与右键浮出的「从这里开始听」、从选中处起读的起点（页首 + 选区下标）、顶栏喇叭的默认起点（页首） |
 
 ### 4.3 编写探针断言时要注意的规则

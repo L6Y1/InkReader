@@ -162,6 +162,77 @@ public sealed class SpeechSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task 档位缺省为超自然二点零且切换后持久化()
+    {
+        var (speech, _) = await CreateAsync();
+        Assert.Equal("super2", speech.TierId);
+        Assert.Equal("超自然 2.0", speech.Tier?.Name);
+        // 旧配置没有档位值：默认音色照常读入，不迁移
+        Assert.Equal("403015", speech.NarratorVoiceId);
+        Assert.Equal("云大渊", speech.VoiceLabel("403015"));
+        Assert.Equal("智斌 · 大模型", speech.VoiceLabel("501000"));   // 跨档带短语
+
+        var (reloaded, _) = await CreateAsync();
+        await reloaded.SetTierAsync("premium");
+
+        Assert.Equal("精品", reloaded.Tier?.Name);
+        Assert.Equal("101030", reloaded.NarratorVoiceId);
+        Assert.Equal("101054", reloaded.MaleVoiceId);
+        Assert.Equal("101001", reloaded.FemaleVoiceId);
+        Assert.Equal("智斌 · 大模型", reloaded.VoiceLabel("501000"));  // 非当前档仍带短语
+        Assert.Equal("智柯", reloaded.VoiceLabel("101030"));           // 同档不带
+
+        var (again, _) = await CreateAsync();
+        Assert.Equal("premium", again.TierId);
+        Assert.Equal("101030", again.NarratorVoiceId);
+    }
+
+    [Fact]
+    public async Task 切档只换未手改的默认音色并保留手改项()
+    {
+        var (speech, _) = await CreateAsync();
+        await speech.SetDefaultVoiceAsync(VoiceGender.Male, "403016");   // 手动改男声
+        int changes = 0;
+        speech.TierChanged += (_, _) => changes++;
+
+        var result = await speech.SetTierAsync("large");
+
+        Assert.NotNull(result);
+        Assert.True(result!.KeptManual);
+        Assert.Equal("音色档位：大模型 · 已手动改过的默认音色保留", result.ToastText);
+        Assert.Equal("403016", speech.MaleVoiceId);          // 手动项保留
+        Assert.Equal("501000", speech.NarratorVoiceId);      // 其余换成大模型预设
+        Assert.Equal("501002", speech.FemaleVoiceId);
+        Assert.Equal(1, changes);
+
+        // 同档再选一次：不保存、不重复通知
+        var same = await speech.SetTierAsync("large");
+        Assert.NotNull(same);
+        Assert.False(same!.KeptManual);
+        Assert.Empty(same.ReplacedNames);
+        Assert.Equal(1, changes);
+
+        // 切回 2.0：男声仍是手动值（不等于旧档大模型的预设 501003），旁白 / 女声换回 2.0 预设
+        await speech.SetTierAsync("super2");
+        Assert.Equal("403016", speech.MaleVoiceId);
+        Assert.Equal("403015", speech.NarratorVoiceId);
+        Assert.Equal("402001", speech.FemaleVoiceId);
+        Assert.Equal("super2", speech.TierId);
+    }
+
+    [Fact]
+    public async Task 选不存在的档位不改变当前设置()
+    {
+        var (speech, _) = await CreateAsync();
+
+        var result = await speech.SetTierAsync("不存在的档位");
+
+        Assert.Null(result);
+        Assert.Equal("super2", speech.TierId);
+        Assert.Equal("403015", speech.NarratorVoiceId);
+    }
+
+    [Fact]
     public async Task 选预设会带出地址与模型名()
     {
         var (speech, _) = await CreateAsync();
