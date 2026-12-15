@@ -857,6 +857,28 @@ public partial class ReaderViewModel : ObservableObject
 
     // ---- 云端分角色朗读 ----
 
+    /// <summary>
+    /// 一章准备好的朗读材料：脚本、角色表、逐句队列，以及生成它们时用的角色映射与档位快照。
+    /// 快照留着是为了在换章时发现「预取之后用户改过音色或档位」，此时按当前设置重建。
+    /// </summary>
+    private sealed record ChapterPlan(
+        int Index,
+        SpeechScript Script,
+        IReadOnlyList<RoleVoice> Roster,
+        SpokenLine[] Lines,
+        IReadOnlyDictionary<string, string> RoleVoices,
+        string TierId);
+
+    /// <summary>两份角色映射是否相同（与遍历顺序无关）。</summary>
+    private static bool SameRoleVoices(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b)
+    {
+        if (a.Count != b.Count) return false;
+        foreach (var (role, voiceId) in a)
+            if (!b.TryGetValue(role, out var other) || !string.Equals(voiceId, other, StringComparison.Ordinal))
+                return false;
+        return true;
+    }
+
     /// <summary>AI 分角色朗读：按章分析 → 切片 → 逐句合成播放；读完一章自动进入下一章。</summary>
     private async Task StartCloudReadingAsync()
     {
@@ -905,25 +927,112 @@ public partial class ReaderViewModel : ObservableObject
             IReadOnlyDictionary<string, string> roleVoices =
                 await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
             var knownRoles = new List<string>();
-
             int chapterCount = Session.Chapters.Count;
+
+            // 准备一章：读文本 → 取脚本（未命中缓存时调用分析）→ 角色表与逐句队列。
+            // 只依赖传入的映射与档位快照、不写库，因此可以在后台提前为下一章调用。
+            async Task<ChapterPlan?> PlanAsync(
+                int index, IReadOnlyDictionary<string, string> roles, IReadOnlyList<string> known)
+            {
+                if (index < 0 || index >= chapterCount) return null;
+                string text = await book.LoadChapterTextAsync(index, ct);
+                var script = await services.GetScriptAsync(text, known, ct);
+                string tier = _speechSettings.TierId;
+                var roster = builder.BuildRoster(script, roles, tier);
+                var lines = builder.Build(script, roster).ToArray();
+                return new ChapterPlan(index, script, roster, lines, roles, tier);
+            }
+
+            // 预取下一章：脚本分析（AI 调用）与本章播放并行；第一句的合成等本章最后一句开始播放再做，
+            // 保持「同一时刻只有一个合成请求」。失败先记下来，等真的读到下一章再按正常路径报错。
+            async Task<(ChapterPlan? Plan, Exception? Error)> PrefetchNextAsync(
+                int index, IReadOnlyDictionary<string, string> roles, IReadOnlyList<string> known, Task lastLinePlaying)
+            {
+                try
+                {
+                    var plan = await PlanAsync(index, roles, known);
+                    if (plan is null || plan.Lines.Length == 0) return (plan, null);
+
+                    await lastLinePlaying.WaitAsync(ct);
+                    var first = plan.Lines[0];
+                    try
+                    {
+                        await services.GetAudioAsync(first.Text, first.VoiceId, (int)Math.Round(Settings.Voice.Rate), ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // 停止朗读时正常取消
+                    }
+                    catch (Exception)
+                    {
+                        // 合成失败不在这里报错：正式播放时会按正常路径重试并给出提示
+                    }
+                    return (plan, null);
+                }
+                catch (OperationCanceledException)
+                {
+                    return (null, null);
+                }
+                catch (Exception ex)
+                {
+                    return (null, ex);
+                }
+            }
+
+            Task<(ChapterPlan? Plan, Exception? Error)>? prefetch = null;
 
             for (int chapter = startChapter; chapter < chapterCount; chapter++)
             {
                 ct.ThrowIfCancellationRequested();
 
-                string text = await book.LoadChapterTextAsync(chapter, ct);
-                var script = await services.GetScriptAsync(text, knownRoles, ct);
-                foreach (var role in script.Roles)
+                ChapterPlan? plan = null;
+                if (prefetch is not null)
+                {
+                    // 预取还没完成（例如从章末起读、下一章的准备没跟上）：进入「分析中」状态，
+                    // 免得这段等待表现成「状态显示在线，却半天没有声音」
+                    if (!prefetch.IsCompleted) IsAnalyzingSpeech = true;
+                    var (prepared, prefetchError) = await prefetch;
+                    prefetch = null;
+                    if (prefetchError is not null) throw prefetchError;
+                    if (prepared is { } fetched)
+                    {
+                        // 预取之后用户可能改了角色音色或档位：与快照不一致就按当前设置重建，
+                        // 否则下一章会沿用改之前的音色
+                        var latest = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
+                        string tierNow = _speechSettings.TierId;
+                        if (tierNow == fetched.TierId && SameRoleVoices(latest, fetched.RoleVoices))
+                        {
+                            plan = fetched;
+                        }
+                        else
+                        {
+                            var roster = builder.BuildRoster(fetched.Script, latest, tierNow);
+                            plan = fetched with
+                            {
+                                Roster = roster,
+                                Lines = builder.Build(fetched.Script, roster).ToArray(),
+                                RoleVoices = latest,
+                                TierId = tierNow,
+                            };
+                        }
+                    }
+                }
+                if (plan is null)
+                {
+                    roleVoices = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
+                    plan = await PlanAsync(chapter, roleVoices, knownRoles);
+                }
+                if (plan is null) break;
+
+                foreach (var role in plan.Script.Roles)
                     if (!knownRoles.Contains(role.Name)) knownRoles.Add(role.Name);
 
                 // 角色表先算音色：男角色男声、女角色女声，同性别按年龄挑且尽量不重复；
                 // 自动分配只在本档位里挑（不跨档借音色）；分配结果当章就记进本书映射，
                 // 下一章、下次打开还是同一个音色，手动选过的跨档音色原样保留
-                var roster = builder.BuildRoster(script, roleVoices, _speechSettings.TierId);
-                roleVoices = await _speechSettings.RememberRoleVoicesAsync(_bookId, roster, ct);
-                _cloudLines = builder.Build(script, roster).ToArray();
-                Speech.LoadRoster(roster);
+                roleVoices = await _speechSettings.RememberRoleVoicesAsync(_bookId, plan.Roster, ct);
+                _cloudLines = plan.Lines;
+                Speech.LoadRoster(plan.Roster);
                 if (_cloudLines.Length == 0) continue;
 
                 int startLine = 0;
@@ -936,9 +1045,33 @@ public partial class ReaderViewModel : ObservableObject
 
                 IsAnalyzingSpeech = false;
                 cloud.ChapterIndex = chapter;
-                bool completed = await cloud.SpeakAsync(_cloudLines, startLine,
-                    (int)Math.Round(Settings.Voice.Rate), ct);
-                if (!completed) return;
+
+                // 本章最后一句真正开始播放时打开闸门，下一章第一句的预取合成从这时才开始
+                var speaker = cloud;
+                var lastLinePlaying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void OnLinePlaying(object? sender, EventArgs e)
+                {
+                    if (speaker.CurrentIndex >= speaker.LineCount - 1)
+                        lastLinePlaying.TrySetResult();
+                }
+
+                speaker.LinePlaying += OnLinePlaying;
+                try
+                {
+                    if (chapter + 1 < chapterCount)
+                    {
+                        prefetch = PrefetchNextAsync(chapter + 1,
+                            roleVoices, knownRoles.ToArray(), lastLinePlaying.Task);
+                    }
+
+                    bool completed = await cloud.SpeakAsync(_cloudLines, startLine,
+                        (int)Math.Round(Settings.Voice.Rate), ct);
+                    if (!completed) return;
+                }
+                finally
+                {
+                    speaker.LinePlaying -= OnLinePlaying;
+                }
             }
 
             if (!ct.IsCancellationRequested)
@@ -1037,8 +1170,11 @@ public partial class ReaderViewModel : ObservableObject
         try
         {
             if (line.ChapterOffset < 0) return;
-            if (Session.Current is not { } page || page.ChapterIndex != chapter) return;
+            if (Session.Current is not { } page) return;
+            if (chapter < 0 || chapter >= Session.Chapters.Count) return;
 
+            // 一律按全书位置比较，不要求当前页和这句同章：换章后的第一句本来就在下一页（下一章），
+            // 当前页还在上一章，按同章判断会把跨章跟随整个挡掉（BUG-12）
             long global = Session.Chapters[chapter].CharOffset + line.ChapterOffset;
             if (!ShouldFollowLine(global, page.GlobalOffset + page.Slice.Text.Length))
                 return;

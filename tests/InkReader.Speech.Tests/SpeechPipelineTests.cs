@@ -158,6 +158,20 @@ public class SpeechPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task 分析结果没区分角色而降级时不把旁白结果写进缓存()
+    {
+        var analysis = new FakeAnalysis(new SpeechException(SpeechErrorKind.Analysis, "没有区分出角色与旁白"));
+        var services = new SpeechServices(new FakeTts(), analysis, new FileSpeechCache(_root));
+
+        var first = await services.GetScriptAsync(Chapter, []);
+        var second = await services.GetScriptAsync(Chapter, []);
+
+        Assert.Equal(SpeechScript.NarratorSpeaker, Assert.Single(first.Segments).Speaker);
+        Assert.Equal(2, analysis.Calls);   // 第二次仍重新请求分析，没有命中坏缓存
+        Assert.Equal(SpeechScript.NarratorSpeaker, Assert.Single(second.Segments).Speaker);
+    }
+
+    [Fact]
     public async Task 空章节返回空脚本不报错()
     {
         var services = new SpeechServices(new FakeTts(), new FakeAnalysis(), new FileSpeechCache(_root));

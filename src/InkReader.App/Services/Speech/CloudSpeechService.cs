@@ -16,6 +16,12 @@ public sealed class CloudSpeechService(SpeechServices services, IAudioPlayer pla
 
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// 一句的音频已经取到、即将交给播放器。下一章的预取合成等到本章最后一句的这个时刻再开始：
+    /// 此时本章不再有下一句的预取在飞，整条链路仍然只有一个合成请求。
+    /// </summary>
+    public event EventHandler? LinePlaying;
+
     public SpokenLine? CurrentLine { get; private set; }
 
     public int CurrentIndex { get; private set; }
@@ -26,7 +32,10 @@ public sealed class CloudSpeechService(SpeechServices services, IAudioPlayer pla
 
     public bool IsSpeaking { get; private set; }
 
-    /// <summary>当前句所属的章序号，用于播放跟随。</summary>
+    /// <summary>
+    /// 当前播放队列所属的章序号，用于播放跟随。调用方在 <see cref="SpeakAsync"/> 之前设成这批句子所在的章；
+    /// 批次开始时 <see cref="CurrentLine"/> 会被清空，所以通知里带出的句子与这里的章序号始终属于同一章。
+    /// </summary>
     public int ChapterIndex { get; set; }
 
     /// <summary>
@@ -43,6 +52,9 @@ public sealed class CloudSpeechService(SpeechServices services, IAudioPlayer pla
         _lines = lines as SpokenLine[] ?? lines.ToArray();
         _skipTo = null;
         LineCount = _lines.Length;
+        // 新一批句子还没开口：清掉上一批的当前句，免得开头的通知拿「新的一章 + 上一句的章内偏移」拼出错误位置
+        CurrentIndex = 0;
+        CurrentLine = null;
         IsSpeaking = true;
         IsPaused = false;
         RaiseChanged();
@@ -73,7 +85,11 @@ public sealed class CloudSpeechService(SpeechServices services, IAudioPlayer pla
                     .ConfigureAwait(true);
                 if (ct.IsCancellationRequested) return false;
 
-                if (_skipTo is null) await player.PlayAsync(audio.Data, ct).ConfigureAwait(true);
+                if (_skipTo is null)
+                {
+                    LinePlaying?.Invoke(this, EventArgs.Empty);
+                    await player.PlayAsync(audio.Data, ct).ConfigureAwait(true);
+                }
                 if (ct.IsCancellationRequested) return false;
 
                 if (prefetch is not null) await prefetch.ConfigureAwait(true);

@@ -267,6 +267,42 @@ public sealed class CloudSpeechTests : IDisposable
         Assert.Null(service.CurrentLine);
     }
 
+    [Fact]
+    public async Task 每句真正开始播放时才发出播放通知且跳过的句子不通知()
+    {
+        var (service, player, _) = Create();
+        var playing = new List<string>();
+        service.LinePlaying += (_, _) => playing.Add(service.CurrentLine!.Text);
+        player.OnPlay = (p, _) =>
+        {
+            if (p.Played.Count == 2) service.SkipTo(3);   // 播到第二句时点「下一句」
+        };
+
+        await service.SpeakAsync(Lines(), 0, 0, CancellationToken.None);
+
+        Assert.Equal(["第一句。", "第二句。", "第四句。"], playing);
+    }
+
+    [Fact]
+    public async Task 换一批句子开始时通知里不再带上一批的末句()
+    {
+        var (service, _, _) = Create();
+        await service.SpeakAsync(Lines(), 0, 0, CancellationToken.None);
+        Assert.Equal("第四句。", service.CurrentLine?.Text);
+
+        var seen = new List<(string? Line, int Index, bool Speaking)>();
+        service.Changed += (_, _) => seen.Add((service.CurrentLine?.Text, service.CurrentIndex, service.IsSpeaking));
+        service.ChapterIndex = 1;
+
+        await service.SpeakAsync([new(0, SpeechScript.NarratorSpeaker, "n", "新章第一句。", 0)], 0, 0,
+            CancellationToken.None);
+
+        // 第一条通知（这一批已经开始、还没开口）不能带着上一章的末句和新章的章序号
+        Assert.Null(seen[0].Line);
+        Assert.Equal(0, seen[0].Index);
+        Assert.Equal("新章第一句。", seen.First(s => s.Line is not null).Line);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_cacheDir, recursive: true); } catch (IOException) { }

@@ -42,6 +42,7 @@ public sealed class SpeechSettingsStore
     private readonly SecretProtector _protector = new();
     private readonly Func<SpeechServices>? _servicesFactory;
     private readonly Dictionary<long, Dictionary<string, string>> _roleCache = [];
+    private readonly Dictionary<long, HashSet<string>> _manualCache = [];
 
     public SpeechSettingsStore(
         SettingsStore store,
@@ -267,6 +268,52 @@ public sealed class SpeechSettingsStore
         return map;
     }
 
+    /// <summary>手动选过音色的角色集合；旧数据没有这份记录时视为自动分配，切档后可重挑。</summary>
+    private async Task<HashSet<string>> GetManualRolesAsync(long bookId, CancellationToken ct = default)
+    {
+        if (_manualCache.TryGetValue(bookId, out var cached)) return cached;
+
+        string[] rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleManualKey(bookId), ct)
+                        ?? [];
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string row in rows)
+        {
+            string name = SpeechScriptBuilder.Normalize(row);
+            if (name.Length > 0) set.Add(name);
+        }
+        _manualCache[bookId] = set;
+        return set;
+    }
+
+    private async Task SaveManualRolesAsync(long bookId, HashSet<string> manual, CancellationToken ct)
+    {
+        _manualCache[bookId] = manual;
+        await _library.SaveSettingAsync(SettingsStore.RoleManualKey(bookId), manual.ToArray(), ct);
+    }
+
+    /// <summary>
+    /// 筛出可以当显式映射交给分配器的角色：手动选过的一律保留（跨档也不动）；
+    /// 自动分配、但音色属于其他档位的映射不再锁死，留给分配器在当前所选档位里重挑。
+    /// </summary>
+    private Dictionary<string, string> FilterForCurrentTier(
+        IReadOnlyDictionary<string, string> map, HashSet<string> manual)
+    {
+        var effective = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (role, voiceId) in map)
+        {
+            if (manual.Contains(role))
+            {
+                effective[role] = voiceId;
+                continue;
+            }
+            if (Catalog.TierOf(voiceId) is { } tier
+                && !string.Equals(tier.Id, TierId, StringComparison.Ordinal))
+                continue;
+            effective[role] = voiceId;
+        }
+        return effective;
+    }
+
     public async Task SetRoleVoiceAsync(long bookId, string role, string? voiceId, CancellationToken ct = default)
     {
         string name = SpeechScriptBuilder.Normalize(role);
@@ -274,14 +321,24 @@ public sealed class SpeechSettingsStore
 
         var map = new Dictionary<string, string>(
             await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
-        if (voiceId is null) map.Remove(name);
-        else map[name] = Catalog.Coerce(voiceId);
+        var manual = new HashSet<string>(await GetManualRolesAsync(bookId, ct), StringComparer.Ordinal);
+        if (voiceId is null)
+        {
+            map.Remove(name);
+            manual.Remove(name);
+        }
+        else
+        {
+            map[name] = Catalog.Coerce(voiceId);
+            manual.Add(name);
+        }
 
         _roleCache[bookId] = map;
         await _library.SaveSettingAsync(
             SettingsStore.RoleVoicesKey(bookId),
             map.Select(kv => $"{kv.Key}={kv.Value}").ToArray(),
             ct);
+        await SaveManualRolesAsync(bookId, manual, ct);
     }
 
     /// <summary>本书映射 + 旁白（映射里可能没有旁白，用设置里的默认值补上）。</summary>
@@ -289,8 +346,9 @@ public sealed class SpeechSettingsStore
     {
         var map = new Dictionary<string, string>(
             await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
-        map.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
-        return map;
+        var effective = FilterForCurrentTier(map, await GetManualRolesAsync(bookId, ct));
+        effective.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
+        return effective;
     }
 
     /// <summary>
@@ -299,6 +357,9 @@ public sealed class SpeechSettingsStore
     /// 记下来是为了稳定：同一本书里一个角色第一次被分配到某个音色后，换章、重启都还是它，
     /// 不会因为下一章多了几个角色就被挤到别的音色上。性别未知的角色不记（这次只是落回旁白音色，
     /// 后面的章节判断出性别后还要重新分配）。用户事后在朗读页签里改，走的是同一条映射，直接覆盖。
+    ///
+    /// 音色档位是「优先来源」：当前所选档位的音色优先进入自动分配；旧版本自动分配落到其他档位的
+    /// 映射不再锁死，切档后按新档位的重挑结果覆盖（手动选过的跨档音色仍原样保留）。
     /// </summary>
     public async Task<IReadOnlyDictionary<string, string>> RememberRoleVoicesAsync(
         long bookId,
@@ -307,16 +368,31 @@ public sealed class SpeechSettingsStore
     {
         var map = new Dictionary<string, string>(
             await GetRoleVoicesAsync(bookId, ct), StringComparer.Ordinal);
+        var manual = await GetManualRolesAsync(bookId, ct);
         bool changed = false;
         foreach (var role in roster)
         {
             string name = SpeechScriptBuilder.Normalize(role.Speaker);
             if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) continue;
+            if (manual.Contains(name)) continue;
             if (role.Gender == RoleGender.Unknown) continue;
-            if (map.ContainsKey(name)) continue;
             if (Catalog.Find(role.VoiceId) is null) continue;
-            map[name] = role.VoiceId;
-            changed = true;
+
+            if (!map.TryGetValue(name, out var existing))
+            {
+                map[name] = role.VoiceId;
+                changed = true;
+                continue;
+            }
+            if (string.Equals(existing, role.VoiceId, StringComparison.Ordinal)) continue;
+
+            // 旧档自动分配的映射：跟随当前档位换成重挑后的音色；本档已有映射保持不动
+            if (Catalog.TierOf(existing) is { } oldTier
+                && !string.Equals(oldTier.Id, TierId, StringComparison.Ordinal))
+            {
+                map[name] = role.VoiceId;
+                changed = true;
+            }
         }
 
         if (changed)
@@ -328,7 +404,7 @@ public sealed class SpeechSettingsStore
                 ct);
         }
 
-        var effective = new Dictionary<string, string>(map, StringComparer.Ordinal);
+        var effective = FilterForCurrentTier(map, manual);
         effective.TryAdd(SpeechScript.NarratorSpeaker, NarratorVoiceId);
         return effective;
     }

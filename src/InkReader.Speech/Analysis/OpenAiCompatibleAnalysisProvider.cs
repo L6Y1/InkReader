@@ -49,10 +49,22 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
     /// 含模型名与提示词版本，任一变化缓存自然失效。
     /// v2 起要求逐个角色判断性别与年龄（v1 的分析结果大量是「未知」），旧缓存不能再拿来用。
     /// v3 起分段定位忽略空白差异：v2 缓存里的位置大量是 -1，选中的位置根本对不上句子。
+    /// v4 起校验分析结果是否真的区分了角色：模型把对白全标成旁白时重试一次，仍不行按分析失败降级；
+    /// 12-15 验收（第 898 章）里旧缓存留着「角色表非空但整章只有一条旁白」的坏结果，换版本键重新分析。
     /// </summary>
-    public string Id => $"openai-compatible:v3:{_options.Model}";
+    public string Id => $"openai-compatible:v4:{_options.Model}";
 
     public string DisplayName => "AI 分角色分析";
+
+    /// <summary>分析失败（含结果没区分角色）时的最多尝试次数。</summary>
+    private const int MaxAttempts = 2;
+
+    /// <summary>重试时追加在正文前的纠错说明：针对「角色表有角色、分段却全是旁白」的退化结果。</summary>
+    private const string RetryHint =
+        "\n\n注意：上一次输出把所有对白都标成了旁白，这是错误的。请重新输出完整 JSON：\n" +
+        "1. 只要有引号包住的人物对白，就必须单独成条，speaker 写说话角色的姓名，不能写「旁白」；\n" +
+        "2. roles 里列出的每个角色都必须至少在一条 segment 的 speaker 中出现；\n" +
+        "3. 拿不准说话人时才归到「旁白」，但不要把整段对白并入旁白。";
 
     public async Task<SpeechScript> AnalyzeAsync(AnalysisRequest request, CancellationToken ct = default)
     {
@@ -60,11 +72,34 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
             throw new SpeechException(SpeechErrorKind.NotConfigured,
                 "还没有填写 AI 服务的地址、密钥或模型名，请到「设置 · 朗读」里填写。", "missing-ai-config");
 
+        string baseContent = BuildUserContent(request);
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string userContent = attempt == 1 ? baseContent : baseContent + RetryHint;
+            string body = await SendAsync(userContent, ct).ConfigureAwait(false);
+            string content = ReadContent(body);
+            var wire = ParseWire(content);
+            var script = ToScript(wire, request.Text);
+            if (!LooksUnsegmented(script, request.Text)) return script;
+        }
+
+        // 连续两次都只给旁白：按分析失败交给上层降级为旁白，且不写入缓存（下次还会重新分析）
+        throw new SpeechException(SpeechErrorKind.Analysis,
+            "AI 没有区分出角色与旁白，已按旁白朗读。", "no-roles");
+    }
+
+    private static string BuildUserContent(AnalysisRequest request)
+    {
         string known = request.KnownRoles.Count == 0
             ? "（暂无）"
             : string.Join("、", request.KnownRoles);
-        string userContent = $"已知角色：{known}\n\n章节正文：\n{request.Text}";
+        return $"已知角色：{known}\n\n章节正文：\n{request.Text}";
+    }
 
+    /// <summary>发一次 chat/completions 请求，返回响应体。</summary>
+    private async Task<string> SendAsync(string userContent, CancellationToken ct)
+    {
         string payload = JsonSerializer.Serialize(new
         {
             model = _options.Model,
@@ -81,13 +116,13 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         message.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _options.ApiKey);
         message.Content = new StringContent(payload, Encoding.UTF8, "application/json");
 
-        string body;
         try
         {
             using var response = await _http.SendAsync(message, ct).ConfigureAwait(false);
-            body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 throw MapStatus(response.StatusCode, body);
+            return body;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -97,11 +132,24 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         {
             throw new SpeechException(SpeechErrorKind.Network, "网络连接失败，请检查网络后重试。", ex.Message, ex);
         }
-
-        string content = ReadContent(body);
-        var wire = ParseWire(content);
-        return ToScript(wire, request.Text);
     }
+
+    /// <summary>
+    /// 结果是否退化成了「整章只有旁白」：
+    /// 角色表非空却一句对白都没分出来，或者正文里明明有成对的引号对白却一条角色段都没有。
+    /// 第 898 章（12-15 验收）里模型列了 8 个角色，segments 却是整章一条旁白，这种结果不能当成功缓存。
+    /// </summary>
+    internal static bool LooksUnsegmented(SpeechScript script, string chapterText)
+    {
+        if (script.Segments.Any(s => s.Speaker != SpeechScript.NarratorSpeaker)) return false;
+        if (script.Roles.Count > 0) return true;
+        return HasQuotedDialogue(chapterText);
+    }
+
+    /// <summary>正文是否含成对的中文引号对白（“…” 或 「…」）。</summary>
+    private static bool HasQuotedDialogue(string text)
+        => (text.Contains('“') && text.Contains('”'))
+           || (text.Contains('「') && text.Contains('」'));
 
     private string Endpoint()
     {

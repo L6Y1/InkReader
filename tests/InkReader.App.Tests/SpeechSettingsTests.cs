@@ -257,5 +257,63 @@ public sealed class SpeechSettingsTests : IDisposable
         Assert.Equal("已保存 · ****test", speech.AiApiKeyMask);
     }
 
+    [Fact]
+    public async Task 切档后旧档自动分配的音色按新档重挑并写回()
+    {
+        var (speech, _) = await CreateAsync();
+        await speech.RememberRoleVoicesAsync(9,
+        [
+            new RoleVoice(SpeechScript.NarratorSpeaker, RoleGender.Unknown, speech.NarratorVoiceId),
+            new RoleVoice("林晚", RoleGender.Female, "403019"),   // 超自然 2.0 自动分配
+        ]);
+        Assert.Equal("403019", (await speech.GetRoleVoicesAsync(9))["林晚"]);
+
+        await speech.SetTierAsync("premium");
+
+        // 旧档自动分配不再作为显式映射锁定，分配器会按当前档位重挑
+        var effective = await speech.GetEffectiveRoleVoicesAsync(9);
+        Assert.False(effective.ContainsKey("林晚"));
+
+        var builder = new SpeechScriptBuilder(speech.Catalog);
+        var script = new SpeechScript(
+            [new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young)],
+            [new SpeechSegment("林晚", "你好。", 0)]);
+        var roster = builder.BuildRoster(script, effective, speech.TierId);
+        var picked = roster.Single(r => r.Speaker == "林晚");
+
+        Assert.Equal("premium", speech.Catalog.TierOf(picked.VoiceId)?.Id);
+
+        var remembered = await speech.RememberRoleVoicesAsync(9, roster);
+        Assert.Equal(picked.VoiceId, remembered["林晚"]);
+
+        var (reloaded, _) = await CreateAsync();
+        Assert.Equal(picked.VoiceId, (await reloaded.GetRoleVoicesAsync(9))["林晚"]);
+    }
+
+    [Fact]
+    public async Task 手动选过的跨档音色切档后原样保留()
+    {
+        var (speech, _) = await CreateAsync();
+        await speech.SetRoleVoiceAsync(9, "林晚", "403019");   // 手动选了超自然 2.0 的音色
+        await speech.SetTierAsync("premium");
+
+        var effective = await speech.GetEffectiveRoleVoicesAsync(9);
+        Assert.Equal("403019", effective["林晚"]);
+
+        var builder = new SpeechScriptBuilder(speech.Catalog);
+        var script = new SpeechScript(
+            [new SpeechRole("林晚", RoleGender.Female, AgeGroup.Young)],
+            [new SpeechSegment("林晚", "你好。", 0)]);
+        var roster = builder.BuildRoster(script, effective, speech.TierId);
+        Assert.Equal("403019", roster.Single(r => r.Speaker == "林晚").VoiceId);
+
+        await speech.RememberRoleVoicesAsync(9, roster);
+
+        var (reloaded, _) = await CreateAsync();
+        var map = await reloaded.GetRoleVoicesAsync(9);
+        Assert.Equal("403019", map["林晚"]);
+        Assert.Equal("403019", (await reloaded.GetEffectiveRoleVoicesAsync(9))["林晚"]);
+    }
+
     public void Dispose() => _host.Dispose();
 }

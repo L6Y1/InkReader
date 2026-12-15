@@ -41,6 +41,12 @@ public sealed class SettingsStore : IAsyncDisposable
     /// <summary>每本书的角色 → 音色映射（string[]，每项「角色=音色Id」）。</summary>
     public static string RoleVoicesKey(long bookId) => $"tts.roles.{bookId}";
 
+    /// <summary>
+    /// 每本书在朗读页签里手动选过音色的角色名（string[]）。
+    /// 手动选过的跨档音色切档后原样保留；不在这里的映射视为自动分配，切档后按当前档位重挑。
+    /// </summary>
+    public static string RoleManualKey(long bookId) => $"tts.roles.manual.{bookId}";
+
     public const string KeyPageHeader = "page.header";
     public const string KeyPageFooter = "page.footer";
     public const string KeyPageHfFontSize = "page.hfFontSize";

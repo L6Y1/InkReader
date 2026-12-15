@@ -149,4 +149,71 @@ public class OpenAiProviderTests
 
         Assert.Equal(-1, Assert.Single(script.Segments).ChapterOffset);
     }
+
+    [Fact]
+    public async Task 模型把对白全标成旁白时重试一次并采用第二次结果()
+    {
+        int calls = 0;
+        var handler = new StubHandler((_, _) => calls++ == 0
+            ? StubHandler.Json("""
+                {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"},{\"name\":\"沈知白\",\"gender\":\"男\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\\n「你当真以为，那封信是我写的？」林晚说。\\n「我不知道你在说什么。」沈知白答。\"}]}"}}]}
+                """)
+            : StubHandler.Json("""
+                {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"},{\"name\":\"沈知白\",\"gender\":\"男\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"},{\"speaker\":\"沈知白\",\"text\":\"我不知道你在说什么。\"}]}"}}]}
+                """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, []));
+
+        Assert.Equal(2, handler.Requests.Count);
+        using var body = System.Text.Json.JsonDocument.Parse(handler.Requests[1].Body);
+        string? retryUser = body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString();
+        Assert.Contains("上一次输出把所有对白都标成了旁白", retryUser);
+        Assert.Equal(2, script.Segments.Count(s => s.Speaker != SpeechScript.NarratorSpeaker));
+        Assert.Equal(2, script.Roles.Count);
+    }
+
+    [Fact]
+    public async Task 连续两次全标成旁白时按分析失败抛出且不返回坏结果()
+    {
+        string lazy = """
+            {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\\n「你当真以为，那封信是我写的？」林晚说。\"}]}"}}]}
+            """;
+        var handler = new StubHandler((_, _) => StubHandler.Json(lazy));
+
+        var ex = await Assert.ThrowsAsync<SpeechException>(() =>
+            Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, [])));
+
+        Assert.Equal(SpeechErrorKind.Analysis, ex.Kind);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task 正文有引号对白但模型一条角色段都没给时也重试()
+    {
+        int calls = 0;
+        var handler = new StubHandler((_, _) => calls++ == 0
+            ? StubHandler.Json(
+                """{"choices":[{"message":{"content":"{\"roles\":[],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\\n「你当真以为，那封信是我写的？」林晚说。\"}]}"}}]}""")
+            : StubHandler.Json("""
+                {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"},{\"speaker\":\"旁白\",\"text\":\"林晚说。\"}]}"}}]}
+                """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, []));
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains(script.Segments, s => s.Speaker == "林晚");
+    }
+
+    [Fact]
+    public async Task 纯旁白章节不触发重试()
+    {
+        const string text = "江面上的雾是半夜起的。他抬头看了看天色。";
+        var handler = new StubHandler((_, _) => StubHandler.Json(
+            """{"choices":[{"message":{"content":"{\"roles\":[],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。他抬头看了看天色。\"}]}"}}]}"""));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(text, []));
+
+        Assert.Single(handler.Requests);
+        Assert.Equal(SpeechScript.NarratorSpeaker, Assert.Single(script.Segments).Speaker);
+    }
 }
