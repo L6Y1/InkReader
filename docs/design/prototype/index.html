@@ -466,10 +466,47 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .tts-sec{font-size:12px;font-weight:600;color:var(--text2);margin:0 8px 6px;letter-spacing:.5px}
 .tts-role{position:relative;display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border-radius:7px;cursor:pointer}
 .tts-role:hover{background:var(--surface2)}
-.tts-role .av{flex:none;width:26px;height:26px;border-radius:50%;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:11.5px}
+.tts-role .av{position:relative;flex:none;width:26px;height:26px;border-radius:50%;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:11.5px;overflow:hidden}
+.tts-role .av .av-t{transition:opacity .12s}
+.tts-role .av .av-edit{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--surface);color:var(--accent);opacity:0;pointer-events:none;transition:opacity .12s}
+.tts-role .av .av-edit svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tts-role .nm{flex:1;min-width:0;font-size:12.5px}
 .tts-role .nm i{display:block;font-style:normal;font-size:11.5px;color:var(--text2);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tts-role .tag{flex:none;font-size:11px;color:var(--text2)}
+.tts-role .act{flex:none;width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--text2)}
+.tts-role .act svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tts-role .act:hover{background:var(--accent-soft);color:var(--accent)}
+.tts-role.missing .nm{color:var(--text2)}
+.tts-role.missing .av{opacity:.6}
+.tts-empty{font-size:11px;color:var(--text2);line-height:1.55;padding:4px 8px 7px}
+.tts-sec.next{margin-top:10px}
+/* 固定角色 / 临时角色面板（v2.7 §3.12 优化）：一体化卡片 + 固定高 176 的滚动列表（4 行）；展开选择器时该面板临时撑开 */
+.tts-panel{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden}
+.tts-panel + .tts-panel{margin-top:10px}
+.tts-panel-head{display:flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 10px;border-bottom:1px solid var(--border)}
+.tts-panel-title{font-size:12px;font-weight:600;color:var(--text2);letter-spacing:.5px;white-space:nowrap}
+.tts-panel-count{flex:none;height:18px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--surface2);color:var(--text2);font-size:10.5px;font-weight:500;letter-spacing:0;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.tts-gsearch{margin-left:auto;flex:none;width:124px;height:26px;padding:0 6px 0 7px;gap:5px;border-radius:7px;background:var(--surface2);border-color:transparent}
+.tts-gsearch:hover{border-color:var(--border)}
+.tts-gsearch:focus-within{background:var(--surface);border-color:var(--accent)}
+.tts-gsearch svg{width:13px;height:13px}
+.tts-gsearch input{font-size:11.5px;min-width:0}
+.tts-gsearch .clr{flex:none;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text2)}
+.tts-gsearch .clr svg{width:9px;height:9px;stroke-width:2.2}
+.tts-gsearch .clr:hover{background:var(--accent-soft);color:var(--accent)}
+.tts-panel-body{height:176px;overflow-y:auto;padding:4px;box-sizing:border-box}
+.tts-panel-body.plain{height:auto;overflow:visible}
+.tts-panel-body .tts-role{padding:0 4px;margin-bottom:2px}
+.tts-panel-body .tts-role:last-child{margin-bottom:0}
+.tts-gempty{height:168px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 14px;font-size:11.5px;color:var(--text2);line-height:1.6}
+.tts-subdiv{display:flex;align-items:center;gap:6px;height:24px;padding:4px 4px 0;font-size:10.5px;color:var(--text2);letter-spacing:.3px;white-space:nowrap}
+.tts-subdiv::after{content:"";flex:1;height:1px;background:var(--border)}
+/* 行状态：悬停 / 聚焦时头像叠加「修改」铅笔图标（进入音色选择子页）、当前朗读、未出场 */
+.tts-role:hover .av .av-t,.tts-role:focus-visible .av .av-t{opacity:0}
+.tts-role:hover .av .av-edit,.tts-role:focus-visible .av .av-edit{opacity:1}
+.tts-role.missing:hover .av,.tts-role.missing:focus-visible .av{opacity:1}
+.tts-role:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tts-role .nm mark{background:var(--accent-soft);color:var(--accent);border-radius:3px;padding:0 1px;font-weight:600}
 .tts-role.reading{background:var(--accent-soft)}
 .tts-role.reading::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--accent)}
 .tts-role.reading .av{background:var(--surface);color:var(--accent)}
@@ -508,6 +545,16 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .tts-note{font-size:11px;color:var(--text2);line-height:1.6;padding:2px 8px 0}
 .tts-demo{padding:12px 8px 0;text-align:right}
 .tts-demo button{font-size:11px;color:var(--accent)}
+
+/* 音色选择子页（v2.7 §3.12 E）：与角色列表互斥显示，选人不再在面板里嵌套展开音色列表 */
+#ttsHome[hidden],#ttsPick[hidden]{display:none}
+.tts-pick-who{display:flex;align-items:center;gap:10px;margin:0 6px 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.tts-pick-who .av{flex:none;width:30px;height:30px;border-radius:50%;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:12px}
+.tts-pick-who .nm{flex:1;min-width:0}
+.tts-pick-who .nm b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tts-pick-who .nm i{display:block;font-style:normal;font-size:11.5px;color:var(--text2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ttsPick .vp{margin:0 6px 10px;padding:8px}
+#ttsPick .tts-note{padding:0 8px}
 
 /* ---- 二次确认对话框 ---- */
 .confirm-mask{
@@ -683,8 +730,9 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
           <div id="hitList"></div>
         </div>
 
-        <!-- 朗读页签（规范 v2.4 §3.8）：当前段卡片 / 控制行 / 语速 / 角色列表 / 就地展开的音色选择器 -->
+        <!-- 朗读页签（规范 v2.4 §3.8 / v2.7 §3.12）：角色列表页 + 音色选择子页（互斥显示） -->
         <div class="dpanel" data-panel="tts">
+          <div id="ttsHome">
           <div class="tts-status">
             <span class="dot"></span><span id="ttsState">在线 · 第 2 / 4 段</span>
             <span class="right">腾讯云 · 24k</span>
@@ -711,10 +759,21 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
             <span class="val" id="ttsSpeedV">0</span>
           </div>
           <div class="tts-div"></div>
-          <div class="tts-sec">本章角色 · 4</div>
           <div id="ttsRoles"></div>
-          <div class="tts-note">点角色可就地更换音色；修改后从下一句起生效。<br>音色可以跨档位：点角色行，在列表顶部切换。</div>
+          <div class="tts-note">点角色行（悬停时头像叠加铅笔修改图标）进入音色选择，选定后自动返回、下一句生效；音色可跨档位。<br>临时角色只在本章有效；点行右侧图钉设为固定角色，固定角色按本书保存。</div>
           <div class="tts-demo"><button id="ttsDemo">演示：未配置密钥 / 错误状态 →</button></div>
+          </div>
+
+          <!-- 音色选择子页：从角色列表进入，不在固定角色 / 临时角色面板内嵌套展开音色列表 -->
+          <div id="ttsPick" hidden>
+            <div class="sub-head"><button class="ibtn focusable" id="ttsPickBack" title="返回角色列表 (Esc)" aria-label="返回角色列表"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>选择音色</b></div>
+            <div class="tts-pick-who">
+              <span class="av" id="ttsPickAv">林</span>
+              <span class="nm"><b id="ttsPickName">林晚</b><i id="ttsPickSub">固定角色 · 当前 云小柚</i></span>
+            </div>
+            <div id="ttsPickBody"></div>
+            <div class="tts-note" id="ttsPickNote"></div>
+          </div>
         </div>
 
         <div class="dpanel" data-panel="set">
@@ -1339,9 +1398,17 @@ const VOICES = [
 ];
 const ROLES = [
   {n:'旁白',   av:'旁', vid:'403015'},
-  {n:'林晚',   av:'林', vid:'403019'},
-  {n:'沈知白', av:'沈', vid:'501000'},   /* 跨档示例：当前档位 2.0，这一行显示「智斌 · 大模型 · 阅读男声」 */
-  {n:'老艄公', av:'艄', vid:'403021'},
+  {n:'林晚',   av:'林', vid:'403019', gender:'女声', fixed:true},
+  {n:'沈知白', av:'沈', vid:'501000', gender:'男声'},   /* 跨档示例：当前档位 2.0，这一行显示「智斌 · 大模型 · 男声」 */
+  {n:'老艄公', av:'艄', vid:'403021', gender:'男声', fixed:true},
+  {n:'周伯',   av:'周', vid:'403016', gender:'男声', fixed:true, present:false},  /* 固定角色本章未出场：排在固定组最后 */
+  {n:'阿福',   av:'福', vid:'403002', gender:'男声', fixed:true, present:false},
+  {n:'掌柜',   av:'掌', vid:'403010', gender:'男声', fixed:true, present:false},
+  {n:'柳先生', av:'柳', vid:'403009', gender:'男声', fixed:true, present:false},
+  {n:'船娘',   av:'船', vid:'403014', gender:'女声'},
+  {n:'小满',   av:'满', vid:'403018', gender:'女声'},
+  {n:'阿青',   av:'青', vid:'403013', gender:'女声'},
+  {n:'茶博士', av:'茶', vid:'403012', gender:'男声'},
 ];
 /* 示例朗读队列：AI 分析 → 断句 → 角色 → 音色 */
 const SEGS = [
@@ -1358,6 +1425,18 @@ let CUR_TIER = 'super2';   /* 设置里的「当前音色档位」：默认超�
 /* 跨档才在音色名后带「 · 档位短名」；同档保持干净 */
 const voiceLabel = v => v.t && v.t !== CUR_TIER ? `${v.n} · ${tierOf(v.t).short}` : v.n;
 let segIdx = 1, openRole = -1, voiceFilter = '', voiceTier = 'super2', ttsPlaying = true, ttsStopped = false, ttsDemo = 'normal', TTS_MODE = 'cloud';
+let fixedQuery = '', tempQuery = '';   /* 固定组 / 临时组各自的角色搜索词（不持久化） */
+let groupScroll = {fixed:0, temp:0};   /* 两个角色面板列表区的滚动位置（进子页再返回时保持） */
+let ttsHomeScroll = 0;                 /* 进入子页前抽屉的滚动位置（返回时恢复） */
+const escHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escAttr = s => escHtml(s).replace(/"/g,'&quot;');
+/* 角色名命中搜索词时高亮命中片段 */
+const hlName = (name, k) => {
+  if(!k) return escHtml(name);
+  const at = name.toLowerCase().indexOf(k);
+  if(at < 0) return escHtml(name);
+  return `${escHtml(name.slice(0,at))}<mark>${escHtml(name.slice(at, at+k.length))}</mark>${escHtml(name.slice(at+k.length))}`;
+};
 
 function pickerHtml(prefix, extraStyle){
   return `<div class="vp"${extraStyle ? ` style="${extraStyle}"` : ''}>
@@ -1423,32 +1502,141 @@ function renderTts(){
     ? '<svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>'
     : '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>';
   $('ttsPlay').title = ttsPlaying ? '暂停' : '继续';
-  $('ttsRoles').innerHTML = ROLES.map((r,i)=>{
-    const rv = voiceOf(r.vid);
-    return `<div class="tts-role ${i===seg.r?'reading':''}" data-i="${i}">
-      <span class="av">${r.av}</span>
-      <span class="nm">${r.n}<i>${voiceLabel(rv)} · ${rv.d.split(' · ')[0]}</i></span>
-      <span class="tag">${i===seg.r && !ttsStopped ? (ttsPlaying?'正在读':'已暂停') : ''}</span>
-    </div>` + (i===openRole ? pickerHtml('vp') : '');
-  }).join('');
-  const si = $('vpSearch');
-  if(si){
-    si.value = voiceFilter;
-    si.addEventListener('input', e=>{ voiceFilter = e.target.value; renderVoiceList(); });
-    renderVoiceList();
+  const row = (i, isNarrator, k) => {
+    const r = ROLES[i], rv = voiceOf(r.vid);
+    const missing = !isNarrator && r.fixed && r.present === false;
+    const reading = !missing && i === seg.r && !ttsStopped;
+    const sub = isNarrator ? voiceLabel(rv) : `${voiceLabel(rv)} · ${r.gender}`;
+    const act = isNarrator ? ''
+      : r.fixed
+        ? `<button class="act focusable" data-act="unpin" data-i="${i}" title="删除固定角色" aria-label="删除固定角色"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3l1 6-3 3h8l-3-3 1-6M12 12v8M4 4l16 16"/></svg></button>`
+        : `<button class="act focusable" data-act="pin" data-i="${i}" title="设为固定角色" aria-label="设为固定角色"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3l1 6-3 3h8l-3-3 1-6M12 12v8"/></svg></button>`;
+    return `<div class="tts-role ${reading?'reading':''} ${missing?'missing':''}" data-i="${i}" tabindex="0">
+      <span class="av"><span class="av-t">${escHtml(r.av)}</span><span class="av-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span></span>
+      <span class="nm">${hlName(r.n, k || '')}<i>${sub}</i></span>
+      ${reading ? `<span class="tag">${ttsPlaying?'正在读':'已暂停'}</span>` : ''}
+      ${act}
+    </div>`;
+  };
+  /* 固定组：本章出场的排最前（顺序同分析角色表），未出场的排最后并加小节分隔；临时组：顺序同分析角色表 */
+  const fixed = ROLES.map((r,i)=>({r,i})).filter(x=>x.i>0 && x.r.fixed)
+    .sort((a,b)=>(a.r.present===false)-(b.r.present===false) || a.i-b.i);
+  const temp = ROLES.map((r,i)=>({r,i})).filter(x=>x.i>0 && !x.r.fixed && x.r.present !== false);
+  /* 一体化面板：组头（标题 + 计数胶囊 + 组内搜索）+ 固定高 176 的列表容器；搜索只筛本组、旁白不参与 */
+  const group = (kind, label, items, q) => {
+    const k = q.trim().toLowerCase();
+    const matched = k ? items.filter(x => x.r.n.toLowerCase().includes(k)) : items;
+    const count = k ? `${matched.length} / ${items.length}` : `${items.length}`;
+    const search = items.length
+      ? `<label class="searchbox tts-gsearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-rq="${kind}" type="text" placeholder="搜索角色" aria-label="搜索${label}" value="${escAttr(q)}">${q ? `<button class="clr focusable" data-rclear="${kind}" title="清空搜索" aria-label="清空搜索"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ''}</label>`
+      : '';
+    const emptyText = items.length
+      ? `没有匹配的${label}`
+      : kind === 'fixed'
+        ? '还没有固定角色：点临时角色右侧的图钉，把当前音色按本书保存。'
+        : '本章角色都已设为固定。';
+    let body;
+    if(!matched.length){
+      body = `<div class="tts-gempty">${emptyText}</div>`;
+    } else {
+      const isMissing = x => kind === 'fixed' && x.r.present === false;
+      const shown = matched.filter(x => !isMissing(x));
+      const hidden = matched.filter(isMissing);
+      body = shown.map(x => row(x.i, false, k)).join('');
+      if(hidden.length){
+        body += `<div class="tts-subdiv">本章未出场 · ${hidden.length}</div>` + hidden.map(x => row(x.i, false, k)).join('');
+      }
+    }
+    return `<div class="tts-panel">
+      <div class="tts-panel-head"><span class="tts-panel-title">${label}</span><span class="tts-panel-count">${count}</span>${search}</div>
+      <div class="tts-panel-body" data-g="${kind}">${body}</div>
+    </div>`;
+  };
+  if(!$('ttsHome').hidden){
+    $('ttsRoles').querySelectorAll('.tts-panel-body[data-g]').forEach(b => groupScroll[b.dataset.g] = b.scrollTop);
   }
+  let html = `<div class="tts-panel plain"><div class="tts-panel-head"><span class="tts-panel-title">旁白</span></div><div class="tts-panel-body plain">${row(0, true)}</div></div>`;
+  html += group('fixed', '固定角色', fixed, fixedQuery);
+  html += group('temp', '临时角色', temp, tempQuery);
+  $('ttsRoles').innerHTML = html;
+  /* 同一面板重画（暂停 / 下一句 / 固定操作 / 从子页返回）时恢复组内滚动位置 */
+  $('ttsRoles').querySelectorAll('.tts-panel-body[data-g]').forEach(b => {
+    b.scrollTop = groupScroll[b.dataset.g] || 0;
+  });
+  syncTtsViews();
 }
+/* 角色列表页 ↔ 音色选择子页互斥显示：选音色不再在固定 / 临时角色面板内就地展开，避免两层列表嵌套 */
+function syncTtsViews(){
+  const picking = openRole >= 0 && !!ROLES[openRole];
+  $('ttsHome').hidden = picking;
+  $('ttsPick').hidden = !picking;
+  if(!picking) return;
+  const r = ROLES[openRole], rv = voiceOf(r.vid);
+  const isNarr = openRole === 0;
+  const missing = !isNarr && r.fixed && r.present === false;
+  const kind = isNarr ? '旁白' : (r.fixed ? '固定角色' : '临时角色');
+  $('ttsPickAv').textContent = r.av;
+  $('ttsPickName').textContent = r.n;
+  $('ttsPickSub').textContent = `${kind}${missing ? ' · 本章未出场' : ''} · 当前 ${voiceLabel(rv)}`;
+  if(!$('vpList')) $('ttsPickBody').innerHTML = pickerHtml('vp');
+  const si = $('vpSearch');
+  if(si && !si.dataset.bound){
+    si.dataset.bound = '1';
+    si.addEventListener('input', e=>{ voiceFilter = e.target.value; renderVoiceList(); });
+  }
+  if(si) si.value = voiceFilter;
+  paintPicker('vp', r.vid, voiceTier, voiceFilter);
+  $('ttsPickNote').textContent = missing
+    ? '该角色本章未出场：选定后只保存音色，下次出场时使用；Esc 返回角色列表。'
+    : '选定音色后自动返回角色列表，下一句起生效；试听会先停下正在进行的朗读；Esc 返回角色列表。';
+}
+function openRolePicker(i){
+  if(!ROLES[i]) return;
+  const body = document.querySelector('.drawer-body');
+  ttsHomeScroll = body ? body.scrollTop : 0;
+  openRole = i; voiceFilter = '';
+  /* 打开时默认停在当前音色所在档；没有当前音色时取设置里的当前档位 */
+  voiceTier = tierOfVoice(voiceOf(ROLES[i].vid)).id;
+  renderTts();
+  if(body) body.scrollTop = 0;   /* 子页从顶栏开始完整显示 */
+  $('ttsPickBack').focus();
+}
+function closeRolePicker(){
+  if(openRole < 0) return;
+  const prev = openRole;
+  openRole = -1; voiceFilter = '';
+  renderTts();
+  const body = document.querySelector('.drawer-body');
+  if(body) body.scrollTop = ttsHomeScroll;   /* 返回角色列表时恢复之前的抽屉位置 */
+  const row = $('ttsRoles').querySelector(`.tts-role[data-i="${prev}"]`);
+  if(row) row.focus();
+}
+$('ttsPickBack').onclick = closeRolePicker;
 function ttsTogglePlay(){
   ttsStopped = false; ttsPlaying = !ttsPlaying; renderTts();
   toast(ttsPlaying ? '朗读已继续' : '朗读已暂停');
 }
-$('ttsRoles').addEventListener('click', e=>{
+document.querySelector('.dpanel[data-panel="tts"]').addEventListener('click', e=>{
+  const clr = e.target.closest('[data-rclear]');
+  if(clr){
+    const kind = clr.dataset.rclear;
+    if(kind === 'fixed') fixedQuery = ''; else tempQuery = '';
+    groupScroll[kind] = 0;
+    openRole = -1; voiceFilter = '';
+    renderTts();
+    document.querySelector(`[data-rq="${kind}"]`)?.focus();
+    return;
+  }
   const aud = e.target.closest('[data-aud]');
   if(aud){
     const v = voiceOf(aud.dataset.aud);
     // 试听独占播放器：正在朗读就先停下，别和正文叠在一起
     let note = '';
-    if(ttsPlaying && !ttsStopped){ ttsPlaying = false; ttsStopped = true; renderTts(); note = ' · 已停止朗读'; }
+    if(ttsPlaying && !ttsStopped){
+      ttsPlaying = false; ttsStopped = true; note = ' · 已停止朗读';
+      /* 子页内试听只改状态、不重画：返回或选定后 renderTts 统一刷新，避免音色列表跳回当前音色 */
+      if(!$('ttsHome').hidden) renderTts();
+    }
     toast(`试听：${v.n} · ${v.d}${note}`);
     return;
   }
@@ -1468,17 +1656,67 @@ $('ttsRoles').addEventListener('click', e=>{
   if(item){
     const i = openRole, vid = item.dataset.vi;
     ROLES[i].vid = vid; openRole = -1; voiceFilter = '';
-    renderTts(); toast(`${ROLES[i].n} → ${voiceLabel(voiceOf(vid))} · 下一句生效`);
+    renderTts();
+    toast(`${ROLES[i].n} → ${voiceLabel(voiceOf(vid))} · ${ROLES[i].present === false ? '已保存' : '下一句生效'}`);
+    const body = document.querySelector('.drawer-body');
+    if(body) body.scrollTop = ttsHomeScroll;
+    const back = $('ttsRoles').querySelector(`.tts-role[data-i="${i}"]`);
+    if(back) back.focus();
+    return;
+  }
+  const act = e.target.closest('[data-act]');
+  if(act){
+    const i = +act.dataset.i, r = ROLES[i];
+    openRole = -1; voiceFilter = '';
+    if(act.dataset.act === 'pin'){
+      r.fixed = true; fixedQuery = ''; groupScroll.fixed = 0;   /* 清空固定组搜索词，保证刚固定的角色可见 */
+      renderTts();
+      toast(`已设为固定角色：${r.n} · ${voiceLabel(voiceOf(r.vid))}`);
+    } else {
+      r.fixed = false;
+      if(r.present === false) ROLES.splice(i, 1);
+      else { tempQuery = ''; groupScroll.temp = 0; }   /* 落入临时组：清空临时组搜索词，保证可见 */
+      renderTts();
+      toast(`已删除固定角色：${r.n}`);
+    }
     return;
   }
   const role = e.target.closest('.tts-role');
-  if(role){
-    const i = +role.dataset.i;
-    openRole = openRole===i ? -1 : i; voiceFilter='';
-    /* 打开时默认停在当前音色所在档；没有当前音色时取设置里的当前档位 */
-    if(openRole >= 0) voiceTier = tierOfVoice(voiceOf(ROLES[i].vid)).id;
-    renderTts();
+  if(role) openRolePicker(+role.dataset.i);
+});
+/* 组内搜索：逐字筛选只重画该组列表并保留输入框焦点与光标；Esc 清空（仅在角色列表页出现，音色选择在子页） */
+$('ttsRoles').addEventListener('input', e=>{
+  const inp = e.target.closest('[data-rq]');
+  if(!inp) return;
+  const kind = inp.dataset.rq, pos = inp.selectionStart;
+  if(kind === 'fixed') fixedQuery = inp.value; else tempQuery = inp.value;
+  groupScroll[kind] = 0;       /* 换了搜索词回到列表顶部 */
+  openRole = -1; voiceFilter = '';
+  renderTts();
+  const again = document.querySelector(`[data-rq="${kind}"]`);
+  if(again){ again.focus(); try{ again.setSelectionRange(pos, pos); }catch(_){} }
+});
+/* 列表区滚动时记住位置（捕获 scroll，不冒泡） */
+$('ttsRoles').addEventListener('scroll', e=>{
+  if($('ttsHome').hidden) return;
+  const b = e.target.closest && e.target.closest('.tts-panel-body[data-g]');
+  if(b) groupScroll[b.dataset.g] = b.scrollTop;
+}, true);
+$('ttsRoles').addEventListener('keydown', e=>{
+  if(e.key === 'Enter' && !e.target.closest('button') && !e.target.closest('[data-rq]')){
+    const row = e.target.closest('.tts-role');
+    if(row){ e.preventDefault(); openRolePicker(+row.dataset.i); }
+    return;
   }
+  const inp = e.target.closest('[data-rq]');
+  if(!inp || e.key !== 'Escape' || !inp.value) return;
+  e.preventDefault(); e.stopPropagation();
+  const kind = inp.dataset.rq;
+  if(kind === 'fixed') fixedQuery = ''; else tempQuery = '';
+  groupScroll[kind] = 0;
+  openRole = -1;
+  renderTts();
+  document.querySelector(`[data-rq="${kind}"]`)?.focus();
 });
 /* ---- 设置 · 朗读的默认音色：三行「当前音色」，点行展开同一个音色选择器（规范 v2.6 §3.9 / §3.11） ---- */
 const DEF_SLOTS = ['旁白','男声','女声'].map((label,i)=>({label, vid: TIERS[0].presets[i]}));
@@ -1620,7 +1858,8 @@ segSet('ttsTier', v=>{
   });
   CUR_TIER = v;
   refreshTierDesc();
-  openSlot = -1; slotFilter = ''; openRole = -1; voiceFilter = '';
+  openSlot = -1; slotFilter = ''; openRole = -1; voiceFilter = ''; fixedQuery = ''; tempQuery = '';
+  groupScroll = {fixed:0, temp:0};
   renderDefVoices(); renderTts();
   /* 不打断正在进行的朗读（不动 ttsPlaying / ttsStopped） */
   toast(kept === 0
@@ -1850,7 +2089,7 @@ function switchTab(tab){
   document.querySelectorAll('#segBar button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   document.querySelectorAll('.dpanel').forEach(p=>p.classList.toggle('on', p.dataset.panel===tab));
   if(tab!=='set') closeSub();
-  if(tab!=='tts' && openRole>=0){ openRole=-1; renderTts(); }   /* 离开朗读页签时收起音色选择器 */
+  if(tab!=='tts' && (openRole>=0 || fixedQuery || tempQuery)){ openRole=-1; fixedQuery=''; tempQuery=''; groupScroll={fixed:0,temp:0}; renderTts(); }   /* 离开朗读页签时收起音色选择子页并清空组内搜索词 */
 }
 $('segBar').addEventListener('click', e=>{ const b=e.target.closest('button'); if(b) switchTab(b.dataset.tab); });
 $('drawerBtn').onclick = ()=>drawerOpen ? closeDrawer() : openDrawer('toc');
@@ -1988,7 +2227,7 @@ document.addEventListener('keydown', e=>{
   else if(e.key.toLowerCase()==='t'&&!e.ctrlKey){ S.chromePinned=!S.chromePinned; showChrome(); toast(S.chromePinned?'工具栏已锁定':'工具栏恢复自动隐藏'); }
   else if(e.key==='Escape'){
     if($('confirmMask').classList.contains('on')) closeConfirm();
-    else if(openRole>=0){ openRole=-1; renderTts(); }
+    else if(openRole>=0){ closeRolePicker(); }
     else if(curSub) closeSub();
     else if(drawerOpen) closeDrawer();
     else backToShelf();
