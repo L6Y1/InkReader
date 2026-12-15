@@ -78,6 +78,12 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
                 ? narratorVoice
                 : bySpeaker.TryGetValue(speaker, out var role) ? role.VoiceId : narratorVoice;
 
+            // 对白各句继承所属段的情感；旁白不带情感
+            SpeechEmotion emotion = isNarrator ? SpeechEmotion.Unspecified : segment.Emotion;
+            int intensity = isNarrator
+                ? Emotions.DefaultIntensity
+                : Emotions.ClampIntensity(segment.EmotionIntensity);
+
             foreach (var chunk in SentenceSplitter.Split(segment.Text, maxTextLength))
             {
                 int offset = segment.ChapterOffset < 0 ? -1 : segment.ChapterOffset + chunk.Start;
@@ -86,7 +92,9 @@ public sealed class SpeechScriptBuilder(VoiceCatalog catalog, int maxTextLength 
                     isNarrator ? SpeechScript.NarratorSpeaker : speaker,
                     voiceId,
                     chunk.Text,
-                    offset));
+                    offset,
+                    emotion,
+                    intensity));
             }
         }
         return lines;

@@ -1002,7 +1002,9 @@ public partial class ReaderViewModel : ObservableObject
                     var first = plan.Lines[0];
                     try
                     {
-                        await services.GetAudioAsync(first.Text, first.VoiceId, (int)Math.Round(Settings.Voice.Rate), ct);
+                        await services.GetAudioAsync(
+                            first.Text, first.VoiceId, (int)Math.Round(Settings.Voice.Rate),
+                            first.Emotion, first.EmotionIntensity, ct);
                     }
                     catch (OperationCanceledException)
                     {

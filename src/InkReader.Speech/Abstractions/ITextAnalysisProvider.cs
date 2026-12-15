@@ -62,10 +62,106 @@ public static class AgeGroups
 public sealed record SpeechRole(string Name, RoleGender Gender, AgeGroup Age = AgeGroup.Unspecified);
 
 /// <summary>
+/// 台词情感类别（规范「对白情感分析与合成参数」）：平台无关的枚举，
+/// 具体云端取值（如腾讯云 <c>EmotionCategory</c>）由各平台实现自行映射。
+/// <see cref="Unspecified"/> 与 <see cref="Neutral"/> 都表示不带情感参数。
+/// </summary>
+public enum SpeechEmotion
+{
+    Unspecified,
+    Neutral,
+    Happy,
+    Sad,
+    Angry,
+    Fear,
+    Disgusted,
+    Surprised,
+    Peaceful,
+    Excited,
+    Coquettish,
+    Tsundere,
+}
+
+/// <summary>情感标签、解析与强度换算：模型输出中文类别与「轻 / 中 / 强」，这里集中翻译一处。</summary>
+public static class Emotions
+{
+    public const int DefaultIntensity = 100;
+    public const int MinIntensity = 50;
+    public const int MaxIntensity = 200;
+
+    /// <summary>模型输出的中文类别（也接受英文云端别名与常见同义词）。</summary>
+    public static SpeechEmotion Parse(string? text) => text?.Trim() switch
+    {
+        "高兴" or "开心" or "快乐" or "happy" or "Happy" => SpeechEmotion.Happy,
+        "悲伤" or "难过" or "伤心" or "sad" or "Sad" => SpeechEmotion.Sad,
+        "生气" or "愤怒" or "angry" or "Angry" => SpeechEmotion.Angry,
+        "恐惧" or "害怕" or "惊恐" or "fear" or "Fear" => SpeechEmotion.Fear,
+        "厌恶" or "反感" or "disgusted" or "Disgusted" => SpeechEmotion.Disgusted,
+        "惊讶" or "震惊" or "吃惊" or "amaze" or "surprised" or "Surprised" => SpeechEmotion.Surprised,
+        "平静" or "peaceful" or "Peaceful" or "calm" => SpeechEmotion.Peaceful,
+        "兴奋" or "激动" or "exciting" or "Excited" => SpeechEmotion.Excited,
+        "撒娇" or "sajiao" or "Coquettish" => SpeechEmotion.Coquettish,
+        "傲娇" or "aojiao" or "Tsundere" => SpeechEmotion.Tsundere,
+        "中性" or "平淡" or "neutral" or "Neutral" => SpeechEmotion.Neutral,
+        _ => SpeechEmotion.Unspecified,
+    };
+
+    /// <summary>提示词与诊断里用的中文标签；未标注返回空串。</summary>
+    public static string Label(SpeechEmotion emotion) => emotion switch
+    {
+        SpeechEmotion.Neutral => "中性",
+        SpeechEmotion.Happy => "高兴",
+        SpeechEmotion.Sad => "悲伤",
+        SpeechEmotion.Angry => "生气",
+        SpeechEmotion.Fear => "恐惧",
+        SpeechEmotion.Disgusted => "厌恶",
+        SpeechEmotion.Surprised => "惊讶",
+        SpeechEmotion.Peaceful => "平静",
+        SpeechEmotion.Excited => "兴奋",
+        SpeechEmotion.Coquettish => "撒娇",
+        SpeechEmotion.Tsundere => "傲娇",
+        _ => string.Empty,
+    };
+
+    /// <summary>合成时是否需要带情感参数：旁白与未标注（含中性）不带。</summary>
+    public static bool IsExpressive(SpeechEmotion emotion)
+        => emotion is not (SpeechEmotion.Unspecified or SpeechEmotion.Neutral);
+
+    /// <summary>
+    /// 模型输出的强度档位：轻 60 / 中 100 / 强 150；也接受数字字符串（夹到云端区间）。
+    /// 缺失或无法识别按 100。
+    /// </summary>
+    public static int ParseIntensity(string? text)
+    {
+        string value = (text ?? string.Empty).Trim();
+        if (value.Length == 0) return DefaultIntensity;
+        if (int.TryParse(value, out int numeric))
+            return ClampIntensity(numeric);
+        return value switch
+        {
+            "轻" or "轻度" or "轻微" or "弱" or "light" or "Light" => 60,
+            "强" or "强烈" or "重" or "strong" or "Strong" => 150,
+            "中" or "中等" or "正常" or "medium" or "Medium" => DefaultIntensity,
+            _ => DefaultIntensity,
+        };
+    }
+
+    /// <summary>夹到云端允许的 [50, 200]；非正数回落默认 100。</summary>
+    public static int ClampIntensity(int intensity)
+        => intensity <= 0 ? DefaultIntensity : Math.Clamp(intensity, MinIntensity, MaxIntensity);
+}
+
+/// <summary>
 /// 一段原文。<see cref="Speaker"/> 为 <see cref="SpeechScript.NarratorSpeaker"/> 时表示旁白。
 /// <see cref="ChapterOffset"/> 是这段文字在章节正文中的起始位置，用于朗读时跟随翻页。
+/// <see cref="Emotion"/> / <see cref="EmotionIntensity"/> 只对角色对白有意义，旁白保持未标注。
 /// </summary>
-public sealed record SpeechSegment(string Speaker, string Text, int ChapterOffset = -1);
+public sealed record SpeechSegment(
+    string Speaker,
+    string Text,
+    int ChapterOffset = -1,
+    SpeechEmotion Emotion = SpeechEmotion.Unspecified,
+    int EmotionIntensity = Emotions.DefaultIntensity);
 
 /// <summary>一章的朗读脚本：角色表 + 按顺序排列的段。</summary>
 public sealed record SpeechScript(IReadOnlyList<SpeechRole> Roles, IReadOnlyList<SpeechSegment> Segments)

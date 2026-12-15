@@ -1,12 +1,16 @@
 namespace InkReader.Speech;
 
-/// <summary>一条待合成的朗读单位：一句原文 + 已解析好的音色。</summary>
+/// <summary>
+/// 一条待合成的朗读单位：一句原文 + 已解析好的音色 + 所属对白段的情感（旁白为未标注）。
+/// </summary>
 public sealed record SpokenLine(
     int Index,
     string Speaker,
     string VoiceId,
     string Text,
-    int ChapterOffset)
+    int ChapterOffset,
+    SpeechEmotion Emotion = SpeechEmotion.Unspecified,
+    int EmotionIntensity = Emotions.DefaultIntensity)
 {
     /// <summary>这段文字在章节中的结束位置；<see cref="ChapterOffset"/> 未知时为 -1。</summary>
     public int EndOffset => ChapterOffset < 0 ? -1 : ChapterOffset + Text.Length;

@@ -1,6 +1,6 @@
 # CHG-20261214-01 AI 分角色云端朗读
 
-状态：已完成
+状态：已验收（12-15），保留在 active 待后续修改
 
 ## 目标
 
@@ -24,12 +24,12 @@
 ## 不包含
 
 - 声音复刻 / 克隆音色；
-- 逐句情感参数（`EmotionCategory`）编排；
+- ~~逐句情感参数（`EmotionCategory`）编排~~ → 12-15 追加需求已纳入「对白情感分析与合成参数」，见下文；
 - 逐字时间戳与正文高亮跟读（`EnableSubtitle`）；
 - 导出有声文件（mp3 / m4b）；
 - 除腾讯云超自然大模型 2.0 以外的**平台实现**（本次只留接口 + 一个用于单元测试的假平台）；
 - 长文本语音合成接口（先用基础合成分批）；
-- 背景音乐、音效、角色情绪标注；
+- 背景音乐、音效；~~角色情绪标注~~ → 12-15 追加需求已纳入「对白情感分析与合成参数」，见下文；
 - 选中文字后的**复制**与**添加书签**：正文没有真实选择模型，复制要自己拼剪贴板、书签要字符级定位与命名，本轮只落「从这里开始听」。也暂不做键盘选择（Shift + 方向键）与双击选词。
 
 ## 验收标准
@@ -1119,3 +1119,117 @@ public interface ITextAnalysisProvider
 - 2026-12-14：BUG-01（顶栏朗读按钮点一次后被禁用）、BUG-02（在任意输入框粘贴时因依赖副本崩溃）、BUG-03（目录跳章后正文与章标题不同章）由用户复验通过。修复后的代码与文档已提交为 `c63c3f0`。
 - 工作项整体状态仍为 `待用户验收`：朗读主流程的场景 A–J（含真的听到分角色效果、改音色、缓存命中）走完后，再把状态改为 `已完成` 并归档。
 - 2026-12-15：用户确认「验证通过」，验收通过。本次覆盖规范 v2.7 固定角色与临时角色（场景 U、`SpeechPanelTests` 与 `diag-tts.txt` / `14b`、`14e` 截图），此前待复验的 BUG-04～BUG-14、v2.6 音色档位与朗读主流程一并确认通过。工作项状态改为 `已完成` 并归档；代码与文档随 CHG-20261214-01 的 v2.7 提交进入工作分支，未合并 `main`。
+- 2026-12-15（追加需求）：用户提出在朗读前文本分析阶段增加台词（对白）情感分析，并在语音合成阶段作为参数提交给云端。该需求属于本工作项「AI 分角色云端朗读」的延续，不是新工作项：撤销归档，状态改回 `待澄清`，按追加需求流程确认范围与验收标准后继续在 `work/CHG-20261214-01-cloud-tts-roles` 分支实现。
+- 2026-12-15（场景 V）：用户确认「该场景确认完成」，对白情感分析与合成参数验收通过。按用户要求工作项**不归档**、保留在 `docs/work-items/active/`，状态记为已验收待后续修改；待后续需求完成后一并处理归档。
+
+## 追加需求：对白情感分析与合成参数（12-15）
+
+用户要求在朗读前的文本分析阶段，增加对台词（角色对白）的情感分析，并在语音合成阶段把情感作为参数提交给云端语音合成。
+
+### 目标
+
+AI 分角色朗读在分析阶段为角色**台词（对白）**标注情感（类别 + 强度），合成时把情感作为参数随该句提交给云端，让对白带上与情境相符的语气；旁白保持现有朗读方式。
+
+### 包含（范围草案）
+
+- **分析阶段**：分析提示词与结果模型扩展情感字段；模型只对角色对白（非旁白）标注情感类别与强度；同一段对白内情绪转折明显时可拆成多个连续段分别标注（文字仍须逐字来自原文、按顺序覆盖全文）。
+- **脚本与切片**：`SpeechSegment` 携带情感；`SpeechScriptBuilder` 把段落切成 ≤150 字的合成单元时，各句继承所属段的情感；角色音色表与固定 / 临时角色分配不变。
+- **合成阶段**：`SynthesisRequest` 增加可选情感参数；腾讯云 `TextToVoice` 在情感非空时提交 `EmotionCategory` 与 `EmotionIntensity`，旁白或未标注时不传这两个字段（请求体其余字段与现状一致）。
+- **缓存**：分析缓存保存 / 读回情感字段，提示词版本升级使旧分析结果失效并重新分析一次；音频缓存键纳入情感类别与强度，不同情感不共用同一段音频缓存。
+- **兼容与降级**：云端说明 `EmotionCategory` 仅多情感音色支持。所选音色不支持时朗读不能中断：先带情感参数请求，平台明确报参数不合法时去掉情感参数重试一次并记住该音色不支持，后续该音色不再附带情感参数。
+- **测试**：分析解析（对白情感、旁白无情感、缺省 / 未知值降级）、切片继承、合成请求体带参 / 省略参数、音频缓存键区分情感、不支持音色的降级重试、分析缓存往返。
+- **文档**：`CHANGELOG.md` 的 `[Unreleased]` 及受影响的约定文档。
+
+### 不包含（范围草案）
+
+- 朗读页签或设置页新增情感展示、逐句编辑、开关或图例（本次不改界面，情感只在分析与合成内部流转）。
+- 情感与语速 / 停顿 / 音量的联动，逐句情绪曲线，或角色跨章情绪记忆。
+- SSML、声音复刻、长文本合成接口。
+- 系统朗读（离线）路径。
+- 腾讯云非情绪类的风格值（`news` 新闻、`story` 故事、`radio` 广播、`poetry` 诗歌、`call` 客服、`jieshuo` 解说）当作情感使用。
+- 旁白的情感或叙述风格。
+
+### 验收标准（草案）
+
+1. 含对白的章节完成分析后，角色对白的合成请求携带与文本情境相符的情感类别与强度（诊断输出可核对），旁白与未标注情感的句子不携带情感参数。
+2. 同一句对白在不同情境下（如愤怒质问与平静叙述）合成请求的情感参数不同，对应音频缓存互不复用。
+3. 情绪明显激动的对白试听时语气比中性朗读更贴合情境（手工可辨认）。
+4. 所选音色不支持情感参数时朗读仍正常播放，不出现反复报错或中断；降级后不再对同一音色重复触发失败请求。
+5. 分析缓存命中时第二次朗读使用相同情感参数；提示词版本升级后旧分析缓存失效并重新分析一次，已合成音频不会与新情感串用。
+6. 固定 / 临时角色分组、组内搜索、音色选择子页等既有朗读功能不受影响；系统朗读路径不变。
+7. `bash tools/verify.sh` 四关全绿。
+
+### 需要确认的问题
+
+- 无重大分歧；范围与口径按下面「假设」的默认值执行。如需调整（例如情感的类别集合、是否需要界面显示情感），请在确认范围时一并说明。
+
+### 假设
+
+1. **只分析台词**：仅 `speaker` 不是「旁白」的对白段标注情感；旁白不标注、不提交情感参数，保持现状。
+2. **情感类别集合**：取腾讯云 `EmotionCategory` 中适合小说对白的口语情绪值——中性 `neutral`、高兴 `happy`、悲伤 `sad`、生气 `angry`、恐惧 `fear`、厌恶 `disgusted`、惊讶 `amaze`、平静 `peaceful`、兴奋 `exciting`、撒娇 `sajiao`、傲娇 `aojiao`；不把播音风格类取值当情感。`neutral` 或缺失时视为中性：不提交 `EmotionCategory`，行为与现在一致。
+3. **情感强度**：分析给三档「轻 / 中 / 强」，提交时映射到云端允许的 `[50, 200]` 区间（如 60 / 100 / 150）；模型未给或无法识别时按 100。
+4. **情感粒度**：按分析段标注；同一段对白内情绪转折明显时，模型可拆成多个连续对白段分别标注（每段文字仍逐字来自原文、按顺序覆盖）。切句器把一段切成多段合成单元时，各句继承该段的情感。
+5. **不改界面**：本次不新增情感标签、开关或编辑入口；界面与现有验收场景不受影响。
+6. **不支持情感的容错**：按「带情感请求 → 平台报情感参数错误时去掉参数重试一次并记住该音色 → 不中断朗读」处理；若平台对不支持音色静默忽略，则无需降级。
+7. **缓存版本**：分析提示词版本升级（`openai-compatible:v4` → `v5`），旧分析缓存自动重新分析一次；音频缓存键加入情感类别与强度，旧音频不会与带情感的请求互相复用。
+
+### 实施计划（12-15，对白情感分析与合成参数）
+
+用户 20:21 确认「开始代码实现，保持代码结构清晰」，范围与默认口径按上面的草案与假设执行。
+
+#### 预计改动
+
+- `src/InkReader.Speech/Abstractions/ITextAnalysisProvider.cs`：新增平台无关的 `SpeechEmotion` 枚举（中性 / 高兴 / 悲伤 / 生气 / 恐惧 / 厌恶 / 惊讶 / 平静 / 兴奋 / 撒娇 / 傲娇）与 `Emotions` 解析 / 标签 / 强度映射（轻 60、中 100、强 150，夹到云端 `[50,200]`）；`SpeechSegment` 增加可选 `Emotion` / `EmotionIntensity`。
+- `src/InkReader.Speech/Abstractions/ITtsProvider.cs`：`SynthesisRequest` 增加可选 `Emotion` / `EmotionIntensity`（默认未标注 / 100，旧调用不变）。
+- `src/InkReader.Speech/Analysis/OpenAiCompatibleAnalysisProvider.cs`：提示词增加情感与强度规则（只标对白、可拆段）；解析 `emotion` / `intensity`，旁白强制不带情感；`Id` 升为 `openai-compatible:v5`。
+- `src/InkReader.Speech/Script/SpokenLine.cs`、`Script/SpeechScriptBuilder.cs`：`SpokenLine` 携带情感；切句后的各合成单元继承所属段的情感，旁白始终为未标注。
+- `src/InkReader.Speech/SpeechServices.cs`：分析缓存 DTO 保存 / 读回情感；`GetAudioAsync` 增加带情感的重载（保留原锚点重载），音频缓存键在情感有效时追加 `emotion` 与强度片段、中性沿用原键。
+- `src/InkReader.Speech/Tencent/TencentTtsProvider.cs`：情感有效时提交 `EmotionCategory` / `EmotionIntensity`；中性 / 未标注不传；平台因情感参数报错时去掉情感重试一次并记住该音色不支持情感。
+- `src/InkReader.App/Services/Speech/CloudSpeechService.cs`、`src/InkReader.App/ViewModels/ReaderViewModel.cs`：主播放、下一句预取与下一章首句预取把 `SpokenLine` 的情感传给合成；试听保持中性。
+- 测试：新增 `tests/InkReader.Speech.Tests/SpeechEmotionTests.cs`（解析、分析结果、切片继承、请求与缓存键、腾讯云参数与降级）；App 侧补一条「播放队列把对白情感传给合成」验证。
+
+#### 状态变化
+
+- 新增：`SpeechEmotion`、`Emotions`、`EmotionIntensity`（段 / 句 / 请求上的可选值）。
+- 语义不变：中性 / 未标注等同现状——不传参数、音频缓存键与旧键一致；角色分组与音色分配不变。
+
+#### 风险
+
+- 腾讯云 `EmotionCategory` 仅多情感音色支持：以「报错即降级并记住」兜底，避免反复失败；若平台静默忽略则无副作用。
+- 旧分析缓存因 `Id` 版本升级自然失效一次；旧音频缓存键不变，中性句可直接复用。
+- 模型可能给 NaN / 非法情感：解析为未标注并按中性处理，不抛异常。
+
+### 实现结果（12-15，对白情感分析与合成参数）
+
+#### 落地内容
+
+| 位置 | 内容 |
+|---|---|
+| `src/InkReader.Speech/Abstractions/ITextAnalysisProvider.cs` | 新增平台无关的 `SpeechEmotion`（未标注 / 中性 / 高兴 / 悲伤 / 生气 / 恐惧 / 厌恶 / 惊讶 / 平静 / 兴奋 / 撒娇 / 傲娇）与 `Emotions`（`Parse` 支持中文标签与云端别名、`Label`、`IsExpressive`、`ParseIntensity` 轻 60 / 中 100 / 强 150、`ClampIntensity` 夹到 `[50, 200]`）；`SpeechSegment` 增加可选 `Emotion` / `EmotionIntensity` |
+| `src/InkReader.Speech/Abstractions/ITtsProvider.cs` | `SynthesisRequest` 增加可选 `Emotion` / `EmotionIntensity`（默认未标注 / 100，旧调用不变） |
+| `src/InkReader.Speech/Analysis/OpenAiCompatibleAnalysisProvider.cs` | 系统提示词新增规则 9–10（只标角色对白、11 类情感、轻 / 中 / 强、可因情绪转折拆段，JSON 示例带 `emotion` / `intensity`）；解析 `emotion` / `intensity`，`NormalizeEmotion` 对旁白强制未标注、中性 / 未知按不带情感处理；`Id` 升至 `openai-compatible:v5:{model}` |
+| `src/InkReader.Speech/Script/SpokenLine.cs`、`Script/SpeechScriptBuilder.cs` | `SpokenLine` 携带 `Emotion` / `EmotionIntensity`；切句后的每个合成单元继承所属段情感，旁白保持未标注 / 100 |
+| `src/InkReader.Speech/SpeechServices.cs` | `GetAudioAsync` 保留原 3+ct 重载（转未标注），新增带情感重载；音频缓存键 `AudioCacheKey` 仅情感有效时追加 `|emotion:{category}:{intensity}`，中性 / 未标注沿用旧键；分析缓存 DTO 保存中文情感标签与强度、读回缺失字段按未标注 / 100 |
+| `src/InkReader.Speech/Tencent/TencentTtsProvider.cs` | `TencentEmotionCategory` 映射 `happy / sad / angry / fear / disgusted / amaze / peaceful / exciting / sajiao / aojiao`；仅情感有效且音色未被记为不支持时在请求体加 `EmotionCategory` / `EmotionIntensity`（夹到 50–200），中性 / 未标注请求体保持原字段不变；平台返回含 `Emotion` / `情感` 的 BadRequest / Server 错误时去掉情感重试一次并用 `ConcurrentDictionary` 记住该音色（按音色粒度） |
+| `src/InkReader.App/Services/Speech/CloudSpeechService.cs`、`ViewModels/ReaderViewModel.cs` | 主播放、下一句预取把 `SpokenLine` 的情感与强度传给 `GetAudioAsync`；下一章首句预取同样传入；试听保持不带情感 |
+| `tests/InkReader.Speech.Tests/SpeechEmotionTests.cs` | 新增 38 条：解析（中文 / 别名 / 未知 / 强度档位与夹取）、旁白强制丢弃、分析结果与提示词要求、切句继承、整链路分析→合成、缓存键区分情感与强度且中性沿用旧键、分析缓存往返与版本升级重析、旧缓存缺字段读回、腾讯云参数提交 / 省略 / 越界夹取、情感被拒去参重试并记住音色 |
+| `tests/InkReader.App.Tests/CloudSpeechTests.cs` | 新增「对白情感随播放队列传给合成旁白不带」1 条 |
+
+#### 与设计的差异（不改变用户可见行为）
+
+- 情感以平台无关枚举 + 强度承载，只有腾讯云 provider 内部映射成 `EmotionCategory` / `EmotionIntensity`；未标注与中性都视为「不带情感参数」，两者在请求体与音频缓存键上与旧行为完全一致。
+- 分析结果里模型可能把情感写在旁白上，解析时直接丢弃；模型无法识别的情感按未标注处理，不报错、不阻断朗读。
+- 腾讯云情感参数被拒时按音色记忆，后续该音色直接不带情感，不再每次先失败再重试。
+
+#### 自动化验证结果（12-15）
+
+- `bash tools/verify.sh` 四关全绿：编译 0 警告；架构规则通过（`MainWindow.xaml.cs` 123 行，上限 150）；**425 个测试全部通过**（Core 84、Data 16、Speech 118、App 207）；探针诊断文件全部通过无 `FAIL`、无 `probe-error.txt`，正式数据库与正式朗读缓存未被修改。
+- 本次无界面改动，沿用 v2.7 截图与诊断（`diag-tts.txt` 8 项通过）。
+
+### 验收步骤（场景 V：对白情感分析与合成参数）
+
+1. 配置好 AI 分析服务与腾讯云密钥，选「AI 分角色」朗读一章含明显情绪对白的正文（如愤怒质问、悲伤低语）；预期：首次会因提示词版本升级重新分析一次（状态行出现「正在分析本章…」），之后播放正常。
+2. 试听对白句：情绪明显激动的对白听起来应比中性朗读更贴合情境；旁白保持平稳。可用诊断 / 测试确认请求体：对白请求带 `EmotionCategory` 与 `EmotionIntensity`，旁白与中性对白不带这两个字段（`SpeechEmotionTests` 已覆盖）。
+3. 若所选音色不支持多情感：预期朗读仍正常播放、不弹错误、不中断；同一音色之后不再出现反复失败重试（provider 记住该音色并自动省略情感参数）。
+4. 同一章第二次朗读：预期不再调用 AI 分析，命中缓存；清除朗读缓存后再读，对白仍按相同情感参数合成。同一句对白不同情感（或强度）不会复用同一段音频缓存。
+5. 回归检查：固定 / 临时角色、组内搜索、音色选择子页、改音色下一句生效、切档、换章衔接与试听等既有行为不变；系统朗读路径不变。

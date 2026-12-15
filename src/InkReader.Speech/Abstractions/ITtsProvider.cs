@@ -1,10 +1,15 @@
 namespace InkReader.Speech;
 
-/// <summary>一次合成请求。<paramref name="SpeedPercent"/> 沿用界面的 -10～10 语速刻度。</summary>
+/// <summary>
+/// 一次合成请求。<paramref name="SpeedPercent"/> 沿用界面的 -10～10 语速刻度；
+/// <paramref name="Emotion"/> 为未标注 / 中性时平台应省略情感参数。
+/// </summary>
 public sealed record SynthesisRequest(
     string Text,
     string VoiceId,
-    int SpeedPercent = 0);
+    int SpeedPercent = 0,
+    SpeechEmotion Emotion = SpeechEmotion.Unspecified,
+    int EmotionIntensity = Emotions.DefaultIntensity);
 
 /// <summary>合成结果。音频字节由播放器消费，缓存按请求内容哈希索引。</summary>
 public sealed record SynthesizedAudio(byte[] Data, string ContentType);

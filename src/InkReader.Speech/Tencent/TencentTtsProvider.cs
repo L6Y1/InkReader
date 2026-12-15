@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -24,6 +25,9 @@ public sealed class TencentTtsProvider : ITtsProvider
 
     private readonly TencentTtsOptions _options;
     private readonly HttpClient _http;
+
+    /// <summary>已确认不接受情感参数的音色：之后对该音色直接不带情感，避免每次朗读都失败一次再重试。</summary>
+    private readonly ConcurrentDictionary<string, byte> _emotionUnsupported = new(StringComparer.Ordinal);
 
     public TencentTtsProvider(TencentTtsOptions options, HttpClient? http = null)
     {
@@ -55,7 +59,52 @@ public sealed class TencentTtsProvider : ITtsProvider
         int voiceType = ParseVoiceType(request.VoiceId);
         // 采样率取小：精品音色最高只支持 16k，不能沿用设置里的 24k，否则会被平台拒绝
         int sampleRate = Math.Min(_options.SampleRate, Catalog.Find(request.VoiceId)?.MaxSampleRate ?? _options.SampleRate);
-        string payload = JsonSerializer.Serialize(new Dictionary<string, object?>
+
+        // 腾讯云 EmotionCategory 仅多情感音色支持：先带情感请求；平台明确报情感参数不合法时
+        // 去掉情感重试一次并记住该音色，朗读不中断，后续同一音色不再反复失败。
+        bool sendEmotion = TencentEmotionCategory(request.Emotion) is not null
+                           && !_emotionUnsupported.ContainsKey(request.VoiceId);
+        while (true)
+        {
+            string payload = BuildPayload(request, voiceType, sampleRate, sendEmotion);
+            try
+            {
+                return await SendAsync(payload, request, ct).ConfigureAwait(false);
+            }
+            catch (SpeechException ex) when (sendEmotion
+                                             && ex.Kind is SpeechErrorKind.BadRequest or SpeechErrorKind.Server
+                                             && IsEmotionRejected(ex.Detail))
+            {
+                _emotionUnsupported.TryAdd(request.VoiceId, 0);
+                sendEmotion = false;
+            }
+        }
+    }
+
+    /// <summary>情感枚举 → 腾讯云 EmotionCategory；未标注 / 中性返回 null（不提交情感参数）。</summary>
+    internal static string? TencentEmotionCategory(SpeechEmotion emotion) => emotion switch
+    {
+        SpeechEmotion.Happy => "happy",
+        SpeechEmotion.Sad => "sad",
+        SpeechEmotion.Angry => "angry",
+        SpeechEmotion.Fear => "fear",
+        SpeechEmotion.Disgusted => "disgusted",
+        SpeechEmotion.Surprised => "amaze",
+        SpeechEmotion.Peaceful => "peaceful",
+        SpeechEmotion.Excited => "exciting",
+        SpeechEmotion.Coquettish => "sajiao",
+        SpeechEmotion.Tsundere => "aojiao",
+        _ => null,
+    };
+
+    internal static bool IsEmotionRejected(string? detail)
+        => !string.IsNullOrEmpty(detail)
+           && (detail.Contains("Emotion", StringComparison.OrdinalIgnoreCase)
+               || detail.Contains("情感", StringComparison.Ordinal));
+
+    private string BuildPayload(SynthesisRequest request, int voiceType, int sampleRate, bool includeEmotion)
+    {
+        var payload = new Dictionary<string, object?>
         {
             ["Text"] = request.Text,
             ["SessionId"] = Guid.NewGuid().ToString("N"),
@@ -66,8 +115,17 @@ public sealed class TencentTtsProvider : ITtsProvider
             ["Codec"] = _options.Codec,
             ["PrimaryLanguage"] = 1,
             ["ModelType"] = 1,
-        });
+        };
+        if (includeEmotion && TencentEmotionCategory(request.Emotion) is { } category)
+        {
+            payload["EmotionCategory"] = category;
+            payload["EmotionIntensity"] = Emotions.ClampIntensity(request.EmotionIntensity);
+        }
+        return JsonSerializer.Serialize(payload);
+    }
 
+    private async Task<SynthesizedAudio> SendAsync(string payload, SynthesisRequest request, CancellationToken ct)
+    {
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         string authorization = TencentTc3Signer.Authorization(
             _options.SecretId, _options.SecretKey, _options.Host, Service, Action,

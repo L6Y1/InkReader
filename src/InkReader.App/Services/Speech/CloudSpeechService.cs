@@ -81,7 +81,9 @@ public sealed class CloudSpeechService(SpeechServices services, IAudioPlayer pla
                     ? PrefetchAsync(_lines[i + 1], speedPercent, ct)
                     : null;
 
-                var audio = await services.GetAudioAsync(_lines[i].Text, _lines[i].VoiceId, speedPercent, ct)
+                var audio = await services.GetAudioAsync(
+                        _lines[i].Text, _lines[i].VoiceId, speedPercent,
+                        _lines[i].Emotion, _lines[i].EmotionIntensity, ct)
                     .ConfigureAwait(true);
                 if (ct.IsCancellationRequested) return false;
 
@@ -161,7 +163,9 @@ public sealed class CloudSpeechService(SpeechServices services, IAudioPlayer pla
     {
         try
         {
-            await services.GetAudioAsync(line.Text, line.VoiceId, speedPercent, ct).ConfigureAwait(false);
+            await services.GetAudioAsync(
+                    line.Text, line.VoiceId, speedPercent, line.Emotion, line.EmotionIntensity, ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

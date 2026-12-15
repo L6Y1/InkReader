@@ -15,7 +15,7 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
 {
     private const string SystemPrompt = """
         你是小说有声书的分角色编辑。把用户给出的章节正文整理成朗读脚本，只输出一个 JSON 对象，不要解释。
-        JSON 结构：{"roles":[{"name":"林晚","gender":"女","age":"青年"}],"segments":[{"speaker":"旁白","text":"原文片段"}]}
+        JSON 结构：{"roles":[{"name":"林晚","gender":"女","age":"青年"}],"segments":[{"speaker":"旁白","text":"原文片段"},{"speaker":"林晚","text":"对白片段","emotion":"生气","intensity":"强"}]}
         规则：
         1. segments 必须按原文顺序覆盖全文；text 必须从原文逐字截取，不改写、不翻译、不增删标点。
         2. 旁白用 speaker "旁白"；对白用原文里出现过的说话人姓名，不要编造姓名，也不要用「他」「那人」。
@@ -28,6 +28,11 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
            少年、少女、学徒偏 "少年"；公子、姑娘、年轻夫妻偏 "青年"；中年夫妇、掌门、妇人偏 "中年"；
            老丈、老者、婆婆、祖父、白发、颤巍巍偏 "老年"。不要一律写 "未知"。
         8. 不要为了朗读去改写正文，也不要给角色编造性格与外貌。
+        9. 只给角色对白（speaker 不是 "旁白"）的 segment 标注 emotion 与 intensity；旁白不标注，或不写这两个字段。
+           emotion 只能是 "中性" / "高兴" / "悲伤" / "生气" / "恐惧" / "厌恶" / "惊讶" / "平静" / "兴奋" / "撒娇" / "傲娇" 之一；
+           intensity 只能是 "轻" / "中" / "强" 之一，表示这段对白情绪的强烈程度。
+        10. 情感按这一段对白的说话语气与上下文情境判断；同一段对白内情绪有明显转折时，可拆成多条连续的 dialogue segment
+            分别标注（text 仍逐字取自原文、按顺序覆盖，不重复不遗漏），其余情况不要无故把一句对白拆碎。
         """;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -51,8 +56,9 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
     /// v3 起分段定位忽略空白差异：v2 缓存里的位置大量是 -1，选中的位置根本对不上句子。
     /// v4 起校验分析结果是否真的区分了角色：模型把对白全标成旁白时重试一次，仍不行按分析失败降级；
     /// 12-15 验收（第 898 章）里旧缓存留着「角色表非空但整章只有一条旁白」的坏结果，换版本键重新分析。
+    /// v5 起对白段带情感（类别 + 强度），旧分析结果没有情感字段，换版本键重新分析一次。
     /// </summary>
-    public string Id => $"openai-compatible:v4:{_options.Model}";
+    public string Id => $"openai-compatible:v5:{_options.Model}";
 
     public string DisplayName => "AI 分角色分析";
 
@@ -215,7 +221,8 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
             .ToArray();
 
         var rawSegments = (wire.Segments ?? [])
-            .Select(s => (Speaker: NormalizeSpeaker(s.Speaker), Text: s.Text?.Trim() ?? string.Empty))
+            .Select(s => (Speaker: NormalizeSpeaker(s.Speaker), Text: s.Text?.Trim() ?? string.Empty,
+                Emotion: s.Emotion, Intensity: s.Intensity))
             .Where(s => s.Text.Length > 0)
             .ToArray();
         if (rawSegments.Length == 0) return SpeechScript.NarrateOnly(chapterText);
@@ -230,13 +237,15 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
     /// 所以比较时两边都去掉空白，再把命中位置映射回原文字符下标。
     /// 仍然找不到（模型改了字）才置 -1：不跟随翻页，但照样朗读。
     /// </summary>
-    private static SpeechSegment[] Locate(string chapterText, (string Speaker, string Text)[] segments)
+    private static SpeechSegment[] Locate(
+        string chapterText,
+        (string Speaker, string Text, string? Emotion, string? Intensity)[] segments)
     {
         (string Text, int[] Raw) normalized = NormalizeForMatch(chapterText);
         var result = new List<SpeechSegment>(segments.Length);
         int cursor = 0;
 
-        foreach (var (speaker, text) in segments)
+        foreach (var (speaker, text, rawEmotion, rawIntensity) in segments)
         {
             string key = StripWhitespace(text);
             int hit = -1;
@@ -264,11 +273,27 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
 
             // 归一化串上的命中位置 → 原文下标；起点取该段第一个非空白字符
             int offset = hit >= 0 ? normalized.Raw[hit] : -1;
-            result.Add(new SpeechSegment(speaker, text, offset));
+            var (emotion, intensity) = NormalizeEmotion(speaker, rawEmotion, rawIntensity);
+            result.Add(new SpeechSegment(speaker, text, offset, emotion, intensity));
             if (hit >= 0) cursor = Math.Min(hit + matched, normalized.Text.Length);
         }
 
         return result.ToArray();
+    }
+
+    /// <summary>
+    /// 旁白强制不带情感（模型误标也丢掉）；对白解析情感与强度，中性 / 无法识别按未标注处理，强度夹到云端区间。
+    /// </summary>
+    internal static (SpeechEmotion Emotion, int Intensity) NormalizeEmotion(
+        string speaker, string? rawEmotion, string? rawIntensity)
+    {
+        if (speaker == SpeechScript.NarratorSpeaker)
+            return (SpeechEmotion.Unspecified, Emotions.DefaultIntensity);
+        var emotion = Emotions.Parse(rawEmotion);
+        if (!Emotions.IsExpressive(emotion))
+            return (emotion == SpeechEmotion.Neutral ? SpeechEmotion.Neutral : SpeechEmotion.Unspecified,
+                Emotions.DefaultIntensity);
+        return (emotion, Emotions.ParseIntensity(rawIntensity));
     }
 
     /// <summary>模型改写后半段时，用段首这么多个字定位：短于这个长度容易在别处误命中。</summary>
@@ -349,5 +374,5 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
 
     private sealed record WireRole(string? Name, string? Gender, string? Age);
 
-    private sealed record WireSegment(string? Speaker, string? Text);
+    private sealed record WireSegment(string? Speaker, string? Text, string? Emotion, string? Intensity);
 }

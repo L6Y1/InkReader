@@ -224,6 +224,28 @@ public sealed class CloudSpeechTests : IDisposable
     }
 
     [Fact]
+    public async Task 对白情感随播放队列传给合成旁白不带()
+    {
+        var (service, player, tts) = Create();
+        SpokenLine[] lines =
+        [
+            new(0, SpeechScript.NarratorSpeaker, "n", "第一句。", 0),
+            new(1, "林晚", "f", "第二句。", 5, SpeechEmotion.Angry, 150),
+            new(2, "沈知白", "m", "第三句。", 10, SpeechEmotion.Sad, 60),
+        ];
+
+        await service.SpeakAsync(lines, 0, 0, CancellationToken.None);
+
+        Assert.Equal(["第一句。", "第二句。", "第三句。"], player.Played);
+        var narrator = tts.Requests.Single(r => r.Text == "第一句。");
+        Assert.Equal(SpeechEmotion.Unspecified, narrator.Emotion);
+        var lin = tts.Requests.Single(r => r.Text == "第二句。");
+        Assert.Equal((SpeechEmotion.Angry, 150), (lin.Emotion, lin.EmotionIntensity));
+        var shen = tts.Requests.Single(r => r.Text == "第三句。");
+        Assert.Equal((SpeechEmotion.Sad, 60), (shen.Emotion, shen.EmotionIntensity));
+    }
+
+    [Fact]
     public async Task 第二次播放同一批句子命中缓存不再请求平台()
     {
         var cache = new MemoryCache();
