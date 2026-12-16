@@ -14,10 +14,10 @@
 
 | 分支 | 状态 |
 |---|---|
-| `main` | 包含 CHG-20261211-01 的界面迁移（见 `CHANGELOG.md` 的 `[Unreleased]`），尚未发版 |
+| `main` | 包含 CHG-20261211-01 的界面迁移与 CHG-20261214-01 的 AI 分角色云端朗读（见 `CHANGELOG.md` 的 `[Unreleased]`），尚未发版 |
 | `dev` | 与 v1.3 一致，不再作为日常开发分支使用 |
 | `work/CHG-20261211-01-mvvm-migration` | CHG-20261211-01 的工作分支，2026-12-11 快进合并到 `main` |
-| `work/CHG-20261214-01-cloud-tts-roles` | CHG-20261214-01 的工作分支，从 `main` 创建，包含 AI 分角色云端朗读、正文选中起读、v2.6 音色档位、v2.7 固定角色与临时角色、对白情感分析与合成参数，未合并到 `main`；最新位置以 `git log origin/work/CHG-20261214-01-cloud-tts-roles` 为准 |
+| `work/CHG-20261214-01-cloud-tts-roles` | CHG-20261214-01 的工作分支，2026-12-16 快进合并到 `main` |
 
 ## 最近一次验证结果
 
