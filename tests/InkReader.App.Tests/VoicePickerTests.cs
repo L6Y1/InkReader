@@ -5,6 +5,7 @@ using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
 using InkReader.App.ViewModels.Speech;
 using InkReader.Speech;
+using InkReader.Speech.Doubao;
 using InkReader.Speech.Tencent;
 
 namespace InkReader.App.Tests;
@@ -231,6 +232,67 @@ public sealed class VoicePickerTests
         ];
 
         Assert.Equal(["旁", "男", "女"], slots.Select(s => s.Initial));
+    }
+
+    private static VoiceCatalog DoubaoCatalog() => DoubaoVoiceCatalog.Create(
+    [
+        new("multi_male_qingcang_v3_uranus_bigtts", "擎苍", VoiceGender.Male, "有声阅读 · 男 · 中年", AgeGroup.Middle, TierId: DoubaoVoiceCatalog.TierId),
+        new("multi_male_xuanyijieshuo_v3_uranus_bigtts", "悬疑解说", VoiceGender.Male, "有声阅读 · 男 · 青年", AgeGroup.Young, TierId: DoubaoVoiceCatalog.TierId),
+        new("multi_female_wenroushunv_v3_uranus_bigtts", "温柔淑女", VoiceGender.Female, "通用场景 · 女 · 青年", AgeGroup.Young, TierId: DoubaoVoiceCatalog.TierId),
+        new("multi_male_silang_v3_uranus_bigtts", "四郎", VoiceGender.Male, "角色扮演 · 男 · 青年", AgeGroup.Young, TierId: DoubaoVoiceCatalog.TierId),
+    ]);
+
+    [Fact]
+    public void 单档平台不显示档位胶囊但保留说明行且可搜索()
+    {
+        var picker = new VoicePickerViewModel(DoubaoCatalog());
+
+        picker.Open(null, _ => { }, _ => { });
+
+        Assert.True(picker.IsOpen);
+        Assert.Empty(picker.TierChips);
+        Assert.False(picker.HasTierFilter);
+        Assert.True(picker.ShowTierSummary);
+        Assert.Equal("豆包 3.0 · 4 个音色 · 约 1.47 元/万字符", picker.TierSummary);
+        Assert.Equal(4, picker.Options.Count);
+        Assert.Equal(
+            ["有声阅读 · 男 · 中年", "有声阅读 · 男 · 青年", "通用场景 · 女 · 青年", "角色扮演 · 男 · 青年"],
+            picker.Options.Select(o => o.Description));
+
+        picker.Filter = "角色扮演";
+        var hit = Assert.Single(picker.Options);
+        Assert.Equal("四郎", hit.Name);
+        Assert.Equal("角色扮演 · 男 · 青年", hit.Description);
+
+        picker.Filter = "儿童";
+        Assert.Empty(picker.Options);
+        Assert.True(picker.IsEmpty);
+        Assert.Equal("没有匹配的音色", picker.EmptyText);
+        Assert.False(picker.CanSearchAllTiers);
+
+        picker.Close();
+        Assert.False(picker.ShowTierSummary);
+        Assert.False(picker.HasTierFilter);
+    }
+
+    [Fact]
+    public void 目录按需读取切换平台后展开中的选择器读到新目录()
+    {
+        var doubao = DoubaoCatalog();
+        VoiceCatalog current = Catalog;
+        var picker = new VoicePickerViewModel(() => current);
+        picker.Open(null, _ => { }, _ => { });
+        Assert.Equal(5, picker.TierChips.Count);
+        Assert.Equal(23, picker.Options.Count);
+
+        current = doubao;
+        picker.OnCatalogChanged();
+
+        Assert.Empty(picker.TierChips);
+        Assert.False(picker.HasTierFilter);
+        Assert.True(picker.ShowTierSummary);
+        Assert.Equal("豆包 3.0 · 4 个音色 · 约 1.47 元/万字符", picker.TierSummary);
+        Assert.Equal(4, picker.Options.Count);
     }
 
     private static async Task<(VoiceSettingsViewModel Panel, SpeechSettingsStore Speech)> CreatePanelAsync(TestHost host)

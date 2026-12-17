@@ -18,7 +18,7 @@ internal sealed class StubHandler(Func<HttpRequestMessage, string, HttpResponseM
             headers[header.Key] = string.Join(",", header.Value);
         if (request.Content is not null)
             headers["Content-Type"] = request.Content.Headers.ContentType?.ToString() ?? string.Empty;
-        Requests.Add(new RecordedRequest(request.RequestUri!.ToString(), body, headers));
+        Requests.Add(new RecordedRequest(request.RequestUri!.AbsoluteUri, body, headers));
         return respond(request, body);
     }
 

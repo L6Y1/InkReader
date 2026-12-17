@@ -16,6 +16,8 @@ using InkReader.App.ViewModels.Settings;
 using InkReader.App.ViewModels.Speech;
 using InkReader.Core.Settings;
 using InkReader.Speech;
+using InkReader.Speech.Doubao;
+using InkReader.Speech.Tencent;
 using InkReader.Data.Services;
 using PathShape = System.Windows.Shapes.Path;
 using Typo = InkReader.Core.Settings.Typography;
@@ -46,6 +48,54 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     private Controls.PageView Page => ReaderView.Page;
     private System.Windows.Controls.ScrollViewer PanelSet => Drawer.PanelSetHost.PanelSet;
     private TypographyPanelView SubTypo => Drawer.PanelSetHost.SubTypo;
+
+    /// <summary>
+    /// 探针模式下假 ListSpeakers 的返回实现：默认返回 12 个假音色；
+    /// 失败 / 拉取中路径的断言临时替换它（如抛 <see cref="SpeechException"/> 或挂起等待放行）。
+    /// </summary>
+    internal static Func<CancellationToken, Task<IReadOnlyList<VoiceInfo>>> DoubaoFetch { get; set; }
+        = _ => Task.FromResult(ProbeDoubaoVoices());
+
+    /// <summary>
+    /// 探针模式下的朗读设置存储：给豆包目录拉取注入确定性的假 ListSpeakers 与固定时钟，
+    /// 走查探针因此不会发出真实网络请求，也不会碰正式库与正式缓存（ISS-002）。
+    /// </summary>
+    internal static SpeechSettingsStore CreateSpeechSettings(SettingsStore store, LibraryService library)
+        => new(
+            store,
+            library,
+            doubaoFetch: ct => DoubaoFetch(ct),
+            utcNow: () => new DateTimeOffset(2026, 12, 16, 15, 5, 0, TimeSpan.Zero));
+
+    /// <summary>探针用假音色目录：12 个音色覆盖三类场景、三种性别与儿童 / 少年 / 青年 / 中年 / 老年。</summary>
+    private static IReadOnlyList<VoiceInfo> ProbeDoubaoVoices()
+    {
+        static VoiceInfo V(string id, string name, VoiceGender gender, string scene, AgeGroup age)
+            => new(id, name, gender, scene, age, TierId: DoubaoVoiceCatalog.TierId);
+
+        return
+        [
+            V("multi_male_qingcang_v3_uranus_bigtts", "擎苍", VoiceGender.Male, "有声阅读 · 男 · 中年", AgeGroup.Middle),
+            V("multi_male_xuanyijieshuo_v3_uranus_bigtts", "悬疑解说", VoiceGender.Male, "有声阅读 · 男 · 青年", AgeGroup.Young),
+            V("multi_female_wenroushunv_v3_uranus_bigtts", "温柔淑女", VoiceGender.Female, "通用场景 · 女 · 青年", AgeGroup.Young),
+            V("multi_male_silang_v3_uranus_bigtts", "四郎", VoiceGender.Male, "角色扮演 · 男 · 青年", AgeGroup.Young),
+            V("multi_female_xiaohe_v3_uranus_bigtts", "小何", VoiceGender.Female, "角色扮演 · 女 · 青年", AgeGroup.Young),
+            V("multi_male_laozhou_v3_uranus_bigtts", "老周", VoiceGender.Male, "角色扮演 · 男 · 老年", AgeGroup.Senior),
+            V("multi_male_ache_v3_uranus_bigtts", "阿澈", VoiceGender.Male, "有声阅读 · 男 · 少年", AgeGroup.Teen),
+            V("multi_female_xiaoya_v3_uranus_bigtts", "小芽", VoiceGender.Female, "通用场景 · 女 · 儿童", AgeGroup.Child),
+            V("multi_female_yunshu_v3_uranus_bigtts", "云舒", VoiceGender.Female, "有声阅读 · 女 · 青年", AgeGroup.Young),
+            V("multi_male_moyan_v3_uranus_bigtts", "墨言", VoiceGender.Male, "通用场景 · 男 · 青年", AgeGroup.Young),
+            V("multi_female_ama_v3_uranus_bigtts", "阿嬷", VoiceGender.Female, "角色扮演 · 女 · 老年", AgeGroup.Senior),
+            V("multi_male_xingye_v3_uranus_bigtts", "星野", VoiceGender.Male, "角色扮演 · 男 · 少年", AgeGroup.Teen),
+        ];
+    }
+
+    /// <summary>等上一条提示自动淡出（显示 2.2 秒 + 250ms 淡出）后再截图，免得旧提示混进画面。</summary>
+    private async Task WaitToastGoneAsync()
+    {
+        for (int i = 0; i < 40 && _shell.IsToastVisible; i++) await Task.Delay(100);
+        await Task.Delay(300);
+    }
 
     internal async Task RunAsync(string dir)
     {
@@ -131,6 +181,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             await DumpTtsPanelAsync(dir);
             await DumpSelectionAsync(dir);
             await DumpVoiceSettingsAsync(dir);
+            await DumpDoubaoTtsAsync(dir);
             var page = Reader.CurrentPage;
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
@@ -347,12 +398,16 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool fit = seg.Children.Count == 5 && maxRight <= seg.ActualWidth + 0.5;
         lines.Add($"① 页签: 段数={seg.Children.Count} 最右={maxRight:0} 可用={seg.ActualWidth:0} {(fit ? "OK" : "FAIL")}");
 
-        // ② 未开始：显示「开始朗读」，还没有角色
+        // ② 未开始（系统朗读）：显示「开始朗读」，还没有角色；平台角标不显示（系统音色与云平台无关，BUG-18）
+        await Settings.SpeechSettings!.SetModeAsync(TtsReadMode.System);
+        await Task.Delay(200);
         bool idle = panel.SpeechStartButton.Visibility == Visibility.Visible
                     && !Reader.Speech.HasRoles
                     && Reader.Speech.FixedGroup.Total == 0
-                    && Reader.Speech.TempGroup.Total == 0;
-        lines.Add($"② 未开始: 开始按钮={panel.SpeechStartButton.Visibility} 有角色={Reader.Speech.HasRoles} {(idle ? "OK" : "FAIL")}");
+                    && Reader.Speech.TempGroup.Total == 0
+                    && panel.SpeechProviderBadge.Visibility != Visibility.Visible;
+        lines.Add($"② 未开始(系统朗读): 开始按钮={panel.SpeechStartButton.Visibility} 有角色={Reader.Speech.HasRoles} "
+                  + $"平台角标={panel.SpeechProviderBadge.Visibility} {(idle ? "OK" : "FAIL")}");
         Snap(dir, "14-drawer-tts-idle.png");
 
         // ③ 播放态（模拟）：三张角色面板（旁白 / 固定角色 / 临时角色）+ 固定高 176 + 搜索 + 固定操作
@@ -384,12 +439,14 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                         && panel.SpeechFixedCountLabel.Text == "2"
                         && panel.SpeechTempCountLabel.Text == "1"
                         && tempRole.IsCurrent
-                        && panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
+                        && panel.SpeechStageLabel.Text.Contains("第 2 / 4 句")
+                        && panel.SpeechProviderBadge.Visibility == Visibility.Visible;
         bool heightsOk = Math.Abs(panel.SpeechFixedListScroller.ActualHeight - 176) < 1.5
                          && Math.Abs(panel.SpeechTempListScroller.ActualHeight - 176) < 1.5;
         lines.Add($"③ 角色面板: 固定出场={Reader.Speech.FixedGroup.Present.Count} 未出场={Reader.Speech.FixedGroup.Missing.Count} "
                   + $"临时={Reader.Speech.TempGroup.Present.Count} 计数={panel.SpeechFixedCountLabel.Text}/{panel.SpeechTempCountLabel.Text} "
-                  + $"当前角色={tempRole.IsCurrent} 列表高={panel.SpeechFixedListScroller.ActualHeight:0}/{panel.SpeechTempListScroller.ActualHeight:0} "
+                  + $"当前角色={tempRole.IsCurrent} 角标={panel.SpeechProviderBadge.Visibility} "
+                  + $"列表高={panel.SpeechFixedListScroller.ActualHeight:0}/{panel.SpeechTempListScroller.ActualHeight:0} "
                   + $"{(panelsOk && heightsOk ? "OK" : "FAIL")}");
 
         // 组内搜索：只筛本组、计数变「命中 / 总数」、无命中给文案且高度不变、清空恢复
@@ -484,8 +541,78 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                   + $"{(nokeyOk ? "OK" : "FAIL")}");
         Snap(dir, "14d-drawer-tts-nokey.png");
 
-        // 还原：朗读方式回到系统朗读，面板回到空态，不影响后续截图
-        await Settings.SpeechSettings!.SetModeAsync(TtsReadMode.System);
+        // ⑨ 豆包平台，未填密钥、目录为空：角标换豆包、常驻目录提示条出现，点「开始朗读」先报缺 API Key 不新增第二条
+        await Settings.SpeechSettings!.SetProviderAsync(DoubaoVoiceCatalog.ProviderId);
+        await Task.Delay(350);
+        bool doubaoBadgeOk = Reader.Speech.ProviderBadge == "豆包 3.0 · 24k"
+                             && Reader.Speech.ProviderName == DoubaoVoiceCatalog.DisplayName
+                             && Reader.ShowCatalogMissing
+                             && panel.SpeechCatalogMissingBanner.Visibility == Visibility.Visible
+                             && panel.SpeechCatalogMissingLabel.Text == Reader.CatalogMissingText
+                             && panel.SpeechCatalogSettingsButton.Visibility == Visibility.Visible;
+        lines.Add($"⑨ 豆包目录未获取: 角标=\"{Reader.Speech.ProviderBadge}\" 平台=\"{Reader.Speech.ProviderName}\" "
+                  + $"常驻提示条={panel.SpeechCatalogMissingBanner.Visibility} 文案=「{panel.SpeechCatalogMissingLabel.Text}」 "
+                  + $"打开设置按钮={panel.SpeechCatalogSettingsButton.Visibility} "
+                  + $"{(doubaoBadgeOk ? "OK" : "FAIL")}");
+
+        await Reader.ToggleTtsCommand.ExecuteAsync(null);
+        await Task.Delay(350);
+        const string missingApiKeyText = "AI 分角色朗读需要先填写火山引擎豆包 3.0 的 API Key，请到「设置 · 朗读」里填写。";
+        bool doubaoNoKeyOk = Reader.HasSpeechError
+                             && Reader.SpeechErrorText == missingApiKeyText
+                             && Reader.SpeechErrorCanOpenSettings
+                             && panel.SpeechErrorLabel.Visibility == Visibility.Visible
+                             && panel.SpeechErrorLabel.Text == missingApiKeyText
+                             && panel.SpeechSettingsButton.Visibility == Visibility.Visible
+                             && !Reader.IsTtsActive
+                             && Reader.ShowCatalogMissing
+                             && panel.SpeechCatalogMissingBanner.Visibility == Visibility.Visible;
+        lines.Add($"⑩ 豆包缺 API Key: HasError={Reader.HasSpeechError} 文案=「{Reader.SpeechErrorText}」 "
+                  + $"错误条={panel.SpeechErrorLabel.Visibility} 去设置={panel.SpeechSettingsButton.Visibility} "
+                  + $"提示条={panel.SpeechCatalogMissingBanner.Visibility} 播放中={Reader.IsTtsActive} "
+                  + $"{(doubaoNoKeyOk ? "OK" : "FAIL")}");
+        await WaitToastGoneAsync();
+        Snap(dir, "14f-drawer-tts-doubao-missing.png");
+
+        // ⑪ 目录为空时点角色行：不进子页，只 toast 提示去刷新音色列表
+        Reader.Speech.LoadRoster(
+        [
+            new SpeechRoleEntry(SpeechScript.NarratorSpeaker, RoleGender.Unknown, string.Empty, IsFixed: false, IsPresent: true),
+            new SpeechRoleEntry("林晚", RoleGender.Female, "multi_female_xiaohe_v3_uranus_bigtts", IsFixed: false, IsPresent: true),
+        ]);
+        await Task.Delay(150);
+        var doubaoRole = Reader.Speech.TempGroup.Present[0];
+        Reader.Speech.OpenRolePickerCommand.Execute(doubaoRole);
+        await Task.Delay(200);
+        const string missingCatalogToast = "音色列表未获取，请先到「设置 · 朗读」刷新音色列表";
+        bool roleToastOk = !Reader.Speech.IsPickingVoice
+                           && panel.SpeechHomeScroll.Visibility == Visibility.Visible
+                           && _shell.ToastMessage == missingCatalogToast;
+        lines.Add($"⑪ 角色行(目录空): 进子页={Reader.Speech.IsPickingVoice} 列表页={panel.SpeechHomeScroll.Visibility} "
+                  + $"toast=「{_shell.ToastMessage}」 {(roleToastOk ? "OK" : "FAIL")}");
+
+        // ⑫ 顶栏齿轮打开设置首页；朗读页签「打开设置」直达「设置 · 朗读」二级面板（携 settingsPage = voice）
+        Reader.OpenSettingsCommand.Execute(null);
+        await Task.Delay(400);
+        bool gearHomeOk = _shell.IsSettingsTab && Settings.IsHomeOpen && !Settings.IsVoiceOpen;
+        Reader.OpenVoiceSettingsCommand.Execute(null);
+        await Task.Delay(500);
+        var subVoice = Drawer.PanelSetHost.SubVoice;
+        bool voiceDirectOk = _shell.IsSettingsTab && Settings.IsVoiceOpen
+                             && Settings.VoicePanel is { IsDoubaoProvider: true }
+                             && subVoice.DoubaoCredentials.Visibility == Visibility.Visible
+                             && subVoice.DoubaoDirectoryCard.Visibility == Visibility.Visible;
+        lines.Add($"⑫ 打开设置: 顶栏齿轮首页={gearHomeOk} 设置页签={_shell.IsSettingsTab} 朗读二级={Settings.IsVoiceOpen} "
+                  + $"豆包平台={Settings.VoicePanel?.IsDoubaoProvider} 凭据区={subVoice.DoubaoCredentials.Visibility} "
+                  + $"目录卡={subVoice.DoubaoDirectoryCard.Visibility} {(gearHomeOk && voiceDirectOk ? "OK" : "FAIL")}");
+
+        Settings.BackToHomeCommand.Execute(null);
+        _shell.CloseDrawer();
+        await Task.Delay(200);
+
+        // 还原：平台回到腾讯云、朗读方式回到系统朗读，面板回到空态，不影响后续截图
+        await Settings.SpeechSettings!.SetProviderAsync(TencentVoiceCatalog.ProviderId);
+        await Settings.SpeechSettings.SetModeAsync(TtsReadMode.System);
         Reader.IsTtsActive = false;
         Reader.Speech.Clear();
         _shell.CloseDrawer();
@@ -700,6 +827,259 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         SetThemeForProbe("纸白");
         await Task.Delay(200);
 
+        // ⑨ 豆包平台（规范 v2.8 §3.13）：切平台 → 凭据区互换、目录状态卡「未获取」、默认音色三行禁用、
+        //    单档不显示档位分段只留说明行
+        PanelSet.ScrollToTop();
+        await panel.SelectProviderCommand.ExecuteAsync(DoubaoVoiceCatalog.ProviderId);
+        await Task.Delay(450);
+        const string missingTierSummary =
+            "未获取音色列表 · 约 1.47 元/万字符（30 万字的书约 88 元）· 按输入字符计费，汉字 1 字 = 2 计费字符";
+        bool doubaoUnconfigured = panel.IsDoubaoProvider && !panel.IsTencentProvider
+                                  && panel.ProviderName == DoubaoVoiceCatalog.DisplayName
+                                  && panel.ProviderHint == "单档 3.0 音色，运行时从官方接口拉取音色目录；按输入字符计费。"
+                                  && voice.TencentCredentials.Visibility == Visibility.Collapsed
+                                  && voice.DoubaoCredentials.Visibility == Visibility.Visible
+                                  && voice.DoubaoDirectoryCard.Visibility == Visibility.Visible
+                                  && panel.DirectoryTitle == "音色列表未获取"
+                                  && panel.DirectoryDetail == "填写 AccessKey 与 SecretKey 并保存后自动拉取"
+                                  && !panel.ShowDirectoryAction
+                                  && panel.DirectoryIsMuted && !panel.DirectoryIsError
+                                  && panel.DefaultSlots.Count == 3
+                                  && panel.DefaultSlots.All(s => !s.IsEnabled && s.VoiceName == "未选择")
+                                  && panel.DefaultVoiceHint == "音色列表未获取：填写 AccessKey 与 SecretKey 并保存后会自动拉取。"
+                                  && panel.TierSummary == missingTierSummary
+                                  && !panel.ShowTierSelector
+                                  && voice.TierSegHost.Visibility == Visibility.Collapsed
+                                  && voice.TierSummaryLabel.Visibility == Visibility.Visible
+                                  && _shell.ToastMessage == "语音平台：火山引擎 · 豆包 3.0";
+        // 禁用行点了不展开
+        panel.ToggleDefaultVoicePickerCommand.Execute(panel.DefaultSlots[0]);
+        await Task.Delay(150);
+        bool disabledRowOk = panel.DefaultSlots.All(s => !s.IsExpanded) && !panel.DefaultSlots[0].Picker.IsOpen;
+        string dividerDetail = DividerGeometry(voice, out bool dividersOk);
+        lines.Add($"⑨ 豆包未配置: 平台={panel.ProviderName} 凭据区={voice.TencentCredentials.Visibility}/{voice.DoubaoCredentials.Visibility} "
+                  + $"目录卡={voice.DoubaoDirectoryCard.Visibility} 标题=「{panel.DirectoryTitle}」 次行=「{panel.DirectoryDetail}」 "
+                  + $"操作={panel.ShowDirectoryAction} 默认行={string.Join(" / ", panel.DefaultSlots.Select(s => $"{s.VoiceName}:{s.IsEnabled}"))} "
+                  + $"禁用行不展开={disabledRowOk} 分段={voice.TierSegHost.Visibility} 说明=「{panel.TierSummary}」 "
+                  + $"toast=「{_shell.ToastMessage}」 {(doubaoUnconfigured && disabledRowOk ? "OK" : "FAIL")}");
+        lines.Add($"⑩ 分组分隔线: {dividerDetail} {(dividersOk ? "OK" : "FAIL")}");
+
+        await Task.Delay(150);
+        voice.SaveServiceButton.BringIntoView();
+        await Task.Delay(400);
+        Snap(dir, "15h-settings-voice-doubao.png");
+
+        // ⑪ 凭据成对校验：只填 AccessKey → toast 提醒、不清空输入、不写库；补全后保存 → 掩码回显、密码框清空、自动拉取目录
+        const string apiKey = "doubao-probe-api-key-0001";
+        const string accessKey = "AKLTprobe-access-key-0001";
+        const string secretKey = "probe-secret-key-0002";
+        voice.DoubaoApiKeyBox.Password = apiKey;
+        voice.VolcAccessKeyBox.Password = accessKey;
+        await Task.Delay(100);
+        bool wiringOk = panel.DoubaoApiKeyInput == apiKey && panel.VolcAccessKeyInput == accessKey;
+        await panel.SaveServiceCommand.ExecuteAsync(null);
+        await Task.Delay(200);
+        bool pairRejected = !panel.HasDoubaoApiKey && !panel.HasVolcKeys
+                            && panel.DoubaoApiKeyMaskText == "未填写"
+                            && panel.VolcAccessKeyMaskText == "未填写"
+                            && voice.DoubaoApiKeyBox.Password == apiKey
+                            && voice.VolcAccessKeyBox.Password == accessKey
+                            && voice.VolcSecretKeyBox.Password.Length == 0
+                            && _shell.ToastMessage == "火山引擎的 AccessKey 与 SecretKey 需要一起填写";
+        lines.Add($"⑪ 成对校验: 输入联动={wiringOk} 拒绝保存={pairRejected} 保留输入={voice.DoubaoApiKeyBox.Password.Length > 0}/{voice.VolcAccessKeyBox.Password.Length > 0} "
+                  + $"toast=「{_shell.ToastMessage}」 {(wiringOk && pairRejected ? "OK" : "FAIL")}");
+
+        voice.VolcSecretKeyBox.Password = secretKey;
+        await Task.Delay(80);
+        await panel.SaveServiceCommand.ExecuteAsync(null);
+        if (Settings.SpeechSettings!.PendingDoubaoRefresh is { } pendingFirst) await pendingFirst;
+        await Task.Delay(300);
+        const string expectedDetail = "12-16 23:05 更新 · 中文 · 有声阅读 / 通用场景 / 角色扮演";
+        bool saveOk = panel.HasDoubaoApiKey && panel.HasVolcKeys
+                      && panel.DoubaoApiKeyMaskText == "已保存 · ****0001"
+                      && panel.VolcAccessKeyMaskText == "已保存 · ****0001"
+                      && panel.VolcSecretKeyMaskText == "已保存 · ****0002"
+                      && voice.DoubaoApiKeyBox.Password.Length == 0
+                      && voice.VolcAccessKeyBox.Password.Length == 0
+                      && voice.VolcSecretKeyBox.Password.Length == 0
+                      && Settings.SpeechSettings.DoubaoDirectory.State == DoubaoDirectoryState.Ready
+                      && panel.DirectoryTitle == "已获取 12 个音色"
+                      && panel.DirectoryDetail == expectedDetail
+                      && panel.HasDirectoryDetail
+                      && panel.DirectoryActionText == "刷新"
+                      && panel.DirectoryActionEnabled && panel.ShowDirectoryAction
+                      && !panel.DirectoryIsError && !panel.DirectoryIsMuted
+                      && Settings.SpeechSettings.Catalog.Voices.Count == 12
+                      && panel.DefaultSlots.All(s => s.IsEnabled)
+                      && panel.DefaultSlots.Select(s => s.VoiceName).SequenceEqual(["擎苍", "悬疑解说", "温柔淑女"])
+                      && panel.DefaultVoiceHint == "当前平台的默认音色；没有单独指定音色的角色按性别与年龄套用。点一行展开，可搜索、试听。"
+                      && panel.TierSummary.StartsWith("12 个音色 · 约 1.47 元/万字符（30 万字的书约 88 元）", StringComparison.Ordinal)
+                      && panel.TierSummary.EndsWith("按输入字符计费，汉字 1 字 = 2 计费字符", StringComparison.Ordinal)
+                      && panel.TierOptions.Count == 1
+                      && voice.TierSegHost.Visibility == Visibility.Collapsed
+                      && _shell.ToastMessage == "在线朗读设置已保存";
+        lines.Add($"⑫ 保存并拉取: 掩码={panel.DoubaoApiKeyMaskText}/{panel.VolcAccessKeyMaskText}/{panel.VolcSecretKeyMaskText} "
+                  + $"密码框已清空={voice.DoubaoApiKeyBox.Password.Length == 0 && voice.VolcAccessKeyBox.Password.Length == 0 && voice.VolcSecretKeyBox.Password.Length == 0} "
+                  + $"状态={Settings.SpeechSettings.DoubaoDirectory.State} 标题=「{panel.DirectoryTitle}」 次行=「{panel.DirectoryDetail}」 "
+                  + $"按钮=「{panel.DirectoryActionText}」:{panel.DirectoryActionEnabled} 默认行={string.Join(" / ", panel.DefaultSlots.Select(s => $"{s.VoiceName}:{s.IsEnabled}"))} "
+                  + $"档位说明=「{panel.TierSummary}」 toast=「{_shell.ToastMessage}」 {(saveOk ? "OK" : "FAIL")}");
+
+        voice.DoubaoDirectoryCard.BringIntoView();
+        await Task.Delay(400);
+        Snap(dir, "15i-settings-voice-doubao-ready.png");
+
+        // ⑬ 手动刷新：拉取中保留旧缓存（标题「正在更新音色列表…」、次行「仍可用 …」、按钮禁用）→ 放行后成功 toast
+        var gate = new TaskCompletionSource<IReadOnlyList<VoiceInfo>>();
+        DoubaoFetch = _ => gate.Task;
+        panel.RefreshDoubaoCommand.Execute(null);
+        await Task.Delay(250);
+        bool loadingOk = Settings.SpeechSettings.DoubaoDirectory.State == DoubaoDirectoryState.Loading
+                         && panel.DirectoryTitle == "正在更新音色列表…"
+                         && panel.DirectoryDetail == "仍可用 12-16 23:05 的 12 个音色"
+                         && panel.DirectoryActionText == "刷新"
+                         && !panel.DirectoryActionEnabled && panel.ShowDirectoryAction
+                         && !panel.DirectoryIsError && !panel.DirectoryIsMuted
+                         && Settings.SpeechSettings.Catalog.Voices.Count == 12
+                         && panel.DefaultSlots.All(s => s.IsEnabled);
+        lines.Add($"⑬ 拉取中(有缓存): 状态={Settings.SpeechSettings.DoubaoDirectory.State} 标题=「{panel.DirectoryTitle}」 "
+                  + $"次行=「{panel.DirectoryDetail}」 按钮=「{panel.DirectoryActionText}」:{panel.DirectoryActionEnabled} "
+                  + $"{(loadingOk ? "OK" : "FAIL")}");
+
+        DoubaoFetch = _ => Task.FromResult(ProbeDoubaoVoices());
+        gate.SetResult(ProbeDoubaoVoices());
+        if (Settings.SpeechSettings.PendingDoubaoRefresh is { } pendingRefresh) await pendingRefresh;
+        await Task.Delay(250);
+        bool refreshedOk = Settings.SpeechSettings.DoubaoDirectory.State == DoubaoDirectoryState.Ready
+                           && panel.DirectoryTitle == "已获取 12 个音色"
+                           && panel.DirectoryActionEnabled
+                           && _shell.ToastMessage == "音色列表已更新：12 个音色";
+        lines.Add($"⑭ 手动刷新成功: 状态={Settings.SpeechSettings.DoubaoDirectory.State} 标题=「{panel.DirectoryTitle}」 "
+                  + $"toast=「{_shell.ToastMessage}」 {(refreshedOk ? "OK" : "FAIL")}");
+
+        // ⑮ 拉取失败（有旧缓存）：标题显示失败原因（错误色）、旧目录仍可用、按钮变「重试」；重试成功恢复
+        DoubaoFetch = _ => Task.FromException<IReadOnlyList<VoiceInfo>>(
+            new SpeechException(SpeechErrorKind.Auth, "AccessKey 或 SecretKey 无效"));
+        await panel.RefreshDoubaoCommand.ExecuteAsync(null);
+        await Task.Delay(300);
+        bool failedOk = Settings.SpeechSettings.DoubaoDirectory.State == DoubaoDirectoryState.Failed
+                        && panel.DirectoryTitle == "音色列表更新失败：AccessKey 或 SecretKey 无效"
+                        && panel.DirectoryDetail == "仍使用 12-16 23:05 的 12 个音色"
+                        && panel.DirectoryActionText == "重试"
+                        && panel.DirectoryActionEnabled && panel.ShowDirectoryAction
+                        && panel.DirectoryIsError && !panel.DirectoryIsMuted
+                        && Settings.SpeechSettings.Catalog.Voices.Count == 12
+                        && panel.DefaultSlots.All(s => s.IsEnabled)
+                        && panel.TierSummary.StartsWith("12 个音色 · 约 1.47 元/万字符", StringComparison.Ordinal);
+        lines.Add($"⑮ 拉取失败(有缓存): 状态={Settings.SpeechSettings.DoubaoDirectory.State} 标题=「{panel.DirectoryTitle}」 "
+                  + $"次行=「{panel.DirectoryDetail}」 按钮=「{panel.DirectoryActionText}」 错误色={panel.DirectoryIsError} 弱化={panel.DirectoryIsMuted} "
+                  + $"保留音色={Settings.SpeechSettings.Catalog.Voices.Count} {(failedOk ? "OK" : "FAIL")}");
+
+        await WaitToastGoneAsync();
+        voice.DoubaoDirectoryCard.BringIntoView();
+        await Task.Delay(350);
+        Snap(dir, "15k-settings-voice-doubao-fail.png");
+
+        DoubaoFetch = _ => Task.FromResult(ProbeDoubaoVoices());
+        await panel.RefreshDoubaoCommand.ExecuteAsync(null);
+        await Task.Delay(250);
+        bool retryOk = Settings.SpeechSettings.DoubaoDirectory.State == DoubaoDirectoryState.Ready
+                       && panel.DirectoryTitle == "已获取 12 个音色"
+                       && !panel.DirectoryIsError
+                       && _shell.ToastMessage == "音色列表已更新：12 个音色";
+        lines.Add($"⑯ 重试成功: 状态={Settings.SpeechSettings.DoubaoDirectory.State} 标题=「{panel.DirectoryTitle}」 "
+                  + $"toast=「{_shell.ToastMessage}」 {(retryOk ? "OK" : "FAIL")}");
+
+        // ⑰ 单档选择器：默认音色行就地展开 → 无档位胶囊、保留说明行「豆包 3.0 · 12 个音色 · 约 1.47 元/万字符」、
+        //    12 个音色按目录顺序、描述不带档位短名、搜索按场景命中、空态无「在全部档位里搜」、选中写库收起
+        voice.DefaultVoiceList.BringIntoView();
+        await Task.Delay(250);
+        panel.ToggleDefaultVoicePickerCommand.Execute(narrator);
+        await Task.Delay(450);
+        var doubaoSlotRow = voice.DefaultVoiceList.ItemContainerGenerator.ContainerFromIndex(0);
+        var doubaoPickerView = FindDescendant<VoicePickerView>(doubaoSlotRow);
+        int doubaoCount = narrator.Picker.Options.Count;
+        bool dbChipsOk = narrator.Picker.TierChips.Count == 0
+                         && !narrator.Picker.HasTierFilter
+                         && doubaoPickerView?.TierChipList.Visibility == Visibility.Collapsed
+                         && doubaoPickerView?.VoicePickerTierSummary.Visibility == Visibility.Visible;
+        string[] expectedDoubaoNames = ["擎苍", "悬疑解说", "温柔淑女", "四郎", "小何", "老周", "阿澈", "小芽", "云舒", "墨言", "阿嬷", "星野"];
+        bool pickerInitOk = narrator.IsExpanded && narrator.Picker.IsOpen
+                            && doubaoCount == 12
+                            && narrator.Picker.Options.Select(o => o.Name).SequenceEqual(expectedDoubaoNames)
+                            && narrator.Picker.Options[0].Description == "有声阅读 · 男 · 中年"
+                            && narrator.Picker.Options.All(o => !o.Description.Contains("3.0", StringComparison.Ordinal))
+                            && narrator.Picker.Options.Count(o => o.IsCurrent) == 1
+                            && narrator.Picker.TierSummary == "豆包 3.0 · 12 个音色 · 约 1.47 元/万字符"
+                            && Math.Abs((doubaoPickerView?.VoiceListScroller.ActualHeight ?? 0) - 240) < 1.5;
+        lines.Add($"⑰ 单档选择器: 展开={narrator.IsExpanded} 音色项={doubaoCount} 胶囊={narrator.Picker.TierChips.Count} "
+                  + $"胶囊行={doubaoPickerView?.TierChipList.Visibility} 说明行={doubaoPickerView?.VoicePickerTierSummary.Visibility} "
+                  + $"说明=「{narrator.Picker.TierSummary}」 首项={narrator.Picker.Options.FirstOrDefault()?.Name}/{narrator.Picker.Options.FirstOrDefault()?.Description} "
+                  + $"当前标记={narrator.Picker.Options.Count(o => o.IsCurrent)} 列表高={doubaoPickerView?.VoiceListScroller.ActualHeight:0} "
+                  + $"{(dbChipsOk && pickerInitOk ? "OK" : "FAIL")}");
+        await WaitToastGoneAsync();
+        voice.DefaultVoiceList.BringIntoView();
+        await Task.Delay(400);
+        Snap(dir, "15j-settings-voice-doubao-picker.png");
+
+        narrator.Picker.Filter = "角色扮演";
+        await Task.Delay(180);
+        string[] rolePlayNames = [.. narrator.Picker.Options.Select(o => o.Name)];
+        bool filterOk = rolePlayNames.SequenceEqual(["四郎", "小何", "老周", "阿嬷", "星野"])
+                        && narrator.Picker.Options.All(o => o.Description.StartsWith("角色扮演", StringComparison.Ordinal));
+        narrator.Picker.Filter = "不存在的音色";
+        await Task.Delay(180);
+        bool emptyOk = narrator.Picker.IsEmpty
+                       && narrator.Picker.EmptyText == "没有匹配的音色"
+                       && !narrator.Picker.CanSearchAllTiers
+                       && doubaoPickerView?.SearchAllTiersButton.Visibility == Visibility.Collapsed;
+        lines.Add($"⑱ 豆包选择器搜索: 角色扮演命中={string.Join("/", rolePlayNames)} 无结果文案=「{narrator.Picker.EmptyText}」 "
+                  + $"跨档搜索={narrator.Picker.CanSearchAllTiers} 按钮={doubaoPickerView?.SearchAllTiersButton.Visibility} "
+                  + $"{(filterOk && emptyOk ? "OK" : "FAIL")}");
+
+        narrator.Picker.Filter = string.Empty;
+        await Task.Delay(180);
+        var yunshu = narrator.Picker.Options.First(o => o.Name == "云舒");
+        narrator.Picker.SelectCommand.Execute(yunshu);
+        await Task.Delay(400);
+        bool pickOk = narrator.VoiceId == "multi_female_yunshu_v3_uranus_bigtts"
+                      && narrator.VoiceName == "云舒"
+                      && panel.NarratorVoiceId == "multi_female_yunshu_v3_uranus_bigtts"
+                      && Settings.SpeechSettings.NarratorVoiceId == "multi_female_yunshu_v3_uranus_bigtts"
+                      && !narrator.IsExpanded
+                      && _shell.ToastMessage == "旁白默认音色：云舒";
+        lines.Add($"⑲ 豆包选中默认音色: 行=「{narrator.Label}={narrator.VoiceName}」 存储={Settings.SpeechSettings.NarratorVoiceId} "
+                  + $"收起={!narrator.IsExpanded} toast=「{_shell.ToastMessage}」 {(pickOk ? "OK" : "FAIL")}");
+
+        // 还原豆包旁白默认音色为擎苍（后面的探针与再次运行从预设开始）
+        await Settings.SpeechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, DoubaoVoiceCatalog.DefaultNarratorVoiceId);
+        panel.Reload();
+        await Task.Delay(250);
+
+        // ⑳ 切回腾讯云：四档分段恢复、档位说明回腾讯云、默认音色仍是腾讯云自己的三项（豆包改动不串平台）、
+        //    豆包凭据区与目录状态卡收起；两条平台下都显示的分隔线 2 保持可见
+        await panel.SelectProviderCommand.ExecuteAsync(TencentVoiceCatalog.ProviderId);
+        await Task.Delay(450);
+        bool backOk = panel.IsTencentProvider && !panel.IsDoubaoProvider
+                      && panel.ProviderHint == "四档音色，按档位计价；需要腾讯云语音合成密钥。"
+                      && voice.TencentCredentials.Visibility == Visibility.Visible
+                      && voice.DoubaoCredentials.Visibility == Visibility.Collapsed
+                      && voice.DoubaoDirectoryCard.Visibility == Visibility.Collapsed
+                      && !panel.ShowDirectoryCard
+                      && voice.TierSegHost.Visibility == Visibility.Visible
+                      && panel.ShowTierSelector
+                      && panel.TierOptions.Count == 4
+                      && panel.TierOptions[0].IsSelected
+                      && panel.TierSummary.StartsWith("23 个音色 · 约 2.5 元/万字", StringComparison.Ordinal)
+                      && panel.DefaultSlots.All(s => s.IsEnabled)
+                      && panel.DefaultSlots.Select(s => s.VoiceName).SequenceEqual(["云大渊", "云大围", "云小团"])
+                      && panel.DefaultVoiceHint.StartsWith("当前档位的默认音色", StringComparison.Ordinal)
+                      && voice.DividerTop.IsVisible && voice.DividerPlatform.IsVisible && voice.DividerTier.IsVisible
+                      && _shell.ToastMessage == "语音平台：腾讯云";
+        lines.Add($"⑳ 切回腾讯云: 平台={panel.ProviderName} 档位分段={voice.TierSegHost.Visibility}/显示={panel.ShowTierSelector} "
+                  + $"档位数={panel.TierOptions.Count} 说明=「{panel.TierSummary}」 默认行={string.Join(" / ", panel.DefaultSlots.Select(s => s.VoiceName))} "
+                  + $"豆包卡={voice.DoubaoDirectoryCard.Visibility} 分隔线={voice.DividerTop.IsVisible}/{voice.DividerPlatform.IsVisible}/{voice.DividerTier.IsVisible} "
+                  + $"toast=「{_shell.ToastMessage}」 {(backOk ? "OK" : "FAIL")}");
+
         // 还原为系统朗读，后面的探针按默认方式继续
         panel.IsSystemMode = true;
         await Task.Delay(300);
@@ -709,6 +1089,146 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         _shell.CloseDrawer();
         await Task.Delay(250);
         File.WriteAllLines(Path.Combine(dir, "diag-voice.txt"), lines);
+    }
+
+    /// <summary>
+    /// 朗读页签 · 豆包目录就绪态（规范 v2.8 §3.13）：承接设置探针写入的豆包凭据与目录缓存，
+    /// 核对角标、常驻目录提示条隐藏、角色行音色名，以及单档音色选择子页（无档位胶囊、保留说明行、
+    /// 12 个音色按目录顺序、场景搜索命中、空态无「在全部档位里搜」、选定即生效）。
+    /// 结束后还原为腾讯云 + 系统朗读，后续探针不受影响。
+    /// </summary>
+    private async Task DumpDoubaoTtsAsync(string dir)
+    {
+        var lines = new List<string>();
+        _shell.OpenDrawer(DrawerTab.Tts);
+        await Task.Delay(350);
+        var panel = Drawer.PanelTts;
+        var speechSettings = Settings.SpeechSettings!;
+        await speechSettings.SetProviderAsync(DoubaoVoiceCatalog.ProviderId);
+        await speechSettings.SetModeAsync(TtsReadMode.Cloud);
+        await Task.Delay(400);
+        await WaitToastGoneAsync();
+
+        Reader.Speech.LoadRoster(
+        [
+            new SpeechRoleEntry(SpeechScript.NarratorSpeaker, RoleGender.Unknown, speechSettings.NarratorVoiceId, IsFixed: false, IsPresent: true),
+            new SpeechRoleEntry("林晚", RoleGender.Female, speechSettings.FemaleVoiceId, IsFixed: false, IsPresent: true),
+        ]);
+        await Task.Delay(200);
+        var role = Reader.Speech.TempGroup.Present[0];
+        bool readyOk = Reader.Speech.ProviderBadge == "豆包 3.0 · 24k"
+                       && Reader.Speech.ProviderName == DoubaoVoiceCatalog.DisplayName
+                       && !Reader.ShowCatalogMissing
+                       && panel.SpeechCatalogMissingBanner.Visibility == Visibility.Collapsed
+                       && Reader.Speech.Narrator?.VoiceName == "擎苍"
+                       && role.VoiceId == DoubaoVoiceCatalog.DefaultFemaleVoiceId
+                       && role.VoiceName == "温柔淑女"
+                       && role.Subtitle == "温柔淑女 · 女声";
+        lines.Add($"⑬ 豆包目录就绪: 角标=\"{Reader.Speech.ProviderBadge}\" 平台=\"{Reader.Speech.ProviderName}\" "
+                  + $"提示条={panel.SpeechCatalogMissingBanner.Visibility} 常驻已隐藏={!Reader.ShowCatalogMissing} "
+                  + $"旁白=「{Reader.Speech.Narrator?.VoiceName}」 临时行=「{role.Subtitle}」 {(readyOk ? "OK" : "FAIL")}");
+        Snap(dir, "14g-drawer-tts-doubao.png");
+
+        // ⑭ 音色选择子页：单档没有档位胶囊、保留说明行；12 个音色、描述不带档位短名、当前只标一个、列表固定高 240
+        Reader.Speech.OpenRolePickerCommand.Execute(role);
+        await Task.Delay(450);
+        var picker = panel.SpeechPickPicker;
+        var p = Reader.Speech.Picker;
+        bool pickOpen = Reader.Speech.IsPickingVoice
+                        && panel.SpeechHomeScroll.Visibility != Visibility.Visible
+                        && panel.SpeechPickScroll.Visibility == Visibility.Visible
+                        && panel.SpeechPickName.Text == "林晚"
+                        && panel.SpeechPickSub.Text == "临时角色 · 当前 温柔淑女"
+                        && p.TierChips.Count == 0
+                        && !p.HasTierFilter
+                        && picker.TierChipList.Visibility == Visibility.Collapsed
+                        && picker.VoicePickerTierSummary.Visibility == Visibility.Visible
+                        && p.TierSummary == "豆包 3.0 · 12 个音色 · 约 1.47 元/万字符"
+                        && p.Options.Count == 12
+                        && p.Options.Count(o => o.IsCurrent) == 1
+                        && p.Options[0].Name == "擎苍"
+                        && p.Options[0].Description == "有声阅读 · 男 · 中年"
+                        && p.Options.All(o => !o.Description.Contains("3.0", StringComparison.Ordinal))
+                        && Math.Abs(picker.VoiceListScroller.ActualHeight - 240) < 1.5;
+        lines.Add($"⑭ 豆包选择子页: 子页可见={panel.SpeechPickScroll.Visibility} 角色=「{panel.SpeechPickName.Text}」 副行=「{panel.SpeechPickSub.Text}」 "
+                  + $"档位胶囊={p.TierChips.Count} 胶囊行={picker.TierChipList.Visibility} 说明行={picker.VoicePickerTierSummary.Visibility} "
+                  + $"说明=「{p.TierSummary}」 可选音色={p.Options.Count} 当前标记={p.Options.Count(o => o.IsCurrent)} "
+                  + $"列表高={picker.VoiceListScroller.ActualHeight:0} {(pickOpen ? "OK" : "FAIL")}");
+        Snap(dir, "14h-drawer-tts-doubao-pick.png");
+
+        // ⑮ 搜索：场景词命中角色扮演 5 个；无结果时空态文案「没有匹配的音色」且不出现「在全部档位里搜」
+        p.Filter = "角色扮演";
+        await Task.Delay(180);
+        string[] hits = [.. p.Options.Select(o => o.Name)];
+        bool filterOk = hits.SequenceEqual(["四郎", "小何", "老周", "阿嬷", "星野"])
+                        && p.Options.All(o => o.Description.StartsWith("角色扮演", StringComparison.Ordinal));
+        p.Filter = "不存在的音色";
+        await Task.Delay(180);
+        bool emptyOk = p.IsEmpty
+                       && p.EmptyText == "没有匹配的音色"
+                       && !p.CanSearchAllTiers
+                       && picker.SearchAllTiersButton.Visibility == Visibility.Collapsed
+                       && Math.Abs(picker.VoiceListScroller.ActualHeight - 240) < 1.5;
+        p.Filter = string.Empty;
+        await Task.Delay(180);
+        lines.Add($"⑮ 豆包选择器搜索: 角色扮演命中={string.Join("/", hits)} 无结果文案=「{p.EmptyText}」 "
+                  + $"跨档搜索={p.CanSearchAllTiers} 按钮={picker.SearchAllTiersButton.Visibility} "
+                  + $"清空恢复={p.Options.Count} {(filterOk && emptyOk && p.Options.Count == 12 ? "OK" : "FAIL")}");
+
+        // ⑯ 选定音色：写回角色行（不带档位后缀）、自动返回列表、toast 报角色与生效时机
+        var chosen = p.Options.First(o => o.Name == "小何");
+        p.SelectCommand.Execute(chosen);
+        await Task.Delay(350);
+        bool selectOk = !Reader.Speech.IsPickingVoice
+                        && panel.SpeechHomeScroll.Visibility == Visibility.Visible
+                        && panel.SpeechPickScroll.Visibility != Visibility.Visible
+                        && role.VoiceId == "multi_female_xiaohe_v3_uranus_bigtts"
+                        && role.VoiceName == "小何"
+                        && role.Subtitle == "小何 · 女声"
+                        && _shell.ToastMessage == "林晚 → 小何 · 下一句生效";
+        lines.Add($"⑯ 豆包选定音色: 临时角色=「{role.Subtitle}」 音色={role.VoiceId} 返回列表={panel.SpeechHomeScroll.Visibility} "
+                  + $"toast=「{_shell.ToastMessage}」 {(selectOk ? "OK" : "FAIL")}");
+
+        // 还原：平台回到腾讯云、朗读方式回到系统朗读，面板回到空态，后续探针不受影响
+        await speechSettings.SetProviderAsync(TencentVoiceCatalog.ProviderId);
+        await speechSettings.SetModeAsync(TtsReadMode.System);
+        Reader.IsTtsActive = false;
+        Reader.Speech.Clear();
+        _shell.CloseDrawer();
+        await Task.Delay(300);
+
+        File.AppendAllLines(Path.Combine(dir, "diag-tts.txt"), lines);
+    }
+
+    /// <summary>三条分组分隔线的几何与交互属性（规范 v2.8）：1px 高、左右与分组文字列齐平（6）、上下留白 12、不可聚焦不参与命中。</summary>
+    private static string DividerGeometry(VoicePanelView host, out bool ok)
+    {
+        var parts = new List<string>();
+        bool all = true;
+        // 窗口开着 UseLayoutRounding：1 DIP 的线在非 100% 缩放下会被舍入到整物理像素，高度略大于 1（至多 1 + 1/缩放）
+        double scale = VisualTreeHelper.GetDpi(host).DpiScaleY;
+        foreach (var (name, line) in new[]
+                 {
+                     ("上", host.DividerTop), ("平台", host.DividerPlatform), ("档位", host.DividerTier),
+                 })
+        {
+            var margin = line.Margin;
+            var origin = line.TranslatePoint(new Point(0, 0), host);
+            bool fits = line.Height == 1
+                        && line.ActualHeight >= 1 - 0.01
+                        && line.ActualHeight <= 1 + 1 / scale + 0.01
+                        && Math.Abs(margin.Left - 6) < 0.01 && Math.Abs(margin.Right - 6) < 0.01
+                        && Math.Abs(margin.Top - 12) < 0.01 && Math.Abs(margin.Bottom - 12) < 0.01
+                        && Math.Abs(origin.X - 6) < 0.6
+                        && Math.Abs(line.ActualWidth - (host.ActualWidth - 12)) < 0.6
+                        && !line.Focusable && !line.IsHitTestVisible
+                        && line.SnapsToDevicePixels && line.IsVisible;
+            all &= fits;
+            parts.Add($"{name}(高={line.ActualHeight:0.##}/请求={line.Height:0.##} 宽={line.ActualWidth:0}/{host.ActualWidth - 12:0} X={origin.X:0.#} "
+                      + $"边距={margin.Left:0},{margin.Top:0},{margin.Right:0},{margin.Bottom:0} 可见={line.IsVisible} 命中={line.IsHitTestVisible} {(fits ? "ok" : "bad")})");
+        }
+        ok = all;
+        return $"缩放={scale:0.##} " + string.Join(" ", parts);
     }
 
     private void Snap(string dir, string file)

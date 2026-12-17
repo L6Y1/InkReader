@@ -28,7 +28,7 @@ public static class AgeGroups
     public static AgeGroup Parse(string? text) => text?.Trim() switch
     {
         "儿童" or "童" or "孩子" or "孩童" or "child" or "Child" => AgeGroup.Child,
-        "少年" or "青少年" or "teen" or "Teen" => AgeGroup.Teen,
+        "少年" or "青少年" or "少年/少女" or "少女" or "teen" or "Teen" => AgeGroup.Teen,
         "青年" or "青年成年" or "成年" or "young" or "Young" => AgeGroup.Young,
         "中年" or "middle" or "Middle" => AgeGroup.Middle,
         "老年" or "老人" or "老者" or "senior" or "Senior" or "Elderly" => AgeGroup.Senior,

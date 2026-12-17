@@ -84,11 +84,13 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- 档位说明行：单档「超自然 2.0 · 23 个音色 · 约 2.5 元/万字」；全部「全部档位 · 49 个音色 · 按音色所属档位计费」 -->
+            <!-- 档位说明行：有档位的平台始终显示（多档与单档都有），与胶囊行分开控制。
+                 多档单档「超自然 2.0 · 23 个音色 · 约 2.5 元/万字」、全部「全部档位 · 49 个音色 · 按音色所属档位计费」；
+                 豆包单档「豆包 3.0 · 291 个音色 · 约 1.47 元/万字符」 -->
             <TextBlock x:Name="VoicePickerTierSummary" Text="{Binding TierSummary}" FontSize="11"
                        Margin="1,0,0,4" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource Ink.Text2}"
-                       Visibility="{Binding HasTierFilter, Converter={StaticResource Bool2Vis}}"/>
+                       Visibility="{Binding ShowTierSummary, Converter={StaticResource Bool2Vis}}"/>
 
             <!-- 固定高度：列表与空态同处一格，音色再多、筛选或空态都不让整页跳动（仍是 6 行 × 40） -->
             <Grid Height="240">

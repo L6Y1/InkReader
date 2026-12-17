@@ -4,6 +4,7 @@ using InkReader.App.Services.Speech;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
 using InkReader.Speech;
+using InkReader.Speech.Tencent;
 
 namespace InkReader.App.Tests;
 
@@ -102,11 +103,18 @@ public sealed class ReaderSpeechTests : IDisposable
         var (reader, speech) = await CreateAsync();
 
         Assert.False(reader.IsCloudMode);
+        Assert.False(reader.Speech.ShowProviderBadge);
 
         await speech.SetModeAsync(TtsReadMode.Cloud);
 
         Assert.True(reader.IsCloudMode);
+        Assert.True(reader.Speech.ShowProviderBadge);
         Assert.Contains("分角色", reader.SpeechStageText);
+        Assert.Equal("腾讯云 · 24k", reader.Speech.ProviderBadge);
+
+        await speech.SetModeAsync(TtsReadMode.System);
+
+        Assert.False(reader.Speech.ShowProviderBadge);
     }
 
     [Fact]
@@ -180,6 +188,28 @@ public sealed class ReaderSpeechTests : IDisposable
     }
 
     [Fact]
+    public async Task 启动读入云端设置后朗读页签状态与平台角标一致()
+    {
+        // 复现启动顺序：设置还没读入就建好阅读页，随后 SettingsViewModel.LoadAsync 才把库里的
+        // 「AI 分角色」读进 SpeechSettingsStore。阅读页必须跟着更新，不能停在「系统朗读（离线）」。
+        var store = _host.CreateStore();
+        await store.SaveAsync(SettingsStore.KeyTtsMode, "cloud");
+        await store.SaveAsync(SettingsStore.KeyTtsProvider, TencentVoiceCatalog.ProviderId);
+
+        var speech = new SpeechSettingsStore(store, _host.Library);
+        var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, speech);
+        var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, speech);
+        Assert.False(reader.IsCloudMode);
+
+        await settings.LoadAsync();
+
+        Assert.True(reader.IsCloudMode);
+        Assert.Equal("AI 分角色 · 未开始", reader.SpeechStageText);
+        Assert.Equal("腾讯云 · 24k", reader.Speech.ProviderBadge);
+        Assert.True(reader.Speech.ShowProviderBadge);
+    }
+
+    [Fact]
     public async Task 系统朗读时不打开朗读页签()
     {
         var (reader, _) = await CreateAsync();
@@ -188,6 +218,7 @@ public sealed class ReaderSpeechTests : IDisposable
 
         Assert.False(reader.IsCloudMode);
         Assert.Equal("系统朗读（离线）", reader.SpeechStageText);
+        Assert.False(reader.Speech.ShowProviderBadge);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)

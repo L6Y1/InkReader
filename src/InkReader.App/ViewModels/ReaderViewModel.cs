@@ -76,6 +76,8 @@ public partial class ReaderViewModel : ObservableObject
             speechSettings.ModeChanged += (_, _) => IsCloudMode = speechSettings.Mode == TtsReadMode.Cloud;
             // 换档只影响「显示上是否带跨档后缀」与之后的新角色自动分配，不打断正在进行的朗读
             speechSettings.TierChanged += (_, _) => OnTierChanged();
+            // 切换平台 / 豆包目录拉取完成：刷新角标、角色音色名与常驻目录提示条
+            speechSettings.CatalogChanged += (_, _) => OnCatalogChanged();
         }
 
         _progressTimer = new DispatcherTimer { Interval = ProgressSaveDelay };
@@ -268,7 +270,23 @@ public partial class ReaderViewModel : ObservableObject
     }
 
     partial void OnIsCloudModeChanged(bool value)
-        => OnPropertyChanged(nameof(SpeechStageText));
+    {
+        OnPropertyChanged(nameof(SpeechStageText));
+        OnPropertyChanged(nameof(ShowCatalogMissing));
+        Speech.OnModeChanged();
+    }
+
+    /// <summary>
+    /// 朗读页签的常驻目录提示条（规范 v2.8 §3.13）：豆包平台 + AI 分角色 + 音色目录为空 / 未获取。
+    /// 与错误提示条分开：目录未获取时点「开始朗读」不新增错误条，继续只显示这一条。
+    /// </summary>
+    public bool ShowCatalogMissing
+        => IsCloudMode
+           && _speechSettings is { IsDoubaoProvider: true } settings
+           && settings.Catalog.Voices.Count == 0;
+
+    public string CatalogMissingText { get; } =
+        "音色列表未获取：请先到「设置 · 朗读 › 在线服务」填写火山引擎 AccessKey 与 SecretKey 并刷新音色列表。";
 
     partial void OnTtsLineIndexChanged(int value) => OnPropertyChanged(nameof(SpeechStageText));
 
@@ -929,7 +947,25 @@ public partial class ReaderViewModel : ObservableObject
             return;
         }
 
-        if (!_speechSettings.HasTencentSecret)
+        if (_speechSettings.IsDoubaoProvider)
+        {
+            // 校验顺序：先 API Key，再音色目录（规范 v2.8 §3.13）
+            if (!_speechSettings.HasDoubaoApiKey)
+            {
+                ShowSpeechError(new SpeechException(SpeechErrorKind.NotConfigured,
+                    "AI 分角色朗读需要先填写火山引擎豆包 3.0 的 API Key，请到「设置 · 朗读」里填写。"));
+                IsTtsActive = false;
+                return;
+            }
+            if (_speechSettings.Catalog.Voices.Count == 0)
+            {
+                // 目录为空 / 未获取：不进入分析、不发任何请求，只保留常驻目录提示条，不新增第二条提示
+                ClearSpeechError();
+                IsTtsActive = false;
+                return;
+            }
+        }
+        else if (!_speechSettings.HasTencentSecret)
         {
             ShowSpeechError(new SpeechException(SpeechErrorKind.NotConfigured,
                 "AI 分角色朗读需要先填写腾讯云密钥，请到「设置 · 朗读」里填写。"));
@@ -1201,6 +1237,14 @@ public partial class ReaderViewModel : ObservableObject
         if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
     }
 
+    /// <summary>切换平台或豆包目录变化：刷新朗读页签的角标、角色音色名与常驻目录提示条。</summary>
+    private void OnCatalogChanged()
+    {
+        Speech.OnCatalogChanged();
+        OnPropertyChanged(nameof(ShowCatalogMissing));
+        if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
+    }
+
     /// <summary>离开朗读页签或关闭抽屉：收起音色选择子页并清空组内搜索词（规范 v2.7 §3.12 E）。</summary>
     public void LeaveSpeechPanel() => Speech.OnLeavingPanel();
 
@@ -1390,20 +1434,18 @@ public partial class ReaderViewModel : ObservableObject
         // 起点是「这一次起读」的，停止就作废：留着会让下一次点顶栏沿用上次选中的位置
         _speechStartGlobal = null;
 
+        // 先摘下引用再取消：取消会让播放循环立刻走到 finally 并把 _cloud 置空，
+        // 若等取消后才读字段，快速「开始 → 停止」时 cloud 可能已被抢成 null，player.Stop() 就不会被调用
+        var cloud = _cloud;
+        _cloud = null;
+        if (cloud is not null) cloud.Changed -= OnCloudChanged;
+
         // CTS 由正在跑的那一轮循环在 finally 里释放：这里只取消并断开引用，
         // 避免在还有 await 挂着的时候就把 CTS 释放掉。
         _cloudCts?.Cancel();
         _cloudCts = null;
 
-        // 先摘下引用再用局部变量操作：播放循环的 finally 可能在另一条线程上把它置空，
-        // 直接读字段会在判空与调用之间被抢走（测试里没有 UI 同步上下文时必现）
-        var cloud = _cloud;
-        _cloud = null;
-        if (cloud is not null)
-        {
-            cloud.Changed -= OnCloudChanged;
-            cloud.Stop();
-        }
+        cloud?.Stop();
 
         _ttsActive = false;
         _ttsCts?.Cancel();
@@ -1421,8 +1463,13 @@ public partial class ReaderViewModel : ObservableObject
     [RelayCommand]
     private void OpenSearch() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Search));
 
+    /// <summary>顶栏齿轮：打开设置页签首页。</summary>
     [RelayCommand]
     private void OpenSettings() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Settings));
+
+    /// <summary>朗读页签提示条的「打开设置」：打开设置并直达「朗读」二级面板。</summary>
+    [RelayCommand]
+    private void OpenVoiceSettings() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Settings, "voice"));
 
     // ---- 返回书架 ----
 

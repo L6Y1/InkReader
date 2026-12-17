@@ -1,6 +1,7 @@
 using System.IO;
 using InkReader.Speech;
 using InkReader.Speech.Analysis;
+using InkReader.Speech.Doubao;
 using InkReader.Speech.Tencent;
 
 namespace InkReader.App.Services.Speech;
@@ -32,8 +33,15 @@ public static class AiServicePresets
 }
 
 /// <summary>
-/// 朗读相关设置的读写门面：朗读方式、在线服务与密钥、默认音色、每本书的固定角色表。
-/// 密钥只以 DPAPI 密文落盘；明文仅在本对象里保留一份，用于签名。
+/// 朗读相关设置的读写门面：朗读方式、在线服务与密钥、语音平台、默认音色、每本书的固定角色表。
+/// 密钥只以 DPAPI 密文落盘；明文仅在本对象里保留一份，用于签名与合成请求头。
+///
+/// 语音平台（规范 v2.8 §3.13）：
+/// <list type="bullet">
+/// <item>腾讯云：静态四档目录，沿用旧键（<c>tts.voice.*</c> / <c>tts.roles.fixed.{bookId}</c>）；</item>
+/// <item>豆包 3.0：单档动态目录，由 <see cref="DoubaoDirectory"/> 拉取与缓存；默认音色与固定角色
+/// 存在独立键（<c>tts.doubao.voice.*</c> / <c>tts.roles.fixed.doubao.{bookId}</c>），两平台互不覆盖。</item>
+/// </list>
 /// </summary>
 public sealed class SpeechSettingsStore
 {
@@ -41,32 +49,76 @@ public sealed class SpeechSettingsStore
     private readonly Data.Services.LibraryService _library;
     private readonly SecretProtector _protector = new();
     private readonly Func<SpeechServices>? _servicesFactory;
-    private readonly Dictionary<long, List<FixedRoleVoice>> _fixedCache = [];
+    private readonly Dictionary<(string ProviderId, long BookId), List<FixedRoleVoice>> _fixedCache = [];
+
+    private readonly VoiceCatalog _tencentCatalog = TencentVoiceCatalog.Create();
+    private readonly DoubaoVoiceDirectory _directory;
+    private VoiceCatalog _doubaoCatalog;
+    private IReadOnlyList<VoiceInfo> _doubaoCatalogVoices;
+
+    // 腾讯云分区（沿用旧键）
+    private string _tencentNarratorId;
+    private string _tencentMaleId;
+    private string _tencentFemaleId;
+    private string _tencentTierId;
+
+    // 豆包分区：保存用户上次在豆包平台选定的音色 Id，显示时按当前豆包目录解析（目录为空时显示「未选择」）
+    private string _doubaoNarratorSaved = string.Empty;
+    private string _doubaoMaleSaved = string.Empty;
+    private string _doubaoFemaleSaved = string.Empty;
+
+    private string _providerId = TencentVoiceCatalog.ProviderId;
 
     public SpeechSettingsStore(
         SettingsStore store,
         Data.Services.LibraryService library,
-        Func<SpeechServices>? servicesFactory = null)
+        Func<SpeechServices>? servicesFactory = null,
+        Func<CancellationToken, Task<IReadOnlyList<VoiceInfo>>>? doubaoFetch = null,
+        Func<DateTimeOffset>? utcNow = null)
     {
         _store = store;
         _library = library;
         _servicesFactory = servicesFactory;
-        Catalog = TencentVoiceCatalog.Create();
-        TierId = Catalog.DefaultTierId;
-        NarratorVoiceId = Catalog.NarratorVoiceId;
-        MaleVoiceId = Catalog.MaleVoiceId;
-        FemaleVoiceId = Catalog.FemaleVoiceId;
+        _directory = new DoubaoVoiceDirectory(
+            doubaoFetch ?? (ct => new VolcSpeakerClient(new VolcSpeakerOptions(
+                VolcAccessKey ?? string.Empty, VolcSecretKey ?? string.Empty)).ListVoicesAsync(ct)),
+            utcNow,
+            json => _store.SaveAsync(SettingsStore.KeyDoubaoVoicesCache, json));
+        _directory.Changed += OnDirectoryChanged;
+        _doubaoCatalog = DoubaoVoiceCatalog.Create();
+        _doubaoCatalogVoices = _doubaoCatalog.Voices;
+
+        _tencentTierId = _tencentCatalog.DefaultTierId;
+        _tencentNarratorId = _tencentCatalog.NarratorVoiceId;
+        _tencentMaleId = _tencentCatalog.MaleVoiceId;
+        _tencentFemaleId = _tencentCatalog.FemaleVoiceId;
     }
 
-    /// <summary>默认平台的音色目录（设置里配默认音色、朗读面板展示都靠它）。</summary>
-    public VoiceCatalog Catalog { get; }
+    /// <summary>当前平台的音色目录：腾讯云是静态四档目录，豆包是按运行时拉取结果构造的单档目录。</summary>
+    public VoiceCatalog Catalog => IsDoubaoProvider ? _doubaoCatalog : _tencentCatalog;
+
+    /// <summary>豆包目录状态机（缓存、拉取状态、失败原因）；设置页的目录状态卡与朗读页的提示条读它。</summary>
+    public DoubaoVoiceDirectory DoubaoDirectory => _directory;
 
     public TtsReadMode Mode { get; private set; } = TtsReadMode.System;
 
     /// <summary>朗读方式被改掉。阅读页据此切换顶栏按钮的行为。</summary>
     public event EventHandler? ModeChanged;
 
-    public string ProviderId { get; private set; } = TencentVoiceCatalog.ProviderId;
+    public string ProviderId => _providerId;
+
+    public bool IsDoubaoProvider => string.Equals(_providerId, DoubaoVoiceCatalog.ProviderId, StringComparison.Ordinal);
+
+    public bool IsTencentProvider => !IsDoubaoProvider;
+
+    /// <summary>
+    /// 当前平台的目录（或豆包目录状态）发生变化：切换平台、豆包拉取开始 / 成功 / 失败时触发。
+    /// 设置页、音色选择器、朗读页据此刷新。
+    /// </summary>
+    public event EventHandler? CatalogChanged;
+
+    /// <summary>语音平台本身切换了（腾讯云 ↔ 豆包）。</summary>
+    public event EventHandler? ProviderChanged;
 
     public string AiPresetId { get; private set; } = AiServicePresets.DefaultId;
 
@@ -74,29 +126,42 @@ public sealed class SpeechSettingsStore
 
     public string AiModel { get; private set; } = AiServicePresets.Find(AiServicePresets.DefaultId).Model;
 
-    public string NarratorVoiceId { get; private set; }
+    /// <summary>当前平台的旁白默认音色；豆包目录为空时为空串（界面显示「未选择」）。</summary>
+    public string NarratorVoiceId => IsDoubaoProvider
+        ? ResolveDoubao(_doubaoNarratorSaved, VoiceGender.Unspecified)
+        : _tencentNarratorId;
 
-    public string MaleVoiceId { get; private set; }
+    public string MaleVoiceId => IsDoubaoProvider
+        ? ResolveDoubao(_doubaoMaleSaved, VoiceGender.Male)
+        : _tencentMaleId;
 
-    public string FemaleVoiceId { get; private set; }
+    public string FemaleVoiceId => IsDoubaoProvider
+        ? ResolveDoubao(_doubaoFemaleSaved, VoiceGender.Female)
+        : _tencentFemaleId;
 
-    /// <summary>当前音色档位（规范 v2.6 §3.11）：默认超自然 2.0，与升级前行为一致。</summary>
-    public string TierId { get; private set; }
+    /// <summary>当前音色档位：腾讯云为所选档（默认超自然 2.0）；豆包固定为唯一一档「3.0」。</summary>
+    public string TierId => IsDoubaoProvider ? _doubaoCatalog.DefaultTierId : _tencentTierId;
 
     public VoiceTierInfo? Tier => Catalog.FindTier(TierId);
 
-    /// <summary>档位被切走（设置页切换后触发）。阅读页据此刷新角色行与卡片上的跨档后缀。</summary>
+    /// <summary>档位被切走（设置页切换后触发，仅腾讯云）。阅读页据此刷新角色行与卡片上的跨档后缀。</summary>
     public event EventHandler? TierChanged;
 
-    /// <summary>界面显示的音色名：跨档时带「 · 档位短名」，同档原名。</summary>
+    /// <summary>界面显示的音色名：腾讯云多档跨档时带「 · 档位短名」，同档 / 单档 / 目录为空时按目录规则返回。</summary>
     public string VoiceLabel(string? voiceId) => Catalog.NameWithTier(voiceId, TierId);
 
-    /// <summary>DM 密文的原文（只在内存里）。</summary>
+    /// <summary>DPAPI 密文的原文（只在内存里）。</summary>
     public string? TencentSecretId { get; private set; }
 
     public string? TencentSecretKey { get; private set; }
 
     public string? AiApiKey { get; private set; }
+
+    public string? DoubaoApiKey { get; private set; }
+
+    public string? VolcAccessKey { get; private set; }
+
+    public string? VolcSecretKey { get; private set; }
 
     public bool HasTencentSecret
         => !string.IsNullOrEmpty(TencentSecretId) && !string.IsNullOrEmpty(TencentSecretKey);
@@ -106,40 +171,83 @@ public sealed class SpeechSettingsStore
            && !string.IsNullOrWhiteSpace(AiBaseUrl)
            && !string.IsNullOrWhiteSpace(AiModel);
 
-    /// <summary>云端朗读能不能开始：密钥齐全才算配置好（AI 服务缺了只影响分角色）。</summary>
-    public bool IsCloudConfigured => HasTencentSecret;
+    /// <summary>豆包合成所需的 API Key 是否已填写。</summary>
+    public bool HasDoubaoApiKey => !string.IsNullOrEmpty(DoubaoApiKey);
+
+    /// <summary>火山引擎 AccessKey 与 SecretKey 是否成对填写（拉取音色目录所需）。</summary>
+    public bool HasVolcKeys => !string.IsNullOrEmpty(VolcAccessKey) && !string.IsNullOrEmpty(VolcSecretKey);
+
+    /// <summary>云端朗读能不能开始：当前平台的合成密钥齐全才算配置好（AI 服务缺了只影响分角色；豆包目录另行校验）。</summary>
+    public bool IsCloudConfigured => IsDoubaoProvider ? HasDoubaoApiKey : HasTencentSecret;
 
     public string? TencentSecretIdMask => MaskPlain(TencentSecretId);
 
     public string? AiApiKeyMask => MaskPlain(AiApiKey);
 
+    public string? DoubaoApiKeyMask => MaskPlain(DoubaoApiKey);
+
+    public string? VolcAccessKeyMask => MaskPlain(VolcAccessKey);
+
+    public string? VolcSecretKeyMask => MaskPlain(VolcSecretKey);
+
+    /// <summary>最近一次自动 / 手动目录刷新任务（供测试与探针等待；界面不需要等待它）。</summary>
+    public Task? PendingDoubaoRefresh { get; private set; }
+
     /// <summary>界面上的掩码文字：<c>已保存 · ****8f21</c>。</summary>
     private static string? MaskPlain(string? plain)
         => string.IsNullOrEmpty(plain) ? null : $"已保存 · ****{(plain.Length <= 4 ? plain : plain[^4..])}";
 
+    /// <summary>平台 Id 只认识两个值；缺失 / 未知值一律落回腾讯云。</summary>
+    public static string NormalizeProviderId(string? providerId)
+        => string.Equals(providerId?.Trim(), DoubaoVoiceCatalog.ProviderId, StringComparison.OrdinalIgnoreCase)
+            ? DoubaoVoiceCatalog.ProviderId
+            : TencentVoiceCatalog.ProviderId;
+
     public void Load(SettingsStore.Values values)
     {
+        // 启动时设置读入晚于阅读页 / 设置面板的创建：读入后要对比前后值补发事件，
+        // 否则依赖事件的视图模型（如朗读页签的「朗读方式」状态行）会停在缺省值。
+        TtsReadMode oldMode = Mode;
+        string oldProvider = _providerId;
+        string oldTier = TierId;
+        IReadOnlyList<VoiceInfo> oldVoices = Catalog.Voices;
+
         Mode = string.Equals(values.TtsMode, "cloud", StringComparison.OrdinalIgnoreCase)
             ? TtsReadMode.Cloud
             : TtsReadMode.System;
-        ProviderId = string.IsNullOrWhiteSpace(values.TtsProvider)
-            ? TencentVoiceCatalog.ProviderId
-            : values.TtsProvider;
+        _providerId = NormalizeProviderId(values.TtsProvider);
 
         AiPresetId = AiServicePresets.Find(values.AiPreset).Id;
         AiBaseUrl = values.AiBaseUrl ?? AiServicePresets.Find(AiPresetId).BaseUrl;
         AiModel = values.AiModel ?? AiServicePresets.Find(AiPresetId).Model;
 
-        // 历史配置没有这个键：按默认档（超自然 2.0）处理，旧默认音色与角色映射原样有效
-        TierId = Catalog.ResolveTierId(values.TtsTier);
-
         TencentSecretId = _protector.Unprotect(values.SecretTencentId);
         TencentSecretKey = _protector.Unprotect(values.SecretTencentKey);
         AiApiKey = _protector.Unprotect(values.SecretAiKey);
+        DoubaoApiKey = _protector.Unprotect(values.SecretDoubaoApiKey);
+        VolcAccessKey = _protector.Unprotect(values.SecretVolcAccessKey);
+        VolcSecretKey = _protector.Unprotect(values.SecretVolcSecretKey);
 
-        NarratorVoiceId = Catalog.Coerce(values.VoiceNarrator);
-        MaleVoiceId = Catalog.Coerce(values.VoiceMale, VoiceGender.Male);
-        FemaleVoiceId = Catalog.Coerce(values.VoiceFemale, VoiceGender.Female);
+        // 历史配置没有档位键：按默认档（超自然 2.0）处理，旧默认音色与角色映射原样有效
+        _tencentTierId = _tencentCatalog.ResolveTierId(values.TtsTier);
+        _tencentNarratorId = _tencentCatalog.Coerce(values.VoiceNarrator);
+        _tencentMaleId = _tencentCatalog.Coerce(values.VoiceMale, VoiceGender.Male);
+        _tencentFemaleId = _tencentCatalog.Coerce(values.VoiceFemale, VoiceGender.Female);
+
+        _doubaoNarratorSaved = (values.DoubaoVoiceNarrator ?? string.Empty).Trim();
+        _doubaoMaleSaved = (values.DoubaoVoiceMale ?? string.Empty).Trim();
+        _doubaoFemaleSaved = (values.DoubaoVoiceFemale ?? string.Empty).Trim();
+
+        _directory.Load(values.DoubaoVoicesCache, HasVolcKeys);
+        RebuildDoubaoCatalog();
+
+        bool providerChanged = !string.Equals(_providerId, oldProvider, StringComparison.Ordinal);
+        bool catalogChanged = providerChanged || !oldVoices.SequenceEqual(Catalog.Voices);
+        bool tierChanged = !string.Equals(TierId, oldTier, StringComparison.Ordinal);
+        if (Mode != oldMode) ModeChanged?.Invoke(this, EventArgs.Empty);
+        if (catalogChanged) CatalogChanged?.Invoke(this, EventArgs.Empty);
+        if (providerChanged) ProviderChanged?.Invoke(this, EventArgs.Empty);
+        if (tierChanged) TierChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task SetModeAsync(TtsReadMode mode)
@@ -150,10 +258,21 @@ public sealed class SpeechSettingsStore
         if (changed) ModeChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public Task SetProviderAsync(string providerId)
+    /// <summary>
+    /// 切换语音平台（腾讯云 / 豆包 3.0）：即时生效并写库。不打断、不删除另一平台的任何配置。
+    /// 切到豆包且已存有 AccessKey / SecretKey 时，若目录缓存缺失或超过 24 小时，立即在后台自动拉取。
+    /// </summary>
+    public async Task SetProviderAsync(string providerId)
     {
-        ProviderId = providerId;
-        return _store.SaveAsync(SettingsStore.KeyTtsProvider, providerId);
+        string normalized = NormalizeProviderId(providerId);
+        bool changed = !string.Equals(_providerId, normalized, StringComparison.Ordinal);
+        _providerId = normalized;
+        await _store.SaveAsync(SettingsStore.KeyTtsProvider, normalized);
+        if (!changed) return;
+
+        CatalogChanged?.Invoke(this, EventArgs.Empty);
+        ProviderChanged?.Invoke(this, EventArgs.Empty);
+        if (IsDoubaoProvider) RequestDoubaoAutoRefresh();
     }
 
     public Task SetPresetAsync(AiServicePreset preset)
@@ -182,25 +301,94 @@ public sealed class SpeechSettingsStore
         return SaveSecretsAsync();
     }
 
+    /// <summary>
+    /// 保存豆包平台凭据：只更新非空项；API Key 用于合成，AccessKey / SecretKey 用于拉取目录。
+    /// 成对保存（或更新）AccessKey / SecretKey 后立即在后台强制刷新目录（结果见 <see cref="PendingDoubaoRefresh"/>）。
+    /// </summary>
+    public async Task SetDoubaoSecretAsync(string? apiKey, string? accessKey, string? secretKey)
+    {
+        bool keysSupplied = false;
+        if (!string.IsNullOrEmpty(apiKey)) DoubaoApiKey = apiKey.Trim();
+        if (!string.IsNullOrEmpty(accessKey))
+        {
+            VolcAccessKey = accessKey.Trim();
+            keysSupplied = true;
+        }
+        if (!string.IsNullOrEmpty(secretKey))
+        {
+            VolcSecretKey = secretKey.Trim();
+            keysSupplied = true;
+        }
+
+        await SaveSecretsAsync();
+        _directory.SetConfigured(HasVolcKeys);
+        if (keysSupplied && HasVolcKeys)
+            PendingDoubaoRefresh = _directory.RefreshAsync();
+    }
+
+    /// <summary>
+    /// 打开设置 · 朗读 / 切到豆包平台时的自动检查：只有凭据齐全、且没有缓存或缓存超过 24 小时才拉取。
+    /// 已有旧缓存时先按旧缓存可用，拉取期间状态卡显示「正在更新」。
+    /// </summary>
+    public Task EnsureDoubaoCatalogFreshAsync()
+    {
+        if (!IsDoubaoProvider || !HasVolcKeys) return Task.CompletedTask;
+        if (!_directory.IsStale) return Task.CompletedTask;
+        Task task = _directory.EnsureFreshAsync();
+        PendingDoubaoRefresh = task;
+        return task;
+    }
+
+    /// <summary>手动刷新 / 重试：无论缓存是否过期都强制重拉；未填 AccessKey / SecretKey 时不发请求。</summary>
+    public Task<bool> RefreshDoubaoCatalogAsync()
+    {
+        if (!HasVolcKeys)
+        {
+            _directory.SetConfigured(false);
+            return Task.FromResult(false);
+        }
+        Task<bool> task = _directory.RefreshAsync();
+        PendingDoubaoRefresh = task;
+        return task;
+    }
+
     public Task SetDefaultVoiceAsync(VoiceGender gender, string voiceId)
     {
-        string coerced = Catalog.Coerce(voiceId, gender);
+        if (IsDoubaoProvider)
+        {
+            // 豆包目录为空或未获取时不写入（界面三行禁用，这里再兜一层）
+            if (_doubaoCatalog.Find(voiceId) is not { } voice) return Task.CompletedTask;
+            switch (gender)
+            {
+                case VoiceGender.Male:
+                    _doubaoMaleSaved = voice.Id;
+                    return _store.SaveAsync(SettingsStore.KeyDoubaoVoiceMale, voice.Id);
+                case VoiceGender.Female:
+                    _doubaoFemaleSaved = voice.Id;
+                    return _store.SaveAsync(SettingsStore.KeyDoubaoVoiceFemale, voice.Id);
+                default:
+                    _doubaoNarratorSaved = voice.Id;
+                    return _store.SaveAsync(SettingsStore.KeyDoubaoVoiceNarrator, voice.Id);
+            }
+        }
+
+        string coerced = _tencentCatalog.Coerce(voiceId, gender);
         switch (gender)
         {
             case VoiceGender.Male:
-                MaleVoiceId = coerced;
+                _tencentMaleId = coerced;
                 return _store.SaveAsync(SettingsStore.KeyTtsVoiceMale, coerced);
             case VoiceGender.Female:
-                FemaleVoiceId = coerced;
+                _tencentFemaleId = coerced;
                 return _store.SaveAsync(SettingsStore.KeyTtsVoiceFemale, coerced);
             default:
-                NarratorVoiceId = coerced;
+                _tencentNarratorId = coerced;
                 return _store.SaveAsync(SettingsStore.KeyTtsVoiceNarrator, coerced);
         }
     }
 
     /// <summary>
-    /// 切换音色档位（规范 v2.6 §3.11 A）：
+    /// 切换音色档位（规范 v2.6 §3.11 A，仅腾讯云；豆包只有一档，返回 null）：
     /// - 只把**仍停在旧档预设上**的默认音色换成新档预设；已经手动改过的保留（哪怕它正好是新档音色）；
     /// - 按性别套用的角色映射、书里已单独选过的角色都不动（映射里存的是音色 Id，跨档也有效）；
     /// - 不打断正在进行的朗读——音频缓存键本来就含 voiceId，切档不重新分析、不清缓存。
@@ -208,66 +396,81 @@ public sealed class SpeechSettingsStore
     /// </summary>
     public async Task<TierSwitchResult?> SetTierAsync(string tierId)
     {
-        if (Catalog.FindTier(tierId) is not { } next) return null;
-        VoiceTierInfo? old = Tier;
+        if (IsDoubaoProvider) return null;
+        if (_tencentCatalog.FindTier(tierId) is not { } next) return null;
+        VoiceTierInfo? old = _tencentCatalog.FindTier(_tencentTierId);
         if (old is null || old.Id == next.Id) return new TierSwitchResult(next, [], false);
 
         var replaced = new List<string>();
         bool kept = false;
 
-        if (NarratorVoiceId == old.NarratorVoiceId)
+        if (_tencentNarratorId == old.NarratorVoiceId)
         {
-            NarratorVoiceId = Catalog.Coerce(next.NarratorVoiceId, VoiceGender.Unspecified);
-            await _store.SaveAsync(SettingsStore.KeyTtsVoiceNarrator, NarratorVoiceId);
-            replaced.Add(Catalog.NameOf(NarratorVoiceId));
+            _tencentNarratorId = _tencentCatalog.Coerce(next.NarratorVoiceId, VoiceGender.Unspecified);
+            await _store.SaveAsync(SettingsStore.KeyTtsVoiceNarrator, _tencentNarratorId);
+            replaced.Add(_tencentCatalog.NameOf(_tencentNarratorId));
         }
         else kept = true;
 
-        if (MaleVoiceId == old.MaleVoiceId)
+        if (_tencentMaleId == old.MaleVoiceId)
         {
-            MaleVoiceId = Catalog.Coerce(next.MaleVoiceId, VoiceGender.Male);
-            await _store.SaveAsync(SettingsStore.KeyTtsVoiceMale, MaleVoiceId);
-            replaced.Add(Catalog.NameOf(MaleVoiceId));
+            _tencentMaleId = _tencentCatalog.Coerce(next.MaleVoiceId, VoiceGender.Male);
+            await _store.SaveAsync(SettingsStore.KeyTtsVoiceMale, _tencentMaleId);
+            replaced.Add(_tencentCatalog.NameOf(_tencentMaleId));
         }
         else kept = true;
 
-        if (FemaleVoiceId == old.FemaleVoiceId)
+        if (_tencentFemaleId == old.FemaleVoiceId)
         {
-            FemaleVoiceId = Catalog.Coerce(next.FemaleVoiceId, VoiceGender.Female);
-            await _store.SaveAsync(SettingsStore.KeyTtsVoiceFemale, FemaleVoiceId);
-            replaced.Add(Catalog.NameOf(FemaleVoiceId));
+            _tencentFemaleId = _tencentCatalog.Coerce(next.FemaleVoiceId, VoiceGender.Female);
+            await _store.SaveAsync(SettingsStore.KeyTtsVoiceFemale, _tencentFemaleId);
+            replaced.Add(_tencentCatalog.NameOf(_tencentFemaleId));
         }
         else kept = true;
 
-        TierId = next.Id;
+        _tencentTierId = next.Id;
         await _store.SaveAsync(SettingsStore.KeyTtsTier, next.Id);
         TierChanged?.Invoke(this, EventArgs.Empty);
         return new TierSwitchResult(next, replaced, kept);
     }
 
-    // ---- 每本书的固定角色表 ----
+    // ---- 每本书的固定角色表（按平台分区） ----
 
     /// <summary>
     /// 一本书里用户显式保存的固定角色（角色名已归一化，音色 Id 已校验），按加入顺序排列。
     /// 只有「设为固定」与「给固定角色改音色」写入，「删除固定角色」移除；临时角色只在章节内存里，不落库。
+    /// 切到豆包时只返回豆包平台的固定角色；豆包平台的键不做旧数据迁移，也不因目录尚未加载而丢弃已保存项。
     /// </summary>
     public async Task<IReadOnlyList<FixedRoleVoice>> GetFixedRolesAsync(long bookId, CancellationToken ct = default)
     {
-        if (_fixedCache.TryGetValue(bookId, out var cached)) return cached;
+        string platform = _providerId;
+        bool isDoubao = IsDoubaoProvider;
+        var cacheKey = (platform, bookId);
+        if (_fixedCache.TryGetValue(cacheKey, out var cached)) return cached;
 
-        string[]? rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleFixedKey(bookId), ct);
+        if (isDoubao)
+        {
+            string[]? rows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleFixedDoubaoKey(bookId), ct);
+            List<FixedRoleVoice> doubaoList = rows is null
+                ? new List<FixedRoleVoice>()
+                : ParseFixedRoles(rows, validate: false);
+            _fixedCache[cacheKey] = doubaoList;
+            return doubaoList;
+        }
+
+        string[]? tencentRows = await _library.GetSettingAsync<string[]>(SettingsStore.RoleFixedKey(bookId), ct);
         List<FixedRoleVoice> list;
-        if (rows is null)
+        if (tencentRows is null)
         {
             // 固定表键不存在 = 旧版本数据：只把旧映射里手动选过音色的角色迁成固定角色，
             // 纯自动分配留下的映射不再永久锁定；迁移完写回空表 / 迁移结果作为一次性标记。
             list = await MigrateLegacyRolesAsync(bookId, ct);
-            await SaveFixedRolesAsync(bookId, list, ct);
+            await SaveFixedRolesAsync(platform, bookId, list, ct);
         }
         else
         {
-            list = ParseFixedRoles(rows);
-            _fixedCache[bookId] = list;
+            list = ParseFixedRoles(tencentRows, validate: true);
+            _fixedCache[cacheKey] = list;
         }
         return list;
     }
@@ -286,14 +489,26 @@ public sealed class SpeechSettingsStore
         string name = SpeechScriptBuilder.Normalize(role);
         if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) return;
 
+        string platform = _providerId;
+        bool isDoubao = IsDoubaoProvider;
+        string coerced;
+        if (isDoubao)
+        {
+            coerced = _doubaoCatalog.Find(voiceId)?.Id ?? string.Empty;
+            if (coerced.Length == 0) return;   // 目录为空 / 音色不在当前目录：不写入
+        }
+        else
+        {
+            coerced = _tencentCatalog.Coerce(voiceId);
+        }
+
         var list = new List<FixedRoleVoice>(await GetFixedRolesAsync(bookId, ct));
-        string coerced = Catalog.Coerce(voiceId);
         int index = list.FindIndex(r => r.Speaker == name);
         if (index >= 0)
             list[index] = new FixedRoleVoice(name, coerced);
         else
             list.Add(new FixedRoleVoice(name, coerced));
-        await SaveFixedRolesAsync(bookId, list, ct);
+        await SaveFixedRolesAsync(platform, bookId, list, ct);
     }
 
     /// <summary>删除固定角色及其保存音色。返回是否真的移除了。</summary>
@@ -302,9 +517,10 @@ public sealed class SpeechSettingsStore
         string name = SpeechScriptBuilder.Normalize(role);
         if (name.Length == 0) return false;
 
+        string platform = _providerId;
         var list = new List<FixedRoleVoice>(await GetFixedRolesAsync(bookId, ct));
         if (list.RemoveAll(r => r.Speaker == name) == 0) return false;
-        await SaveFixedRolesAsync(bookId, list, ct);
+        await SaveFixedRolesAsync(platform, bookId, list, ct);
         return true;
     }
 
@@ -321,7 +537,7 @@ public sealed class SpeechSettingsStore
         return map;
     }
 
-    private List<FixedRoleVoice> ParseFixedRoles(IEnumerable<string> rows)
+    private List<FixedRoleVoice> ParseFixedRoles(IEnumerable<string> rows, bool validate)
     {
         var list = new List<FixedRoleVoice>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -332,7 +548,7 @@ public sealed class SpeechSettingsStore
             string name = SpeechScriptBuilder.Normalize(row[..split]);
             string voiceId = row[(split + 1)..].Trim();
             if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) continue;
-            if (Catalog.Find(voiceId) is null) continue;
+            if (validate && _tencentCatalog.Find(voiceId) is null) continue;
             if (!seen.Add(name)) continue;
             list.Add(new FixedRoleVoice(name, voiceId));
         }
@@ -358,31 +574,67 @@ public sealed class SpeechSettingsStore
             string voiceId = row[(split + 1)..].Trim();
             if (name.Length == 0 || name == SpeechScript.NarratorSpeaker) continue;
             if (!manual.Contains(name) || !seen.Add(name)) continue;
-            if (Catalog.Find(voiceId) is null) continue;
+            if (_tencentCatalog.Find(voiceId) is null) continue;
             migrated.Add(new FixedRoleVoice(name, voiceId));
         }
         return migrated;
     }
 
-    private async Task SaveFixedRolesAsync(long bookId, List<FixedRoleVoice> list, CancellationToken ct)
+    private async Task SaveFixedRolesAsync(string platform, long bookId, List<FixedRoleVoice> list, CancellationToken ct)
     {
-        _fixedCache[bookId] = list;
+        _fixedCache[(platform, bookId)] = list;
+        bool isDoubao = string.Equals(platform, DoubaoVoiceCatalog.ProviderId, StringComparison.Ordinal);
+        string key = isDoubao
+            ? SettingsStore.RoleFixedDoubaoKey(bookId)
+            : SettingsStore.RoleFixedKey(bookId);
         await _library.SaveSettingAsync(
-            SettingsStore.RoleFixedKey(bookId),
+            key,
             list.Select(r => $"{r.Speaker}={r.VoiceId}").ToArray(),
             ct);
     }
 
+    // ---- 豆包目录与默认音色 ----
+
+    private void OnDirectoryChanged(object? sender, EventArgs e)
+    {
+        RebuildDoubaoCatalog();
+        if (IsDoubaoProvider) CatalogChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RebuildDoubaoCatalog()
+    {
+        IReadOnlyList<VoiceInfo> voices = _directory.Voices;
+        if (ReferenceEquals(voices, _doubaoCatalogVoices)) return;
+        _doubaoCatalog = DoubaoVoiceCatalog.Create(voices);
+        _doubaoCatalogVoices = voices;
+    }
+
+    private string ResolveDoubao(string saved, VoiceGender gender)
+        => string.IsNullOrEmpty(saved)
+            ? _doubaoCatalog.DefaultFor(gender)
+            : _doubaoCatalog.Coerce(saved, gender);
+
+    private void RequestDoubaoAutoRefresh()
+    {
+        if (!HasVolcKeys) return;
+        if (!_directory.IsStale) return;
+        PendingDoubaoRefresh = _directory.EnsureFreshAsync();
+    }
+
     // ---- 平台实例 ----
 
-    /// <summary>按当前设置创建一套朗读服务。缺省平台是腾讯云超自然 2.0。</summary>
+    /// <summary>按当前设置创建一套朗读服务：当前平台是豆包时创建豆包 provider（带当前目录），否则是腾讯云。</summary>
     public SpeechServices CreateServices()
     {
         if (_servicesFactory is not null) return _servicesFactory();
 
-        var tts = new TencentTtsProvider(new TencentTtsOptions(
-            TencentSecretId ?? string.Empty,
-            TencentSecretKey ?? string.Empty));
+        ITtsProvider tts = IsDoubaoProvider
+            ? new DoubaoSeedTtsProvider(
+                new DoubaoSeedTtsOptions(DoubaoApiKey ?? string.Empty),
+                catalog: _doubaoCatalog)
+            : new TencentTtsProvider(new TencentTtsOptions(
+                TencentSecretId ?? string.Empty,
+                TencentSecretKey ?? string.Empty));
 
         ITextAnalysisProvider? analysis = HasAiService
             ? new OpenAiCompatibleAnalysisProvider(new OpenAiCompatibleOptions(AiBaseUrl, AiApiKey!, AiModel))
@@ -404,6 +656,9 @@ public sealed class SpeechSettingsStore
         await _store.SaveAsync(SettingsStore.KeySecretTencentId, _protector.Protect(TencentSecretId) ?? string.Empty);
         await _store.SaveAsync(SettingsStore.KeySecretTencentKey, _protector.Protect(TencentSecretKey) ?? string.Empty);
         await _store.SaveAsync(SettingsStore.KeySecretAiKey, _protector.Protect(AiApiKey) ?? string.Empty);
+        await _store.SaveAsync(SettingsStore.KeySecretDoubaoApiKey, _protector.Protect(DoubaoApiKey) ?? string.Empty);
+        await _store.SaveAsync(SettingsStore.KeySecretVolcAccessKey, _protector.Protect(VolcAccessKey) ?? string.Empty);
+        await _store.SaveAsync(SettingsStore.KeySecretVolcSecretKey, _protector.Protect(VolcSecretKey) ?? string.Empty);
     }
 }
 

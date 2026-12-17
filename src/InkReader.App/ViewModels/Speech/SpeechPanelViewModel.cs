@@ -18,10 +18,12 @@ public partial class SpeechPanelViewModel : ObservableObject
     private const string TempEmptyText = "本章角色都已设为固定。";
     private const string PickNoteInPlay = "选定音色后自动返回角色列表，下一句起生效；试听会先停下正在进行的朗读；Esc 返回角色列表。";
     private const string PickNoteMissing = "该角色本章未出场：选定后只保存音色，下次出场时使用；Esc 返回角色列表。";
+    private const string CatalogMissingToast = "音色列表未获取，请先到「设置 · 朗读」刷新音色列表";
 
     private readonly ReaderViewModel _reader;
     private readonly SpeechSettingsStore? _settings;
     private readonly IMessenger? _messenger;
+    private readonly VoiceCatalog _staticCatalog;
     private readonly List<RoleVoiceVm> _roles = [];
     private string? _currentSpeaker;
     private bool _isPaused;
@@ -31,13 +33,14 @@ public partial class SpeechPanelViewModel : ObservableObject
         _reader = reader;
         _settings = settings;
         _messenger = messenger;
-        Catalog = settings?.Catalog ?? InkReader.Speech.Tencent.TencentVoiceCatalog.Create();
-        Picker = new VoicePickerViewModel(Catalog);
+        _staticCatalog = InkReader.Speech.Tencent.TencentVoiceCatalog.Create();
+        Picker = new VoicePickerViewModel(() => Catalog);
         FixedGroup = new RoleGroupViewModel("固定角色", FixedEmptyText, splitMissing: true);
         TempGroup = new RoleGroupViewModel("临时角色", TempEmptyText, splitMissing: false);
     }
 
-    public VoiceCatalog Catalog { get; }
+    /// <summary>当前平台的音色目录（按需读取：切换平台或豆包目录拉取完成后立即反映新目录）。</summary>
+    public VoiceCatalog Catalog => _settings?.Catalog ?? _staticCatalog;
 
     public RoleGroupViewModel FixedGroup { get; }
 
@@ -62,14 +65,22 @@ public partial class SpeechPanelViewModel : ObservableObject
     public string ProviderName => Catalog.ProviderName;
 
     /// <summary>
-    /// 状态行右侧的平台与采样率角标（规范 v2.6 §3.11 C）：角色可以跨档，
-    /// 角标不再替整张角色表报一个档位，只报平台与采样率，如「腾讯云 · 24k」。
+    /// 状态行右侧的平台角标只在「AI 分角色」时显示：系统朗读用本地系统音色，与云平台 / 采样率无关（12-17 BUG-18）。
+    /// </summary>
+    public bool ShowProviderBadge => _reader.IsCloudMode;
+
+    /// <summary>朗读方式切换（系统 / AI 分角色）后刷新角标显隐。</summary>
+    public void OnModeChanged() => OnPropertyChanged(nameof(ShowProviderBadge));
+
+    /// <summary>
+    /// 状态行右侧的平台与采样率角标（规范 v2.6 §3.11 C、v2.8 §3.13）：角色可以跨档，
+    /// 角标不再替整张角色表报一个档位，只报平台短名与采样率，如「腾讯云 · 24k」「豆包 3.0 · 24k」。
     /// </summary>
     public string ProviderBadge
     {
         get
         {
-            string shortName = Catalog.ProviderName.Split('·')[0].Trim();
+            string shortName = Catalog.ProviderShortName;
             if (shortName.Length == 0) shortName = Catalog.ProviderName;
             return $"{shortName} · 24k";
         }
@@ -113,11 +124,16 @@ public partial class SpeechPanelViewModel : ObservableObject
 
     public string PickNote => PickingRole is { IsFixed: true, IsPresent: false } ? PickNoteMissing : PickNoteInPlay;
 
-    /// <summary>点角色行：进入该角色的音色选择子页；不改音色，直到在子页里选定。</summary>
+    /// <summary>点角色行：进入该角色的音色选择子页；不改音色，直到在子页里选定。目录为空时不进子页，只提示。</summary>
     [RelayCommand]
     private void OpenRolePicker(RoleVoiceVm? role)
     {
         if (role is null) return;
+        if (Catalog.Voices.Count == 0)
+        {
+            SendToast(CatalogMissingToast);
+            return;
+        }
         PickingRole = role;
         Picker.Open(
             role.VoiceId,
@@ -240,6 +256,19 @@ public partial class SpeechPanelViewModel : ObservableObject
         RefreshTierLabels();
         FixedGroup.ClearQueryCommand.Execute(null);
         TempGroup.ClearQueryCommand.Execute(null);
+    }
+
+    /// <summary>
+    /// 平台切换或豆包目录（拉取开始 / 成功 / 失败）变化：收起音色选择子页，按新目录重刷角标与角色行音色名。
+    /// 正在进行的朗读不打断；当前章已显示的临时角色音色不变，只更新显示。
+    /// </summary>
+    public void OnCatalogChanged()
+    {
+        ClosePickerSilently();
+        Picker.OnCatalogChanged();
+        RefreshTierLabels();
+        OnPropertyChanged(nameof(ProviderName));
+        OnPropertyChanged(nameof(ProviderBadge));
     }
 
     /// <summary>离开朗读页签 / 关闭抽屉：收起子页并清空组内搜索词。</summary>

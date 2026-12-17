@@ -57,20 +57,26 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
     /// v4 起校验分析结果是否真的区分了角色：模型把对白全标成旁白时重试一次，仍不行按分析失败降级；
     /// 12-15 验收（第 898 章）里旧缓存留着「角色表非空但整章只有一条旁白」的坏结果，换版本键重新分析。
     /// v5 起对白段带情感（类别 + 强度），旧分析结果没有情感字段，换版本键重新分析一次。
+    /// v6 起识别「单条旁白吞掉整章」的塌缩结果、解析失败也重试、已知角色只传本章正文里出现过的名字；
+    /// v5 缓存里可能存着按旧校验当成功写进去的塌缩坏结果（12-17 BUG-15，第 899 章），换版本键重新分析一次。
     /// </summary>
-    public string Id => $"openai-compatible:v5:{_options.Model}";
+    public string Id => $"openai-compatible:v6:{_options.Model}";
 
     public string DisplayName => "AI 分角色分析";
 
-    /// <summary>分析失败（含结果没区分角色）时的最多尝试次数。</summary>
-    private const int MaxAttempts = 2;
+    /// <summary>分析失败（含结果没区分角色或塌缩、JSON 无法解析）时的最多尝试次数。</summary>
+    private const int MaxAttempts = 3;
 
-    /// <summary>重试时追加在正文前的纠错说明：针对「角色表有角色、分段却全是旁白」的退化结果。</summary>
+    /// <summary>
+    /// 重试时追加在正文后的纠错说明：针对「模型把对白全并进一条旁白 / 输出不完整不合法的 JSON」的结果。
+    /// 重试请求同时不再带「已知角色」（见 <see cref="BuildUserContent(AnalysisRequest, bool)"/>）。
+    /// </summary>
     private const string RetryHint =
-        "\n\n注意：上一次输出把所有对白都标成了旁白，这是错误的。请重新输出完整 JSON：\n" +
+        "\n\n注意：上一次输出把所有对白都标成了旁白（或者 JSON 不完整、无法解析），这是错误的。请重新输出完整、合法的 JSON 对象：\n" +
         "1. 只要有引号包住的人物对白，就必须单独成条，speaker 写说话角色的姓名，不能写「旁白」；\n" +
-        "2. roles 里列出的每个角色都必须至少在一条 segment 的 speaker 中出现；\n" +
-        "3. 拿不准说话人时才归到「旁白」，但不要把整段对白并入旁白。";
+        "2. 每个 segment 都必须完整闭合、输出以 } 结束，整章必须拆成多条，不能只有一条旁白；\n" +
+        "3. roles 里列出的每个角色都必须至少在一条 segment 的 speaker 中出现；\n" +
+        "4. 拿不准说话人时才归到「旁白」，但不要把整段对白并入旁白。";
 
     public async Task<SpeechScript> AnalyzeAsync(AnalysisRequest request, CancellationToken ct = default)
     {
@@ -78,28 +84,54 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
             throw new SpeechException(SpeechErrorKind.NotConfigured,
                 "还没有填写 AI 服务的地址、密钥或模型名，请到「设置 · 朗读」里填写。", "missing-ai-config");
 
-        string baseContent = BuildUserContent(request);
+        string baseContent = BuildUserContent(request, includeKnown: true);
+        // 重试不再带已知角色：实测把上一章的角色名写进提示词，会让模型在部分章节上把整章并成一条旁白
+        // 甚至输出不合法的 JSON（12-17 第 898 章必现）；去掉之后同一章正常分角色。
+        string retryBase = BuildUserContent(request, includeKnown: false);
+        SpeechException? lastFailure = null;
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            string userContent = attempt == 1 ? baseContent : baseContent + RetryHint;
-            string body = await SendAsync(userContent, ct).ConfigureAwait(false);
-            string content = ReadContent(body);
-            var wire = ParseWire(content);
-            var script = ToScript(wire, request.Text);
-            if (!LooksUnsegmented(script, request.Text)) return script;
+            string userContent = attempt == 1 ? baseContent : retryBase + RetryHint;
+            try
+            {
+                string body = await SendAsync(userContent, ct).ConfigureAwait(false);
+                string content = ReadContent(body);
+                var wire = ParseWire(content);
+                var script = ToScript(wire, request.Text);
+                if (!LooksUnsegmented(script, request.Text) && !LooksCollapsed(script, request.Text))
+                    return script;
+            }
+            catch (SpeechException ex) when (ex.Kind == SpeechErrorKind.Analysis)
+            {
+                // 模型偶尔返回不完整 / 无法解析的 JSON：与退化结果一样重试，不直接降级
+                lastFailure = ex;
+            }
         }
 
-        // 连续两次都只给旁白：按分析失败交给上层降级为旁白，且不写入缓存（下次还会重新分析）
+        // 多次尝试都不合格：按分析失败交给上层降级为旁白，且不写入缓存（下次还会重新分析）
         throw new SpeechException(SpeechErrorKind.Analysis,
-            "AI 没有区分出角色与旁白，已按旁白朗读。", "no-roles");
+            "AI 没有给出可用的分角色结果，已按旁白朗读。", lastFailure?.Detail ?? "no-roles");
     }
 
-    private static string BuildUserContent(AnalysisRequest request)
+    /// <summary>
+    /// 用户消息：已知角色 + 章节正文。
+    /// 「已知角色」只保留在正文里真的出现过的名字——原文里没有的名字不可能当说话人，
+    /// 而把上一章那些本章没出场的角色名（尤其是「女子」「清秀青年」这类泛称）交给模型，
+    /// 会让它把整章对白并进旁白、甚至输出缺括号的坏 JSON（12-17 BUG-15）。
+    /// </summary>
+    private static string BuildUserContent(AnalysisRequest request, bool includeKnown)
     {
-        string known = request.KnownRoles.Count == 0
-            ? "（暂无）"
-            : string.Join("、", request.KnownRoles);
+        string known = "（暂无）";
+        if (includeKnown && request.KnownRoles.Count > 0)
+        {
+            string[] present = request.KnownRoles
+                .Where(name => !string.IsNullOrWhiteSpace(name)
+                               && request.Text.Contains(name, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (present.Length > 0) known = string.Join("、", present);
+        }
         return $"已知角色：{known}\n\n章节正文：\n{request.Text}";
     }
 
@@ -152,10 +184,34 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         return HasQuotedDialogue(chapterText);
     }
 
+    /// <summary>
+    /// 结果是否「塌缩」成一条吞掉整章的旁白：正文明明有成对引号对白，却有一条旁白段覆盖了
+    /// 半章以上的正文。模型偶尔输出 roles 正常、segments 只有一条超长旁白加零星几句对白的结果：
+    /// JSON 合法、也不是「全是旁白」，旧校验会把它当成功写进缓存（12-17 BUG-15 里第 899 章的
+    /// 分析缓存就是这样：旁白 2 条，最长一条 3062 字 / 全章 3176 字，朗读时整章台词被旁白念一遍）。
+    /// 纯旁白章节（正文没有引号对白）不判塌缩。
+    /// </summary>
+    internal static bool LooksCollapsed(SpeechScript script, string chapterText)
+    {
+        if (!HasQuotedDialogue(chapterText)) return false;
+        int total = CountNonWhitespace(chapterText);
+        if (total == 0) return false;
+        return script.Segments.Any(s =>
+            s.Speaker == SpeechScript.NarratorSpeaker && CountNonWhitespace(s.Text) * 2 >= total);
+    }
+
     /// <summary>正文是否含成对的中文引号对白（“…” 或 「…」）。</summary>
     private static bool HasQuotedDialogue(string text)
         => (text.Contains('“') && text.Contains('”'))
            || (text.Contains('「') && text.Contains('」'));
+
+    private static int CountNonWhitespace(string text)
+    {
+        int count = 0;
+        foreach (char c in text)
+            if (!char.IsWhiteSpace(c)) count++;
+        return count;
+    }
 
     private string Endpoint()
     {

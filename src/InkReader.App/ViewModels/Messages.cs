@@ -8,8 +8,11 @@ public static class Messages
     /// <summary>在窗口底部显示一条提示消息。</summary>
     public sealed record Toast(string Text);
 
-    /// <summary>打开抽屉并切到指定的页签。</summary>
-    public sealed record OpenDrawer(DrawerTab Tab);
+    /// <summary>
+    /// 打开抽屉并切到指定的页签。<paramref name="SettingsPage"/> 是设置页签下要直达的二级面板：
+    /// 目前只有 <c>"voice"</c>（设置 · 朗读），为空时保持设置首页。
+    /// </summary>
+    public sealed record OpenDrawer(DrawerTab Tab, string? SettingsPage = null);
 
     /// <summary>显示确认框；用户点击确认后执行 OnOk。</summary>
     public sealed record Confirm(string Title, string Body, string OkText, Action OnOk);

@@ -21,27 +21,38 @@ public partial class TierChipVm(string id, string label) : ObservableObject
 }
 
 /// <summary>
-/// 就地展开的音色选择器：搜索 + 档位筛选 + 档位说明 + 固定高 240 的列表 + 试听（规范 v2.4 §3.8、v2.6 §3.11 B）。
+/// 就地展开的音色选择器：搜索 + 档位筛选 + 档位说明 + 固定高 240 的列表 + 试听
+/// （规范 v2.4 §3.8、v2.6 §3.11 B、v2.8 §3.13）。
 ///
 /// 朗读页签的角色行与「设置 · 朗读」的默认音色行共用这一份，两处的差别只有
 /// 「选中之后做什么」——由 <see cref="Open"/> 的回调注入，组件本身不认识角色与设置。
+/// 目录按需读取（<see cref="Func{VoiceCatalog}"/>）：切换平台或豆包目录拉取完成后，
+/// 下一次展开 / 刷新就拿到当前目录。多档平台才显示档位胶囊；单档平台只保留档位说明行。
 /// </summary>
 public partial class VoicePickerViewModel : ObservableObject
 {
-    private readonly VoiceCatalog _catalog;
+    private readonly Func<VoiceCatalog> _catalogProvider;
     private Action<string>? _onSelect;
     private Action<string>? _onTrial;
     private string? _currentVoiceId;
     private string _selectedTierId = TierChipVm.AllId;
 
-    public VoicePickerViewModel(VoiceCatalog catalog) => _catalog = catalog;
+    public VoicePickerViewModel(VoiceCatalog catalog) : this(() => catalog) { }
+
+    public VoicePickerViewModel(Func<VoiceCatalog> catalogProvider) => _catalogProvider = catalogProvider;
+
+    private VoiceCatalog Catalog => _catalogProvider();
 
     public ObservableCollection<VoiceOptionVm> Options { get; } = [];
 
-    /// <summary>档位筛选胶囊：全部 / 2.0 / 1.0 / 大模型 / 精品。没有档位概念的平台为空。</summary>
+    /// <summary>档位筛选胶囊：全部 / 2.0 / 1.0 / 大模型 / 精品。没有档位概念或只有一档的平台为空。</summary>
     public ObservableCollection<TierChipVm> TierChips { get; } = [];
 
-    public bool HasTierFilter => _catalog.HasTiers && TierChips.Count > 0;
+    /// <summary>胶囊行是否出现：只有 2 个及以上档位才需要选（豆包单档整行不出现）。</summary>
+    public bool HasTierFilter => Catalog.HasTierSelector && TierChips.Count > 0;
+
+    /// <summary>档位说明行是否出现：有档位定义的平台始终显示（多档与单档都有），与胶囊行分开控制。</summary>
+    public bool ShowTierSummary => IsOpen && Catalog.HasTiers;
 
     /// <summary>当前筛选的档位 Id，或「全部」。</summary>
     public string SelectedTierId => _selectedTierId;
@@ -54,27 +65,36 @@ public partial class VoicePickerViewModel : ObservableObject
 
     partial void OnFilterChanged(string value) => Refresh();
 
-    /// <summary>档位说明行：单档「档位全名 · N 个音色 · 单价」；全部「全部档位 · N 个音色 · 按音色所属档位计费」。</summary>
+    /// <summary>
+    /// 档位说明行：多档单档「档位全名 · N 个音色 · 单价」；多档全部「全部档位 · N 个音色 · 按音色所属档位计费」；
+    /// 单档平台（豆包 3.0）固定为「豆包 3.0 · N 个音色 · 约 1.47 元/万字符」。
+    /// </summary>
     public string TierSummary
     {
         get
         {
-            if (!_catalog.HasTiers) return string.Empty;
+            var catalog = Catalog;
+            if (!catalog.HasTiers) return string.Empty;
+            if (!catalog.HasTierSelector)
+            {
+                var only = catalog.Tiers[0];
+                return only.PickerSummary(catalog.VoicesIn(only.Id).Count);
+            }
             if (_selectedTierId == TierChipVm.AllId)
-                return $"全部档位 · {_catalog.Voices.Count} 个音色 · 按音色所属档位计费";
-            return _catalog.FindTier(_selectedTierId) is { } tier
-                ? tier.PickerSummary(_catalog.VoicesIn(tier.Id).Count)
+                return $"全部档位 · {catalog.Voices.Count} 个音色 · 按音色所属档位计费";
+            return catalog.FindTier(_selectedTierId) is { } tier
+                ? tier.PickerSummary(catalog.VoicesIn(tier.Id).Count)
                 : string.Empty;
         }
     }
 
     public bool IsEmpty => IsOpen && Options.Count == 0;
 
-    /// <summary>空态文案：全部档位下是「没有匹配的音色」，单档下是「本档位没有匹配的音色」。</summary>
+    /// <summary>空态文案：全部档位（含单档平台）下是「没有匹配的音色」，多档的单档下是「本档位没有匹配的音色」。</summary>
     public string EmptyText => _selectedTierId == TierChipVm.AllId ? "没有匹配的音色" : "本档位没有匹配的音色";
 
-    /// <summary>单档没有结果时给一个「在全部档位里搜」的按钮。</summary>
-    public bool CanSearchAllTiers => IsEmpty && _selectedTierId != TierChipVm.AllId;
+    /// <summary>单档没有结果时给一个「在全部档位里搜」的按钮；单档平台没有这个按钮。</summary>
+    public bool CanSearchAllTiers => IsEmpty && Catalog.HasTierSelector && _selectedTierId != TierChipVm.AllId;
 
     /// <summary>
     /// 展开时调用：记住当前音色、接上选中 / 试听的回调，并清掉上次留下的筛选。
@@ -87,16 +107,19 @@ public partial class VoicePickerViewModel : ObservableObject
         Action<string> onTrial,
         string? currentTierId = null)
     {
+        var catalog = Catalog;
         IsOpen = true;
         _onSelect = onSelect;
         _onTrial = onTrial;
         _currentVoiceId = currentVoiceId;
-        _selectedTierId = _catalog.HasTiers
-            ? _catalog.TierOf(currentVoiceId)?.Id ?? _catalog.ResolveTierId(currentTierId)
+        // 单档平台内部一律用「全部」，不建胶囊；多档平台默认停在当前音色所在档
+        _selectedTierId = catalog.HasTierSelector
+            ? catalog.TierOf(currentVoiceId)?.Id ?? catalog.ResolveTierId(currentTierId)
             : TierChipVm.AllId;
         BuildTierChips();
         Filter = string.Empty;   // 值没变时生成器不回调 OnFilterChanged，所以下面统一重算
         Refresh();
+        OnPropertyChanged(nameof(ShowTierSummary));
     }
 
     /// <summary>收起：断开回调并清空列表，避免收起后还留着上一次的选中项。</summary>
@@ -109,17 +132,35 @@ public partial class VoicePickerViewModel : ObservableObject
         TierChips.Clear();
         _selectedTierId = TierChipVm.AllId;
         Filter = string.Empty;
-        OnPropertyChanged(nameof(HasTierFilter));
-        OnPropertyChanged(nameof(IsEmpty));
-        OnPropertyChanged(nameof(EmptyText));
-        OnPropertyChanged(nameof(CanSearchAllTiers));
-        OnPropertyChanged(nameof(TierSummary));
+        NotifyDerived();
     }
 
     /// <summary>当前音色变了（别处改了音色），只重画列表里的「当前」标记。</summary>
     public void SetCurrent(string? voiceId)
     {
         _currentVoiceId = voiceId;
+        Refresh();
+    }
+
+    /// <summary>
+    /// 目录变了（切换平台、豆包目录拉取完成）：展开中时按新目录重建胶囊与列表；
+    /// 收起时只刷新派生属性，下次展开会读到新目录。
+    /// </summary>
+    public void OnCatalogChanged()
+    {
+        if (!IsOpen)
+        {
+            NotifyDerived();
+            return;
+        }
+        var catalog = Catalog;
+        if (!catalog.HasTierSelector || catalog.FindTier(_selectedTierId) is null)
+        {
+            _selectedTierId = catalog.HasTierSelector
+                ? catalog.TierOf(_currentVoiceId)?.Id ?? catalog.ResolveTierId(null)
+                : TierChipVm.AllId;
+        }
+        BuildTierChips();
         Refresh();
     }
 
@@ -160,10 +201,11 @@ public partial class VoicePickerViewModel : ObservableObject
     private void BuildTierChips()
     {
         TierChips.Clear();
-        if (_catalog.HasTiers)
+        var catalog = Catalog;
+        if (catalog.HasTierSelector)
         {
             TierChips.Add(new TierChipVm(TierChipVm.AllId, "全部"));
-            foreach (var tier in _catalog.Tiers)
+            foreach (var tier in catalog.Tiers)
                 TierChips.Add(new TierChipVm(tier.Id, tier.ShortName));
             foreach (var chip in TierChips) chip.IsSelected = chip.Id == _selectedTierId;
         }
@@ -173,30 +215,38 @@ public partial class VoicePickerViewModel : ObservableObject
     private void Refresh()
     {
         Options.Clear();
+        var catalog = Catalog;
         if (IsOpen)
         {
             string filter = Filter.Trim();
-            bool all = !_catalog.HasTiers || _selectedTierId == TierChipVm.AllId;
-            var voices = all ? _catalog.Voices : _catalog.VoicesIn(_selectedTierId);
+            bool all = !catalog.HasTierSelector || _selectedTierId == TierChipVm.AllId;
+            var voices = all ? catalog.Voices : catalog.VoicesIn(_selectedTierId);
             foreach (var voice in voices)
             {
-                if (filter.Length > 0 && !Matches(voice, filter)) continue;
+                if (filter.Length > 0 && !Matches(catalog, voice, filter)) continue;
                 Options.Add(new VoiceOptionVm(
                     voice.Id,
                     voice.Name,
-                    _catalog.DescriptionIn(voice, showTier: all && _catalog.HasTiers),
+                    catalog.DescriptionIn(voice, showTier: all && catalog.HasTierSelector),
                     voice.Id == _currentVoiceId));
             }
         }
+        NotifyDerived();
+    }
+
+    private void NotifyDerived()
+    {
+        OnPropertyChanged(nameof(HasTierFilter));
+        OnPropertyChanged(nameof(ShowTierSummary));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(EmptyText));
         OnPropertyChanged(nameof(CanSearchAllTiers));
         OnPropertyChanged(nameof(TierSummary));
     }
 
-    /// <summary>在当前筛选内搜：名称 + 元信息 + 档位短名（选「全部」即跨档搜）。</summary>
-    private bool Matches(VoiceInfo voice, string filter)
+    /// <summary>在当前筛选内搜：名称 + 元信息 + 档位短名（选「全部」即跨档搜；单档平台没有档位短名可搜）。</summary>
+    private static bool Matches(VoiceCatalog catalog, VoiceInfo voice, string filter)
         => voice.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
            || voice.Description.Contains(filter, StringComparison.OrdinalIgnoreCase)
-           || (_catalog.TierOf(voice.Id)?.ShortName.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
+           || (catalog.TierOf(voice.Id)?.ShortName.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
 }

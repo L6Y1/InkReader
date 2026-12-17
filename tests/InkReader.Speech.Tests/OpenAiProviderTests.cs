@@ -173,7 +173,7 @@ public class OpenAiProviderTests
     }
 
     [Fact]
-    public async Task 连续两次全标成旁白时按分析失败抛出且不返回坏结果()
+    public async Task 连续三次全标成旁白时按分析失败抛出且不返回坏结果()
     {
         string lazy = """
             {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\\n「你当真以为，那封信是我写的？」林晚说。\"}]}"}}]}
@@ -184,7 +184,93 @@ public class OpenAiProviderTests
             Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, [])));
 
         Assert.Equal(SpeechErrorKind.Analysis, ex.Kind);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task 已知角色只保留本章正文里出现过的名字()
+    {
+        var handler = new StubHandler((_, _) => StubHandler.Json("""
+            {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"},{\"speaker\":\"旁白\",\"text\":\"林晚说。\"},{\"speaker\":\"旁白\",\"text\":\"「我不知道你在说什么。」沈知白答。\"}]}"}}]}
+            """));
+
+        await Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, ["林晚", "周伯", "女子"]));
+
+        var request = Assert.Single(handler.Requests);
+        using var body = System.Text.Json.JsonDocument.Parse(request.Body);
+        string user = body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        Assert.Contains("林晚", user);
+        Assert.DoesNotContain("周伯", user);
+        Assert.DoesNotContain("女子", user);
+    }
+
+    [Fact]
+    public async Task 返回内容不是JSON时重试且重试不再带已知角色()
+    {
+        int calls = 0;
+        var handler = new StubHandler((_, _) => calls++ == 0
+            ? StubHandler.Json("""{"choices":[{"message":{"content":"抱歉，我无法完成这个任务。"}}]}""")
+            : StubHandler.Json("""
+                {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"},{\"speaker\":\"旁白\",\"text\":\"林晚说。\"},{\"speaker\":\"旁白\",\"text\":\"「我不知道你在说什么。」沈知白答。\"}]}"}}]}
+                """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, ["林晚"]));
+
         Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains(script.Segments, s => s.Speaker == "林晚");
+
+        string UserOf(int index)
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(handler.Requests[index].Body);
+            return body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        }
+
+        Assert.Contains("已知角色：林晚", UserOf(0));
+        string retryUser = UserOf(1);
+        Assert.Contains("已知角色：（暂无）", retryUser);
+        Assert.DoesNotContain("林晚", retryUser.Split("章节正文：")[0]);
+        Assert.Contains("上一次输出把所有对白都标成了旁白", retryUser);
+    }
+
+    [Fact]
+    public async Task 单条旁白吞掉整章的塌缩结果按退化重试()
+    {
+        int calls = 0;
+        var handler = new StubHandler((_, _) => calls++ == 0
+            ? StubHandler.Json("""
+                {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"},{\"name\":\"沈知白\",\"gender\":\"男\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\\n「你当真以为，那封信是我写的？」林晚说。\\n「我不知道你在说什么。」沈知白答。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"}]}"}}]}
+                """)
+            : StubHandler.Json("""
+                {"choices":[{"message":{"content":"{\"roles\":[{\"name\":\"林晚\",\"gender\":\"女\"},{\"name\":\"沈知白\",\"gender\":\"男\"}],\"segments\":[{\"speaker\":\"旁白\",\"text\":\"江面上的雾是半夜起的。\"},{\"speaker\":\"林晚\",\"text\":\"你当真以为，那封信是我写的？\"},{\"speaker\":\"旁白\",\"text\":\"林晚说。\"},{\"speaker\":\"沈知白\",\"text\":\"「我不知道你在说什么。」\"},{\"speaker\":\"旁白\",\"text\":\"沈知白答。\"}]}"}}]}
+                """));
+
+        var script = await Provider(handler).AnalyzeAsync(new AnalysisRequest(Chapter, []));
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(2, script.Segments.Count(s => s.Speaker != SpeechScript.NarratorSpeaker));
+    }
+
+    [Fact]
+    public void 塌缩判定只针对含引号对白的章节()
+    {
+        const string text = "江面上的雾是半夜起的。\n「你当真以为，那封信是我写的？」林晚说。";
+        var collapsed = new SpeechScript(
+            [new SpeechRole("林晚", RoleGender.Female)],
+            [
+                new SpeechSegment(SpeechScript.NarratorSpeaker, text, 0),
+                new SpeechSegment("林晚", "你当真以为，那封信是我写的？", 12),
+            ]);
+        var good = new SpeechScript(
+            [new SpeechRole("林晚", RoleGender.Female)],
+            [
+                new SpeechSegment(SpeechScript.NarratorSpeaker, "江面上的雾是半夜起的。", 0),
+                new SpeechSegment("林晚", "你当真以为，那封信是我写的？", 12),
+                new SpeechSegment(SpeechScript.NarratorSpeaker, "林晚说。", 27),
+            ]);
+
+        Assert.True(OpenAiCompatibleAnalysisProvider.LooksCollapsed(collapsed, text));
+        Assert.False(OpenAiCompatibleAnalysisProvider.LooksCollapsed(good, text));
+        Assert.False(OpenAiCompatibleAnalysisProvider.LooksCollapsed(collapsed, "江面上的雾是半夜起的。他抬头看了看天色。"));
     }
 
     [Fact]
