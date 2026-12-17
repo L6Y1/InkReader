@@ -121,7 +121,7 @@ public class DoubaoProviderTests
         using var body = JsonDocument.Parse(handler.Requests[1].Body);
         var root = body.RootElement;
         var voice = root.GetProperty("voice_settings");
-        Assert.Equal(1, voice.EnumerateObject().Count());                    // 只有 speed
+        Assert.Single(voice.EnumerateObject());                              // 只有 speed
         Assert.False(voice.TryGetProperty("instructions", out _));
         Assert.False(root.GetProperty("enable_inline_tag").GetBoolean());
         Assert.False(root.TryGetProperty("emotion", out _));

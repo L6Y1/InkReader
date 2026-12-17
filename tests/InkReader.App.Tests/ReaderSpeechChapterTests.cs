@@ -1,9 +1,12 @@
+using System.Net;
 using System.Text;
+using System.Text.Json;
 using InkReader.App.Services;
 using InkReader.App.Services.Speech;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
 using InkReader.Speech;
+using InkReader.Speech.Analysis;
 
 namespace InkReader.App.Tests;
 
@@ -453,6 +456,92 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         await reader.RemoveFixedRoleAsync("林晚");               // 删除固定：从固定表移除
         Assert.Empty(await SavedAsync());
 
+        await reader.ToggleTtsCommand.ExecuteAsync(null);
+    }
+
+    /// <summary>
+    /// 换章分析的真实提供器桩：按用户消息里的正文区分章节，记录每次请求的用户消息，返回给定 content。
+    /// </summary>
+    private sealed class StubAnalysisHttp(Func<string, string> respond) : HttpMessageHandler
+    {
+        private readonly object _lock = new();
+        private readonly List<string> _users = [];
+
+        public IReadOnlyList<string> Users
+        {
+            get { lock (_lock) return _users.ToArray(); }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            string user;
+            using (var document = JsonDocument.Parse(body))
+                user = document.RootElement.GetProperty("messages")[1].GetProperty("content").GetString() ?? string.Empty;
+            lock (_lock) _users.Add(user);
+            string payload = JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { content = respond(user) } } },
+            });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    /// <summary>
+    /// BUG-15 回归：从章末起读时，下一章的分析解析失败一次（模型输出不是 JSON）——
+    /// 旧实现不重试、直接静默降级成整章旁白，角色面板只有旁白；
+    /// 修复后重试一次得到正常分角色结果，下一章角色照常出现在面板里、按角色音色朗读。
+    /// </summary>
+    [Fact]
+    public async Task 从章末角色句起读时下一章分析失败一次仍分析出角色()
+    {
+        const string ch1Json = """{"roles":[{"name":"林晚","gender":"女","age":"青年"}],"segments":[{"speaker":"旁白","text":"第一章旁白句。"},{"speaker":"林晚","text":"林晚第一章对白。"}]}""";
+        const string ch2Bad = "抱歉，我无法完成这个任务。";
+        const string ch2Json = """{"roles":[{"name":"林晚","gender":"女","age":"青年"}],"segments":[{"speaker":"旁白","text":"第二章旁白句。"},{"speaker":"林晚","text":"林晚第二章对白。"}]}""";
+        int ch2Calls = 0;
+        var http = new StubAnalysisHttp(user => user.Contains("第二章旁白句", StringComparison.Ordinal)
+            ? (Interlocked.Increment(ref ch2Calls) == 1 ? ch2Bad : ch2Json)
+            : ch1Json);
+        var analysis = new OpenAiCompatibleAnalysisProvider(
+            new OpenAiCompatibleOptions("https://example.com/v1", "sk-test", "test-model"), new HttpClient(http));
+
+        var tts = new RecordingTts();
+        var player = new ManualPlayer();
+        var store = _host.CreateStore();
+        var values = await store.LoadAsync();
+        var speech = new SpeechSettingsStore(store, _host.Library,
+            () => new SpeechServices(tts, analysis, new MemoryCache()));
+        speech.Load(values);
+        await speech.SetTencentSecretAsync("secret-id", "secret-key");
+        await speech.SetModeAsync(TtsReadMode.Cloud);
+        var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, speech);
+        var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, speech, player);
+        string path = Path.Combine(_host.Dir, "换章书.txt");
+        File.WriteAllText(path, RoleBook, new UTF8Encoding(false));
+        await reader.OpenBookAsync(path);
+        await reader.SetPagerSpecAsync(TestHost.Spec());
+
+        var page = reader.CurrentPage!;
+        int index = page.Slice.Text.IndexOf(Ch1Role, StringComparison.Ordinal);
+        Assert.True(index >= 0, "第一页应包含第一章林晚对白：" + page.Slice.Text);
+
+        await reader.StartSpeechFromAsync(page.GlobalOffset + index);
+        await player.WaitPlayedAsync(1);
+        Assert.Equal(Ch1Role, player.Played[^1]);
+
+        player.Release();
+        await player.WaitPlayedAsync(2);
+        Assert.Equal(Ch2Narr, player.Played[^1]);
+        player.Release();
+        await player.WaitPlayedAsync(3);
+        Assert.Equal(Ch2Role, player.Played[^1]);
+
+        // 第一章 1 次 + 第二章失败重试 1 次 = 3 次分析请求
+        Assert.Equal(3, http.Users.Count);
+        Assert.Contains(reader.Speech.TempGroup.Present, r => r.Speaker == "林晚");
         await reader.ToggleTtsCommand.ExecuteAsync(null);
     }
 

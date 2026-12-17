@@ -175,7 +175,7 @@ public class SpeechEmotionTests
         var provider = Provider(handler);
         var script = await provider.AnalyzeAsync(new AnalysisRequest(Chapter, []));
 
-        Assert.StartsWith("openai-compatible:v5:", provider.Id);
+        Assert.StartsWith("openai-compatible:v6:", provider.Id);
         Assert.Equal(SpeechEmotion.Unspecified, script.Segments[0].Emotion);
         Assert.Equal(100, script.Segments[0].EmotionIntensity);
         Assert.Equal(SpeechEmotion.Angry, script.Segments[1].Emotion);
@@ -274,7 +274,7 @@ public class SpeechEmotionTests
     public async Task 分析缓存往返保留情感且分析版本升级后重新分析()
     {
         var cache = new MemoryCache();
-        var first = new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v5:test-model");
+        var first = new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v6:test-model");
         var services = new SpeechServices(new FakeTts(), first, cache);
 
         var script1 = await services.GetScriptAsync(Chapter, []);
@@ -283,7 +283,7 @@ public class SpeechEmotionTests
         Assert.Equal(150, script1.Segments[1].EmotionIntensity);
 
         // 第二次（新服务实例、同一个缓存）：分析命中缓存，情感字段读回一致
-        var second = new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v5:test-model");
+        var second = new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v6:test-model");
         var services2 = new SpeechServices(new FakeTts(), second, cache);
         var script2 = await services2.GetScriptAsync(Chapter, []);
 
@@ -294,8 +294,8 @@ public class SpeechEmotionTests
         Assert.Equal(60, script2.Segments[2].EmotionIntensity);
         Assert.Equal(SpeechEmotion.Unspecified, script2.Segments[0].Emotion);
 
-        // 分析版本升级（v5 → v6）：缓存键变化，重新分析一次
-        var upgraded = new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v6:test-model");
+        // 分析版本升级（v6 → v7）：缓存键变化，重新分析一次
+        var upgraded = new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v7:test-model");
         var services3 = new SpeechServices(new FakeTts(), upgraded, cache);
         await services3.GetScriptAsync(Chapter, []);
         Assert.Equal(1, upgraded.Calls);
@@ -306,10 +306,10 @@ public class SpeechEmotionTests
     {
         var cache = new MemoryCache();
         var services = new SpeechServices(new FakeTts(),
-            new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v5:test-model"), cache);
+            new FakeAnalysis(ScriptWithDialogueEmotion(), "openai-compatible:v6:test-model"), cache);
 
         // 模拟同版本下早先写入、没有 Emotion 字段的分析缓存
-        const string key = "analysis|openai-compatible:v5:test-model|" + Chapter;
+        const string key = "analysis|openai-compatible:v6:test-model|" + Chapter;
         cache.Analysis[key] = """
             {"Roles":[{"Name":"林晚","Gender":2,"AgeGroup":"青年"}],"Segments":[{"Speaker":"旁白","Text":"雾起了。","ChapterOffset":0},{"Speaker":"林晚","Text":"你竟然骗我！","ChapterOffset":4}]}
             """;
