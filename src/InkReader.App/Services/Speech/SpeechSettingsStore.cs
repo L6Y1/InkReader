@@ -205,6 +205,13 @@ public sealed class SpeechSettingsStore
 
     public void Load(SettingsStore.Values values)
     {
+        // 启动时设置读入晚于阅读页 / 设置面板的创建：读入后要对比前后值补发事件，
+        // 否则依赖事件的视图模型（如朗读页签的「朗读方式」状态行）会停在缺省值。
+        TtsReadMode oldMode = Mode;
+        string oldProvider = _providerId;
+        string oldTier = TierId;
+        IReadOnlyList<VoiceInfo> oldVoices = Catalog.Voices;
+
         Mode = string.Equals(values.TtsMode, "cloud", StringComparison.OrdinalIgnoreCase)
             ? TtsReadMode.Cloud
             : TtsReadMode.System;
@@ -233,6 +240,14 @@ public sealed class SpeechSettingsStore
 
         _directory.Load(values.DoubaoVoicesCache, HasVolcKeys);
         RebuildDoubaoCatalog();
+
+        bool providerChanged = !string.Equals(_providerId, oldProvider, StringComparison.Ordinal);
+        bool catalogChanged = providerChanged || !oldVoices.SequenceEqual(Catalog.Voices);
+        bool tierChanged = !string.Equals(TierId, oldTier, StringComparison.Ordinal);
+        if (Mode != oldMode) ModeChanged?.Invoke(this, EventArgs.Empty);
+        if (catalogChanged) CatalogChanged?.Invoke(this, EventArgs.Empty);
+        if (providerChanged) ProviderChanged?.Invoke(this, EventArgs.Empty);
+        if (tierChanged) TierChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task SetModeAsync(TtsReadMode mode)

@@ -142,8 +142,10 @@ public sealed class ReaderSpeechDoubaoTests : IDisposable
         Assert.False(reader.SpeechErrorCanRetry);
         Assert.Equal(0, calls[0]);
 
-        reader.OpenSettingsCommand.Execute(null);
+        reader.OpenVoiceSettingsCommand.Execute(null);
         Assert.Equal(new Messages.OpenDrawer(DrawerTab.Settings, "voice"), _host.Drawers.Last());
+        reader.OpenSettingsCommand.Execute(null);
+        Assert.Equal(new Messages.OpenDrawer(DrawerTab.Settings), _host.Drawers.Last());
     }
 
     [Fact]
@@ -258,6 +260,12 @@ public sealed class ReaderSpeechDoubaoTests : IDisposable
         Assert.Equal(2, fetches);
 
         // 从设置首页点「朗读」也会触发同样的自动检查；切页签会回到设置首页
+        shell.OpenDrawer(DrawerTab.Settings, "voice");
+        Assert.True(shell.Settings.IsVoiceOpen);
+        // 顶栏齿轮（不带 settingsPage）：即使已在设置 · 朗读二级，也回到设置首页
+        shell.OpenDrawer(DrawerTab.Settings);
+        Assert.True(shell.Settings.IsHomeOpen);
+        Assert.False(shell.Settings.IsVoiceOpen);
         shell.OpenDrawer(DrawerTab.Settings, "voice");
         Assert.True(shell.Settings.IsVoiceOpen);
         shell.OpenDrawer(DrawerTab.Toc);

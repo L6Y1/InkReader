@@ -585,17 +585,20 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         lines.Add($"⑪ 角色行(目录空): 进子页={Reader.Speech.IsPickingVoice} 列表页={panel.SpeechHomeScroll.Visibility} "
                   + $"toast=「{_shell.ToastMessage}」 {(roleToastOk ? "OK" : "FAIL")}");
 
-        // ⑫ 「打开设置」直达「设置 · 朗读」二级面板（携 settingsPage = voice）
+        // ⑫ 顶栏齿轮打开设置首页；朗读页签「打开设置」直达「设置 · 朗读」二级面板（携 settingsPage = voice）
         Reader.OpenSettingsCommand.Execute(null);
+        await Task.Delay(400);
+        bool gearHomeOk = _shell.IsSettingsTab && Settings.IsHomeOpen && !Settings.IsVoiceOpen;
+        Reader.OpenVoiceSettingsCommand.Execute(null);
         await Task.Delay(500);
         var subVoice = Drawer.PanelSetHost.SubVoice;
-        bool openSettingsOk = _shell.IsSettingsTab && Settings.IsVoiceOpen
-                              && Settings.VoicePanel is { IsDoubaoProvider: true }
-                              && subVoice.DoubaoCredentials.Visibility == Visibility.Visible
-                              && subVoice.DoubaoDirectoryCard.Visibility == Visibility.Visible;
-        lines.Add($"⑫ 打开设置: 设置页签={_shell.IsSettingsTab} 朗读二级={Settings.IsVoiceOpen} "
+        bool voiceDirectOk = _shell.IsSettingsTab && Settings.IsVoiceOpen
+                             && Settings.VoicePanel is { IsDoubaoProvider: true }
+                             && subVoice.DoubaoCredentials.Visibility == Visibility.Visible
+                             && subVoice.DoubaoDirectoryCard.Visibility == Visibility.Visible;
+        lines.Add($"⑫ 打开设置: 顶栏齿轮首页={gearHomeOk} 设置页签={_shell.IsSettingsTab} 朗读二级={Settings.IsVoiceOpen} "
                   + $"豆包平台={Settings.VoicePanel?.IsDoubaoProvider} 凭据区={subVoice.DoubaoCredentials.Visibility} "
-                  + $"目录卡={subVoice.DoubaoDirectoryCard.Visibility} {(openSettingsOk ? "OK" : "FAIL")}");
+                  + $"目录卡={subVoice.DoubaoDirectoryCard.Visibility} {(gearHomeOk && voiceDirectOk ? "OK" : "FAIL")}");
 
         Settings.BackToHomeCommand.Execute(null);
         _shell.CloseDrawer();

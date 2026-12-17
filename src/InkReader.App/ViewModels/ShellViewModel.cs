@@ -207,8 +207,14 @@ public partial class ShellViewModel : ObservableObject
             _tab = next;
             Settings.CloseSubPage();
         }
-        if (_tab == DrawerTab.Settings && string.Equals(settingsPage, "voice", StringComparison.Ordinal))
-            Settings.OpenVoicePanel();
+        // 显式进入设置且未指定二级面板（如顶栏齿轮）一律回到设置首页；只有 settingsPage = voice 才直达朗读二级。
+        if (_tab == DrawerTab.Settings)
+        {
+            if (string.Equals(settingsPage, "voice", StringComparison.Ordinal))
+                Settings.OpenVoicePanel();
+            else
+                Settings.CloseSubPage();
+        }
         NotifyTabs();
         IsDrawerOpen = true;
     }

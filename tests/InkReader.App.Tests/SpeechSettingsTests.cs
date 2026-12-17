@@ -75,6 +75,39 @@ public sealed class SpeechSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task 读入设置时按前后差异补发变更通知且重复读入不重复通知()
+    {
+        var store = _host.CreateStore();
+        await store.SaveAsync(SettingsStore.KeyTtsMode, "cloud");
+        await store.SaveAsync(SettingsStore.KeyTtsProvider, DoubaoVoiceCatalog.ProviderId);
+        var values = await store.LoadAsync();
+
+        // 构造时是缺省值（系统朗读、腾讯云），模拟阅读页 / 设置面板先建好、设置后读入
+        var speech = new SpeechSettingsStore(store, _host.Library);
+        int mode = 0, provider = 0, catalog = 0, tier = 0;
+        speech.ModeChanged += (_, _) => mode++;
+        speech.ProviderChanged += (_, _) => provider++;
+        speech.CatalogChanged += (_, _) => catalog++;
+        speech.TierChanged += (_, _) => tier++;
+
+        speech.Load(values);
+
+        Assert.Equal(TtsReadMode.Cloud, speech.Mode);
+        Assert.True(speech.IsDoubaoProvider);
+        Assert.Equal(1, mode);
+        Assert.Equal(1, provider);
+        Assert.Equal(1, catalog);
+        Assert.Equal(1, tier);
+
+        // 同一份设置再读一次：值没变，不重复通知
+        speech.Load(values);
+        Assert.Equal(1, mode);
+        Assert.Equal(1, provider);
+        Assert.Equal(1, catalog);
+        Assert.Equal(1, tier);
+    }
+
+    [Fact]
     public async Task 重复设置同一种方式不重复通知()
     {
         var (speech, _) = await CreateAsync();

@@ -1462,9 +1462,13 @@ public partial class ReaderViewModel : ObservableObject
     [RelayCommand]
     private void OpenSearch() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Search));
 
-    /// <summary>打开设置并直达「朗读」二级面板（错误提示条与常驻目录提示条的「打开设置」）。</summary>
+    /// <summary>顶栏齿轮：打开设置页签首页。</summary>
     [RelayCommand]
-    private void OpenSettings() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Settings, "voice"));
+    private void OpenSettings() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Settings));
+
+    /// <summary>朗读页签提示条的「打开设置」：打开设置并直达「朗读」二级面板。</summary>
+    [RelayCommand]
+    private void OpenVoiceSettings() => _messenger.Send(new Messages.OpenDrawer(DrawerTab.Settings, "voice"));
 
     // ---- 返回书架 ----
 

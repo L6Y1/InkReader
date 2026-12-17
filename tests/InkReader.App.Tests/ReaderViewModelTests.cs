@@ -419,6 +419,19 @@ public sealed class ReaderViewModelTests : IDisposable
         Assert.Equal(
             new[] { DrawerTab.Bookmarks, DrawerTab.Search, DrawerTab.Settings },
             _host.Drawers.Select(d => d.Tab).ToArray());
+        // 顶栏设置按钮打开设置页签首页，不带二级面板参数
+        Assert.All(_host.Drawers, d => Assert.Null(d.SettingsPage));
+    }
+
+    [Fact]
+    public async Task OpenVoiceSettingsCommand_RequestsSettingsVoicePage()
+    {
+        var vm = await CreateAsync();
+        await OpenSmallAsync(vm, _host.WriteBook("书"));
+
+        vm.OpenVoiceSettingsCommand.Execute(null);
+
+        Assert.Equal(new Messages.OpenDrawer(DrawerTab.Settings, "voice"), _host.Drawers.Last());
     }
 
     [Fact]
