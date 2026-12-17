@@ -47,7 +47,7 @@ public partial class ShellViewModel : ObservableObject
             _ = Shelf.RefreshAsync();
         });
         _messenger.Register<Messages.BackToShelf>(this, (_, _) => _ = CloseReaderAsync());
-        _messenger.Register<Messages.OpenDrawer>(this, (_, message) => OpenDrawer(message.Tab));
+        _messenger.Register<Messages.OpenDrawer>(this, (_, message) => OpenDrawer(message.Tab, message.SettingsPage));
         _messenger.Register<Messages.Confirm>(this, (_, message) => AskConfirm(
             message.Title, message.Body, message.OkText, message.OnOk));
     }
@@ -196,14 +196,19 @@ public partial class ShellViewModel : ObservableObject
 
     private bool _syncingTabs;
 
-    /// <summary>展开抽屉并切到指定的页签；不指定页签时保留当前的页签。</summary>
-    public void OpenDrawer(DrawerTab? tab = null)
+    /// <summary>
+    /// 展开抽屉并切到指定的页签；不指定页签时保留当前的页签。
+    /// <paramref name="settingsPage"/> 为 <c>"voice"</c> 时直达设置 · 朗读二级面板（朗读页签的「打开设置」）。
+    /// </summary>
+    public void OpenDrawer(DrawerTab? tab = null, string? settingsPage = null)
     {
         if (tab is { } next && next != _tab)
         {
             _tab = next;
             Settings.CloseSubPage();
         }
+        if (_tab == DrawerTab.Settings && string.Equals(settingsPage, "voice", StringComparison.Ordinal))
+            Settings.OpenVoicePanel();
         NotifyTabs();
         IsDrawerOpen = true;
     }

@@ -324,11 +324,17 @@ public partial class SettingsViewModel : ObservableObject
 
     [RelayCommand] private void OpenTypography() => ShowPage(Page.Typography);
     [RelayCommand]
-    private void OpenVoice()
+    private void OpenVoice() => OpenVoicePanel();
+
+    /// <summary>
+    /// 打开设置 · 朗读二级面板（设置首页入口与朗读页签「打开设置」共用）：
+    /// 先刷新面板（朗读页签里可能刚改过音色），再触发豆包目录的自动检查（凭据齐全且缓存缺失 / 过期才拉取）。
+    /// </summary>
+    public void OpenVoicePanel()
     {
-        // 朗读页签里可能刚改过旁白音色：进面板前重新读一次，三行上的音色名不会是旧的
         VoicePanel?.Reload();
         ShowPage(Page.Voice);
+        _ = _speech?.EnsureDoubaoCatalogFreshAsync();
     }
 
     [RelayCommand] private void OpenTapZones() => ShowPage(Page.TapZones);

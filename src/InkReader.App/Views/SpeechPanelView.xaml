@@ -347,6 +347,22 @@
                     </StackPanel>
                 </Border>
 
+                <!-- 常驻目录提示条（规范 v2.8 §3.13）：豆包平台 + AI 分角色 + 音色目录未获取 -->
+                <Border x:Name="SpeechCatalogMissingBanner" Margin="6,0,6,10" CornerRadius="8" Padding="10,8"
+                        Background="{DynamicResource Ink.AccentSoft}"
+                        Visibility="{Binding ShowCatalogMissing, Converter={StaticResource Bool2Vis}}">
+                    <StackPanel>
+                        <TextBlock x:Name="SpeechCatalogMissingLabel" Text="{Binding CatalogMissingText}"
+                                   FontSize="11.5" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Ink.Text}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="SpeechCatalogSettingsButton" Content="打开设置"
+                                    Style="{StaticResource SoftButton}" FontSize="11.5"
+                                    Command="{Binding OpenSettingsCommand}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- 未开始：开始朗读 -->
                 <Button x:Name="SpeechStartButton" Margin="6,0,6,10"
                         Content="开始朗读" Command="{Binding ToggleTtsCommand}">

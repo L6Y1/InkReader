@@ -1,6 +1,6 @@
 # CHG-20261216-01 接入火山引擎豆包语音合成 Seed TTS 3.0
 
-状态：实现中
+状态：已完成
 
 ## 目标
 
@@ -289,3 +289,148 @@ AI 分角色朗读在腾讯云之外新增可选语音合成平台「火山引�
 - 3.0 只有流式接口，必须读到 `final` 才算完整音频；流中断按 `Network` 报错并允许重试；超时由 `HttpClient.Timeout` 兜底。
 - `VoiceCatalog` 允许空目录后，所有消费方（分配器、构建器、视图模型）都要能处理空目录；用空目录守卫测试与探针覆盖。
 - 豆包忽略情感但缓存键仍按有效情感区分（为后续情感支持保留正确性），同一句话不同情感的音频可能重复合成一次，属可接受成本。
+
+## 实现结果
+
+### 新增与改动
+
+| 位置 | 内容 |
+|---|---|
+| `src/InkReader.Speech/Doubao/DoubaoVoiceCatalog.cs` | 平台常量（`doubao-seed-tts-3.0` / 「火山引擎 · 豆包 3.0」/ 短名「豆包 3.0」）、单档 `3.0` 与计价说明、默认三项（擎苍 / 悬疑解说 / 温柔淑女）及缺失时按性别回落；`Create` 允许空目录 |
+| `src/InkReader.Speech/Doubao/DoubaoSeedTtsOptions.cs`、`DoubaoSpeechSpeed.cs` | 合成选项（默认 `voice.cn-beijing.volces.com`、`doubao-seed-tts-3.0`、mp3 / 24000 / 64000）；界面 −10～10 刻度映射 `voice_settings.speed`（`2^(刻度/10)`，`AwayFromZero` 保留两位：−10→0.50、0→1.00、+10→2.00） |
+| `src/InkReader.Speech/Doubao/DoubaoRequestBuilder.cs` | **对白情感的唯一扩展点**：virtual `BuildText`（本期原样）、`BuildVoiceSettings`（本期只写 `speed`）、`EnableInlineTag`（本期 `false`）、`BuildPayload` |
+| `src/InkReader.Speech/Doubao/DoubaoSeedTtsProvider.cs` | 单向流式合成：`POST /api/v3/text-to-speech/{voice_id}/streaming`、`X-Api-Key`、`X-Request-Id`；`StreamReader.ReadLineAsync` 逐行解析 JSONL（`ready` / `audio` base64 / `alignment` / `final` / `error`），音频片段按序解码拼接；只认 `final.is_final` 且 `reason = TTS_STREAM_FINAL_REASON_CLOSED` 为完整，缺 `final` 按 `Network` 报错；错误码按 `code / type / HTTP 状态` 映射到 `SpeechErrorKind`（文案以句号结尾，不泄露密钥） |
+| `src/InkReader.Speech/Doubao/VolcOpenApiSigner.cs` | OpenAPI HMAC-SHA256 V4 签名（`X-Date`、`X-Content-Sha256`、`Authorization`；生产签 `host;x-content-sha256;x-date`，密钥派生用原始字节）；计时器可注入，用官方计费接口固定向量锁回归 |
+| `src/InkReader.Speech/Doubao/VolcSpeakerClient.cs` | `ListSpeakers`（`Version=2025-05-20`、`speech_saas_prod` / `cn-beijing`、`ResourceIDs=["seed-tts-3.0"]`、`Limit=100`、从 1 翻页至 `Total` / 空页，50 页上限）；本地筛选 `Languages` 含精确 `zh` 且 `Categories` 命中「有声阅读 / 通用场景 / 角色扮演」；排序 有声阅读 → 通用场景 → 角色扮演（同场景保留接口顺序）；名称去尾部「 3.0」；描述 `场景 · 性别 · 年龄`；HTTP / API 错误映射（401 / 403 → `Auth` 文案无句号，目录失败原因不带句号） |
+| `src/InkReader.Speech/Abstractions/VoiceCatalog.cs`、`ITextAnalysisProvider.cs` | 允许空音色；新增 `ProviderShortName`；单档平台保留档位定义但 `HasTierSelector=false`（不显示分段 / 胶囊、描述不带档位短名）；`DefaultFor(gender, tierId)` 预设不在目录时回落，空目录返回空串；`VoicesIn` / `NameOf` / `Coerce` 空目录安全；`AgeGroups.Parse` 补「少年/少女」→ `Teen` |
+| `src/InkReader.App/Services/SettingsStore.cs` | 新增 7 个键与 `Values` 字段：`secret.doubao_api_key`、`secret.volc_access_key`、`secret.volc_secret_key`、`tts.doubao.voices.cache`、`tts.doubao.voice.narrator / .male / .female`；`RoleFixedDoubaoKey(bookId)` |
+| `src/InkReader.App/Services/Speech/DoubaoVoiceDirectory.cs`（新） | 目录缓存与状态机：`Unconfigured / Idle / Loading / Ready / Failed`，缓存 JSON（`version`、`fetchedAt` UTC、音色数组），24 小时过期；失败保留旧缓存并记 `FailureMessage`；空结果覆盖为空目录；并发共享同一拉取任务；拉取函数、时钟、落盘可注入 |
+| `src/InkReader.App/Services/Speech/SpeechSettingsStore.cs` | `Catalog` 按当前平台返回；`CatalogChanged` / `ProviderChanged`；`SetProviderAsync`（只认两个平台 Id、持久化 `reader.tts_provider`、切豆包且需刷新时触发自动拉取，`PendingDoubaoRefresh` 供等待）；豆包凭据三项与掩码、`SetDoubaoSecretAsync`（只更新非空项，成对 AK/SK 保存后强制刷新）；`RefreshDoubaoCatalogAsync` / `EnsureDoubaoCatalogFreshAsync`；默认音色与固定角色按平台分区（腾讯云旧键与迁移不变，豆包独立键不迁移）；`CreateServices` 豆包平台创建 `DoubaoSeedTtsProvider`（API Key + 当前目录），分析服务与 `FileSpeechCache` 不变 |
+| `src/InkReader.App/ViewModels/Settings/VoiceSettingsViewModel.cs`、`Views/settings/VoicePanelView.xaml(.cs)` | 语音平台二选一（点击即切并 toast）、平台说明、两套凭据区互斥（3 个只写 `PasswordBox` + 掩码行，输入经 `PasswordChanged` 进 VM，保存成功由 `Saved` 事件清空全部密钥框）、豆包成对校验、目录状态卡（六态 + Idle，属性由 `BuildDirectoryCard()` 一处产出）、单档说明行（空目录为「未获取音色列表 · …」）、默认音色 `IsEnabled` 与三态说明、3 条 `PanelDivider`（1px `Ink.Border`、`6,12,6,12`、`Focusable=False`、`IsHitTestVisible=False`、`SnapsToDevicePixels=True`；线 1 / 3 在 `CloudBlock` 内、线 2 在两平台都显示） |
+| `src/InkReader.App/ViewModels/Speech/VoicePickerViewModel.cs`、`Views/VoicePickerView.xaml` | 目录改为 `Func<VoiceCatalog>` 按需读取（`OnCatalogChanged` 在展开中重建 / 收起时只通知派生属性）；`HasTierFilter` 仅多档；新增 `ShowTierSummary`（有档位就显示，单档也有说明行且可搜）；`TierSummary` 单档为 `档位全名 · N 个音色 · 单价`；空态文案「没有匹配的音色」、单档平台 `CanSearchAllTiers=false` |
+| `src/InkReader.App/ViewModels/Speech/SpeechPanelViewModel.cs` | `Catalog` 按需读取；`ProviderBadge` 用 `ProviderShortName`（「豆包 3.0 · 24k」）；`OpenRolePicker` 目录为空只 toast 不进子页；`OnCatalogChanged()` 收起子页并刷新角标与角色行音色名 |
+| `src/InkReader.App/ViewModels/Messages.cs`、`ShellViewModel.cs`、`SettingsViewModel.cs` | `OpenDrawer(DrawerTab Tab, string? SettingsPage = null)`；`settingsPage == "voice"` 时切页签后 `OpenVoicePanel()`（Reload + 显示二级页 + `EnsureDoubaoCatalogFreshAsync()`）；朗读页签与设置面板的所有「打开设置」都直达「设置 · 朗读」 |
+| `src/InkReader.App/ViewModels/ReaderViewModel.cs`、`Views/SpeechPanelView.xaml` | 常驻目录提示条（`ShowCatalogMissing` = AI 分角色 + 豆包 + 目录为空，`CatalogMissingText` +「打开设置」）；开始朗读前置校验：豆包先 `HasDoubaoApiKey`（错误文案「AI 分角色朗读需要先填写火山引擎豆包 3.0 的 API Key，请到「设置 · 朗读」里填写。」），再目录为空（清错误、不发请求、不加第二条提示）；`OnCatalogChanged` 同步提示条、朗读页签与当前句音色名；`StopTts` 竞态修复（见下） |
+| `src/InkReader.App/App.xaml.cs`、`Diagnostics/UiProbe.cs` | 探针模式给 `SpeechSettingsStore` 注入确定性假 `ListSpeakers`（`CreateSpeechSettings`：可替换的 `DoubaoFetch` + 固定时钟 `2026-12-16 15:05 UTC`），不发真实网络请求也不碰正式库与缓存；`DumpTtsPanelAsync` 追加 ⑨–⑫（豆包未获取态角标 / 常驻提示条 / 缺 API Key 错误条 / 角色行 toast / 「打开设置」直达朗读二级）；`DumpVoiceSettingsAsync` 追加 ⑨–⑳（未配置卡、分隔线几何、成对校验与密码框联动、保存并自动拉取、拉取中保留旧缓存、刷新成功 toast、失败保留旧缓存（`SpeechException` 注入）、重试成功、单档选择器与搜索 / 空态、选中写库、切回腾讯云恢复）；新增 `DumpDoubaoTtsAsync` ⑬–⑯（目录就绪态角标 / 提示条隐藏 / 角色行名、选择子页单档形态、场景搜索与空态、选定即生效）；截图 `14f-drawer-tts-doubao-missing.png`、`14g-drawer-tts-doubao.png`、`14h-drawer-tts-doubao-pick.png`、`15h-settings-voice-doubao.png`、`15i-settings-voice-doubao-ready.png`、`15j-settings-voice-doubao-picker.png`、`15k-settings-voice-doubao-fail.png` |
+| 测试 | Speech 新增 `DoubaoProviderTests` / `DoubaoVoiceCatalogTests` / `VolcSpeakerClientTests`（Speech 共 206 条）；App 新增 `DoubaoDirectoryTests` / `VoiceSettingsDoubaoTests`（9 条）/ `ReaderSpeechDoubaoTests`（3 条），`SpeechSettingsTests` / `VoicePickerTests` 增补（App 共 248 条） |
+| 附带修复 | `ReaderViewModel.StopTts` 在「刚开始朗读立刻停止」时偶尔没调用播放器 `Stop()`：原顺序先 `Cancel()` CTS 再读 `_cloud`，取消会让播放循环立即走到 `finally` 把 `_cloud` 置空，随后读到 `null` 跳过 `cloud.Stop()`（`ReaderSpeechTests.朗读开始后顶栏按钮可以再次点击停止` 偶发失败）。改为**先摘下 `_cloud` 引用再取消 CTS**，连续 5 次运行该测试类均通过 |
+
+### 与设计 / 计划的差异（口径补齐，不改变已确认的用户可见行为）
+
+- 目录状态卡的 `Idle` 态（已填成对 AccessKey / SecretKey、还没有缓存、尚未拉取）单独给一行：主行「音色列表未获取」（`--text2`）、次行「点击「刷新」获取音色列表」、右侧「刷新」可用；设计表只列了「未填 / 拉取中 / 已获取 / 失败 / 空结果」，此态与「未填」区分，避免已填密钥时找不到刷新入口。
+- 豆包保存时先做成对校验、再写库：校验失败时不仅不保存豆包凭据，也不写 AI 服务字段、不清空任何输入；腾讯云保持原有顺序（先存 AI 服务再校验密钥）。
+- 豆包目录拉取失败（`Failed`）且无可用音色时，默认音色说明使用「音色列表未获取：填写 AccessKey 与 SecretKey 并保存后会自动拉取。」；只有 `Ready` 且 0 个音色才用「音色列表为空…」文案。
+- 默认音色的禁用同时拦在视图模型命令入口（`ToggleDefaultVoicePicker` 检查 `slot.IsEnabled`），不只靠视觉禁用；目录为空时若选择器已展开会先收起。
+- 「豆包 + 缺 API Key + 目录也为空」时，点开始朗读会出现错误提示条（缺 API Key），常驻目录提示条仍在下方：「不新增第二条提示」指不因目录为空再弹一条目录错误；两者同时可见是设计两条规则（§F）叠加的结果。
+- 分隔线几何断言以「请求高度 `Height == 1`、实测高度受窗口 `UseLayoutRounding` 取整到物理像素（150% 缩放下为 2 物理像素 ≈ 1.33 DIP）」为口径，其余边距 / 宽度 / 横向位置 / 命中属性精确比对。
+- 豆包凭据保存成功后由视图代码后置监听 `Saved` 事件清空六个密码框（含腾讯云与 AI 密钥框，沿用「保存成功清空全部密钥输入框」）；校验失败（成对缺失 / 腾讯云校验失败）时密码框里的输入保留。
+
+### 自动化验证结果（2026-12-17）
+
+- `bash tools/verify.sh` 四关全绿：编译 **0 警告 0 错误**；架构规则通过（`MainWindow.xaml.cs` 123 行，上限 150）；**554 个测试全部通过**（Core 84、Data 16、Speech 206、App 248）；探针 11 个诊断文件齐全、无 `FAIL`、无 `probe-error.txt`，正式数据库与正式 `speech-cache` 未被修改。
+- `diag-voice.txt` ①–⑳ 全 OK：①–⑧ 腾讯云既有断言不变；⑨ 豆包未配置（平台 / 凭据区互换 / 目录卡「音色列表未获取」/ 默认音色三行禁用 / 分段隐藏 / 单档说明 / toast）；⑩ 分隔线几何（3 条高 1（请求）、宽 277、X=6、边距 6,12,6,12、不可聚焦不命中）；⑪ 成对校验（输入联动 / 拒绝保存 / 保留输入 / toast）；⑫ 保存并拉取（三项掩码 `****0001 / ****0001 / ****0002`、密码框清空、`Ready`「已获取 12 个音色」「12-16 23:05 更新 · 中文 · 有声阅读 / 通用场景 / 角色扮演」、默认行 擎苍 / 悬疑解说 / 温柔淑女、单档说明、toast）；⑬ 拉取中保留旧缓存（「正在更新音色列表…」/「仍可用 12-16 23:05 的 12 个音色」/ 按钮禁用）；⑭ 手动刷新成功 toast；⑮ 失败保留旧缓存（「音色列表更新失败：AccessKey 或 SecretKey 无效」/ `DirectoryIsError` / 按钮「重试」/ 音色仍 12）；⑯ 重试成功；⑰ 单档选择器（胶囊 0 / 胶囊行 Collapsed / 说明行 Visible「豆包 3.0 · 12 个音色 · 约 1.47 元/万字符」/ 12 项顺序 / 描述「有声阅读 · 男 · 中年」/ 列表高 240）；⑱ 搜索（角色扮演命中 四郎 / 小何 / 老周 / 阿嬷 / 星野；空态「没有匹配的音色」且无跨档搜索按钮）；⑲ 选中默认音色（云舒写库 / 收起 / toast）；⑳ 切回腾讯云（四档、说明「23 个音色 · 约 2.5 元/万字…」、默认行 云大渊 / 云大围 / 云小团、豆包卡 Collapsed、三条分隔线仍可见、toast）。
+- `diag-tts.txt` ①–⑯ 全 OK：①–⑧ 腾讯云既有断言不变；⑨ 豆包目录未获取（角标「豆包 3.0 · 24k」、常驻提示条与「打开设置」）；⑩ 缺 API Key 错误条（文案与按钮、不启动播放）；⑪ 目录为空点角色行只 toast「音色列表未获取，请先到「设置 · 朗读」刷新音色列表」且不进子页；⑫ 「打开设置」直达设置 · 朗读（凭据区与目录卡可见）；⑬ 目录就绪态（提示条 Collapsed、旁白「擎苍」、临时行「温柔淑女 · 女声」）；⑭ 豆包选择子页（无胶囊、说明行 Visible、12 项、当前 1 个、列表高 240）；⑮ 搜索与空态；⑯ 选定音色「林晚 → 小何 · 下一句生效」。
+- 截图：`14f-drawer-tts-doubao-missing.png`、`14g-drawer-tts-doubao.png`、`14h-drawer-tts-doubao-pick.png`、`15h-settings-voice-doubao.png`、`15i-settings-voice-doubao-ready.png`、`15j-settings-voice-doubao-picker.png`、`15k-settings-voice-doubao-fail.png`；既有 `15c-settings-voice-night.png` 仍为腾讯云夜间态，未受影响。
+
+## 用户验收步骤
+
+### 验收环境
+
+- Windows 10 / 11，窗口 1180 × 760（系统缩放 150% 亦可）；
+- **豆包平台**：火山引擎 API Key（Seed TTS 3.0 合成）+ AccessKey / SecretKey（已开通语音合成，可调 `ListSpeakers`）；
+- **腾讯云平台**（复验切回与隔离）：已开通的 SecretId / SecretKey；
+- 可选：一个 OpenAI 兼容的 AI 服务密钥（混元 / DeepSeek / Kimi，用于分角色分析）；
+- 测试书：含对白的 TXT（可用 `artifacts/verify/testdata` 的探针样书或任意网文）；
+- 自动化项（验收标准 11）已由 `bash tools/verify.sh` 覆盖，无需手工执行。
+
+### 场景 A：切换语音平台并持久化（验收标准 1）
+
+1. 打开抽屉 → 设置 → 朗读 → 点「AI 分角色」；
+2. 在「在线服务」中找到「语音平台」分段：预期左项「腾讯云」选中，右侧说明「四档音色，按档位计价；需要腾讯云语音合成密钥。」，凭据区是腾讯云的 SecretId / SecretKey；
+3. 点「火山引擎 · 豆包 3.0」：预期底部提示「语音平台：火山引擎 · 豆包 3.0」；说明变为「单档 3.0 音色，运行时从官方接口拉取音色目录；按输入字符计费。」；凭据区换成 API Key / AccessKey / SecretKey 三项；目录状态卡显示「音色列表未获取」（次行「填写 AccessKey 与 SecretKey 并保存后自动拉取」、无按钮）；「音色档位」只剩一行「未获取音色列表 · 约 1.47 元/万字符（30 万字的书约 88 元）· 按输入字符计费，汉字 1 字 = 2 计费字符」；默认音色三行显示「未选择」且变淡、点击无反应；
+4. 直接关闭程序再打开，进入设置 → 朗读：预期仍停在豆包平台（凭据区为豆包三项、平台说明为豆包文案）。
+
+### 场景 B：豆包凭据保存与校验（验收标准 2）
+
+1. 在豆包凭据区只填 API Key 与 AccessKey，点「保存在线服务」：预期 toast「火山引擎的 AccessKey 与 SecretKey 需要一起填写」；三项输入框内容保留（未被清空）；掩码行仍为「未填写」；
+2. 补填 SecretKey 后点「保存在线服务」：预期三个输入框清空；三行分别显示「已保存 · ****末四位」；toast「在线朗读设置已保存」；
+3. 只填 API Key 点保存：预期可单独保存（提示保存成功），AccessKey / SecretKey 不被清掉；
+4. 关闭重开程序：预期三行掩码仍在；界面、日志、错误提示里都看不到明文密钥。
+
+### 场景 C：目录自动拉取、状态卡与刷新（验收标准 3、4）
+
+1. 保存成对的 AccessKey / SecretKey 后：预期状态卡先显示「正在获取音色列表…」，随后变为「已获取 291 个音色」，次行「MM-dd HH:mm 更新 · 中文 · 有声阅读 / 通用场景 / 角色扮演」；档位说明变为「291 个音色 · 约 1.47 元/万字符（30 万字的书约 88 元）· 按输入字符计费，汉字 1 字 = 2 计费字符」；默认音色三行变为 擎苍 / 悬疑解说 / 温柔淑女；
+2. 24 小时内关闭重开设置：预期直接显示「已获取 291 个音色」，不再转圈、无新请求（可看日志或秒开）；
+3. 点状态卡右侧「刷新」：预期短暂显示「正在更新音色列表…」+「仍可用 … 的 291 个音色」、按钮禁用，完成后 toast「音色列表已更新：291 个音色」；
+4. 断网点「刷新」：预期标题「音色列表更新失败：网络无法连接，请检查网络后重试」（红色），次行「仍使用 … 的 291 个音色」，按钮变「重试」，默认音色仍可用；恢复网络点「重试」回到已获取并 toast；
+5. 把 AccessKey / SecretKey 改成错误的成对值并保存：预期状态卡「音色列表获取失败：AccessKey 或 SecretKey 无效」+「请检查密钥后重试」+「重试」；不崩溃；
+6. （可选）把账号下可访问的音色清空或换一个无音色的资源无法手工构造，空结果态以自动化测试为准。
+
+### 场景 D：默认音色与音色选择器（验收标准 6）
+
+1. 在「默认音色」点「旁白」行：预期展开与朗读页签同一个选择器，但**没有档位胶囊行**，顶部说明行「豆包 3.0 · 291 个音色 · 约 1.47 元/万字符」；列表高固定 240，每项第一行是音色名（如 `擎苍`、`四郎`，不带「 3.0」后缀）、第二行是「场景 · 性别 · 年龄」（如 `有声阅读 · 男 · 中年`、`角色扮演 · 男 · 青年`），顺序为有声阅读 → 通用场景 → 角色扮演；当前音色只有一行标「当前」；
+2. 在搜索框输入「角色扮演」：预期只剩角色扮演类音色（共 178 个）；输入不存在的词：空态显示「没有匹配的音色」，**没有**「在全部档位里搜」按钮；
+3. 清空搜索，点某个音色的「试听」：预期出声（若正在朗读会先停）；选定一个音色：预期选择器收起，行上名字更新并 toast「旁白默认音色：××」；
+4. 切到腾讯云再切回豆包：预期豆包三行仍显示刚才选定的旁白音色，腾讯云三行保持原样。
+
+### 场景 E：豆包朗读与朗读页签（验收标准 6）
+
+1. 确认豆包 API Key、目录（已获取 291 个音色）与 AI 服务（可选）就绪，打开一本含对白的书，点顶栏喇叭；
+2. 预期：抽屉自动打开并停在「朗读」页签；状态行右侧角标「豆包 3.0 · 24k」；分析后开始出声，卡片显示角色名、音色名与本句预览；
+3. 在朗读页签点某个角色行：预期进入音色选择子页，选择器同样是单档形态（无胶囊、说明行「豆包 3.0 · 291 个音色 · 约 1.47 元/万字符」），选定后自动返回；角色行音色名不带档位后缀；
+4. 试听任一音色正常出声；停止朗读后无残留声音。
+
+### 场景 F：目录为空 / 缺 API Key 的守卫（验收标准 5）
+
+1. （准备）保持豆包平台但不要填 AccessKey / SecretKey（或换一台干净环境只切平台）并切到「AI 分角色」；
+2. 打开朗读页签：预期状态行角标「豆包 3.0 · 24k」；状态行下方常驻提示条「音色列表未获取：请先到「设置 · 朗读 › 在线服务」填写火山引擎 AccessKey 与 SecretKey 并刷新音色列表。」带「打开设置」；默认音色三行在设置里为「未选择」且不可展开；
+3. 点「开始朗读」：预期不开始播放、不出现第二条目录提示；若 API Key 也未填，出现现有错误条「AI 分角色朗读需要先填写火山引擎豆包 3.0 的 API Key，请到「设置 · 朗读」里填写。」+「打开设置」，常驻提示条仍在；
+4. 只填 API Key 并保存（不填 AK/SK）后再点「开始朗读」：预期既不报错也不开始播放，只保留常驻目录提示条；
+5. 点角色行（若已有角色）或列表里的音色入口：预期只 toast「音色列表未获取，请先到「设置 · 朗读」刷新音色列表」，不进入子页；
+6. 点「打开设置」：预期直接打开「设置 · 朗读」二级面板（不是设置首页）；
+7. 填好 AccessKey / SecretKey 刷新目录后回到朗读页签：预期提示条消失，可正常开始朗读。
+
+### 场景 G：真实 Key 试听 `multi_*` 与 `ICL_*`（验收标准 7，需真实凭证）
+
+1. 在豆包目录就绪后，在设置 · 朗读的默认音色选择器里搜索一个 `multi_` 开头的音色（如 `擎苍`），点「试听」：记录是否出声；
+2. 再搜索一个 `ICL_` 开头的音色（如某个角色扮演类音色），点「试听」：记录是否出声；
+3. 预期：主流 `multi_*` 音色能正常出声；`ICL_*` 若接口接受也应出声，若个别音色不可用，界面给出可读错误提示且不崩溃；
+4. 把两个音色的试听结果（能否出声、报了什么错）反馈给 Agent，记入本工作项的验收记录。同时确认场景 C 中 `ListSpeakers` 真实签名拉取成功（不是 401）。
+
+### 场景 H：平台隔离与切回腾讯云（验收标准 9）
+
+1. 先配置好腾讯云（SecretId / SecretKey、档位、默认音色可与默认不同、给某个角色设一个固定角色并设过音色），听一段确认可用；
+2. 切到豆包，完成凭据、目录与朗读；在豆包下给某个角色设一个固定角色（可与腾讯云不同）；
+3. 切回「腾讯云」：预期四档分段、腾讯云凭据掩码、默认音色三行、朗读页签里只显示腾讯云的固定角色、朗读与试听照旧；档位与默认音色保持切走前的选择；
+4. 再切回「火山引擎 · 豆包 3.0」：预期豆包凭据掩码、目录状态（已获取 291 个音色）、默认音色与豆包自己的固定角色都在；
+5. 预期豆包与腾讯云下同一个角色名可以各自使用不同音色，互不覆盖。
+
+### 场景 I：缓存隔离（验收标准 10）
+
+1. 用腾讯云朗读同一章的前几句，确认出声；
+2. 切到豆包，用豆包朗读同一章同样的句子，确认出声且音色是豆包音色（不会直接播腾讯云的缓存音频、报错）；
+3. 切回腾讯云再读同一段：预期仍正常出声；`%LOCALAPPDATA%\InkReader\speech-cache` 中两种平台的缓存文件同时存在、互不覆盖。
+
+### 场景 J：错误提示（验收标准 8）
+
+1. 把豆包 API Key 改成错误值并保存，在有目录的情况下点「开始朗读」：预期错误提示条给出可读原因（认证类，如「API Key 无效…」）与「打开设置」，不崩溃；改回正确 Key 后重试成功；
+2. 断网点「开始朗读」：预期网络类错误 +「重试」；恢复网络后点重试能继续；
+3. 用错误 AccessKey / SecretKey 刷新目录：预期状态卡显示可读原因（见场景 C-5），不显示堆栈、不含任何密钥；
+4. （可选）把账号额度耗尽或触发限流时，错误提示分别对应额度 / 限流文案，不崩溃。
+
+### 场景 K：设置 · 朗读的分隔线（设计补充）
+
+1. 设置 · 朗读切「AI 分角色」并切到豆包平台，滚动查看整块面板：预期在「朗读方式说明」与「在线服务」之间、「已保存的 Key」与「语音平台」之间、「保存在线服务 / 目录状态卡」与「音色档位」之间各有 1 条 1px 浅色细线；线的左右两端与分组文字 / 输入框左右边缘齐平，不顶到抽屉两侧，上下留白均匀；三条线都不能获得键盘焦点、点击无线条本身反应；
+2. 切回「腾讯云」：「已保存的 Key」与「语音平台」之间、以及在线服务上下两条线仍在；
+3. 切「系统朗读」：预期在线服务整块收起，在线服务上下两条线（线 ①、③）一起消失；切回「AI 分角色」一起回来；
+4. 四种主题（纸白 / 护眼 / 羊皮纸 / 夜间）下线条颜色跟随主题令牌（夜间不刺眼），无固定颜色。
+
+### 场景 L：腾讯云回归（验收标准 9 与既有行为）
+
+1. 切回腾讯云后按 CHG-20261214-01 的验收步骤抽查：四档档位与说明、默认音色与选择器（档位胶囊 5 个）、角色自动分配、固定 / 临时角色与音色选择子页、试听、云端朗读与错误提示均与之前一致；
+2. 朗读页签的错误提示条「打开设置」与「保存」按钮行为正常；系统朗读仍正常（不打开朗读页签）。
+
+## 验收记录
+
+- 2026-12-17：用户确认「验证通过」，验收通过。工作项状态改为「已完成」并归档到 `docs/work-items/archive/`；代码与文档随 CHG-20261216-01 的提交进入 `work/CHG-20261216-01-tts-doubao` 分支，未合并 `main`。
+- 实现与自动化验证结果见上文「自动化验证结果（2026-12-17）」：`bash tools/verify.sh` 四关全部通过（554 个测试，探针诊断无 `FAIL`）。

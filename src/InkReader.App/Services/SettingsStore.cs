@@ -35,6 +35,23 @@ public sealed class SettingsStore : IAsyncDisposable
     public const string KeyTtsVoiceMale = "tts.voice.male";
     public const string KeyTtsVoiceFemale = "tts.voice.female";
 
+    // ---- 朗读 · 火山引擎豆包 3.0（规范 v2.8 §3.13），与腾讯云的键完全分开 ----
+    /// <summary>豆包 3.0 API Key（DPAPI 密文），合成时放 X-Api-Key。</summary>
+    public const string KeySecretDoubaoApiKey = "secret.doubao_api_key";
+
+    /// <summary>火山引擎 AccessKey（DPAPI 密文），ListSpeakers 签名。</summary>
+    public const string KeySecretVolcAccessKey = "secret.volc_access_key";
+
+    /// <summary>火山引擎 Secret Key（DPAPI 密文），ListSpeakers 签名。</summary>
+    public const string KeySecretVolcSecretKey = "secret.volc_secret_key";
+
+    /// <summary>豆包音色目录缓存（JSON 字符串：fetchedAt UTC + 音色数组）。</summary>
+    public const string KeyDoubaoVoicesCache = "tts.doubao.voices.cache";
+
+    public const string KeyDoubaoVoiceNarrator = "tts.doubao.voice.narrator";
+    public const string KeyDoubaoVoiceMale = "tts.doubao.voice.male";
+    public const string KeyDoubaoVoiceFemale = "tts.doubao.voice.female";
+
     /// <summary>音色档位（规范 v2.6 §3.11）：缺省为超自然 2.0，与升级前的行为一致。</summary>
     public const string KeyTtsTier = "reader.tts_tier";
 
@@ -51,6 +68,9 @@ public sealed class SettingsStore : IAsyncDisposable
     /// 仅由「设为固定」「给固定角色改音色」写入，「删除固定角色」移除；临时角色不落库。
     /// </summary>
     public static string RoleFixedKey(long bookId) => $"tts.roles.fixed.{bookId}";
+
+    /// <summary>豆包平台的每本书固定角色表：与腾讯云的 <see cref="RoleFixedKey"/> 完全分开，切平台不串用。</summary>
+    public static string RoleFixedDoubaoKey(long bookId) => $"tts.roles.fixed.doubao.{bookId}";
 
     public const string KeyPageHeader = "page.header";
     public const string KeyPageFooter = "page.footer";
@@ -108,10 +128,17 @@ public sealed class SettingsStore : IAsyncDisposable
         public string? SecretTencentId { get; init; }
         public string? SecretTencentKey { get; init; }
         public string? SecretAiKey { get; init; }
+        public string? SecretDoubaoApiKey { get; init; }
+        public string? SecretVolcAccessKey { get; init; }
+        public string? SecretVolcSecretKey { get; init; }
         public string? VoiceNarrator { get; init; }
         public string? VoiceMale { get; init; }
         public string? VoiceFemale { get; init; }
         public string? TtsTier { get; init; }
+        public string? DoubaoVoicesCache { get; init; }
+        public string? DoubaoVoiceNarrator { get; init; }
+        public string? DoubaoVoiceMale { get; init; }
+        public string? DoubaoVoiceFemale { get; init; }
         public RunningHeadFoot Running { get; init; } = RunningHeadFoot.Default;
         public Typography Typo { get; init; } = new();
     }
@@ -145,10 +172,17 @@ public sealed class SettingsStore : IAsyncDisposable
             SecretTencentId = await library.GetSettingAsync<string>(KeySecretTencentId, ct),
             SecretTencentKey = await library.GetSettingAsync<string>(KeySecretTencentKey, ct),
             SecretAiKey = await library.GetSettingAsync<string>(KeySecretAiKey, ct),
+            SecretDoubaoApiKey = await library.GetSettingAsync<string>(KeySecretDoubaoApiKey, ct),
+            SecretVolcAccessKey = await library.GetSettingAsync<string>(KeySecretVolcAccessKey, ct),
+            SecretVolcSecretKey = await library.GetSettingAsync<string>(KeySecretVolcSecretKey, ct),
             VoiceNarrator = await library.GetSettingAsync<string>(KeyTtsVoiceNarrator, ct),
             VoiceMale = await library.GetSettingAsync<string>(KeyTtsVoiceMale, ct),
             VoiceFemale = await library.GetSettingAsync<string>(KeyTtsVoiceFemale, ct),
             TtsTier = await library.GetSettingAsync<string>(KeyTtsTier, ct),
+            DoubaoVoicesCache = await library.GetSettingAsync<string>(KeyDoubaoVoicesCache, ct),
+            DoubaoVoiceNarrator = await library.GetSettingAsync<string>(KeyDoubaoVoiceNarrator, ct),
+            DoubaoVoiceMale = await library.GetSettingAsync<string>(KeyDoubaoVoiceMale, ct),
+            DoubaoVoiceFemale = await library.GetSettingAsync<string>(KeyDoubaoVoiceFemale, ct),
             Running = RunningHeadFoot.FromStorage(
                 await library.GetSettingAsync<string>(KeyPageHeader, ct),
                 await library.GetSettingAsync<string>(KeyPageFooter, ct),

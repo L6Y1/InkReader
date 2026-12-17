@@ -49,11 +49,20 @@ public partial class App : Application
         var library = OpenLibrary();
         var messenger = WeakReferenceMessenger.Default;
         var store = new SettingsStore(library);
+#if DEBUG
+        // 探针模式下给豆包目录拉取注入确定的假响应，避免走查触发真实网络请求（ISS-002）。
+        Services.Speech.SpeechSettingsStore speechSettings =
+            Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 }
+                ? Diagnostics.UiProbe.CreateSpeechSettings(store, library)
+                : new(store, library);
+#else
+        var speechSettings = new Services.Speech.SpeechSettingsStore(store, library);
+#endif
         var shell = new ShellViewModel(
             library,
             store,
             new TtsService(),
-            new Services.Speech.SpeechSettingsStore(store, library),
+            speechSettings,
             new DialogService(),
             messenger);
         var window = new MainWindow { DataContext = shell };
