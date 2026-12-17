@@ -273,6 +273,7 @@ public partial class ReaderViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(SpeechStageText));
         OnPropertyChanged(nameof(ShowCatalogMissing));
+        Speech.OnModeChanged();
     }
 
     /// <summary>

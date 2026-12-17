@@ -65,6 +65,14 @@ public partial class SpeechPanelViewModel : ObservableObject
     public string ProviderName => Catalog.ProviderName;
 
     /// <summary>
+    /// 状态行右侧的平台角标只在「AI 分角色」时显示：系统朗读用本地系统音色，与云平台 / 采样率无关（12-17 BUG-18）。
+    /// </summary>
+    public bool ShowProviderBadge => _reader.IsCloudMode;
+
+    /// <summary>朗读方式切换（系统 / AI 分角色）后刷新角标显隐。</summary>
+    public void OnModeChanged() => OnPropertyChanged(nameof(ShowProviderBadge));
+
+    /// <summary>
     /// 状态行右侧的平台与采样率角标（规范 v2.6 §3.11 C、v2.8 §3.13）：角色可以跨档，
     /// 角标不再替整张角色表报一个档位，只报平台短名与采样率，如「腾讯云 · 24k」「豆包 3.0 · 24k」。
     /// </summary>

@@ -398,12 +398,16 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool fit = seg.Children.Count == 5 && maxRight <= seg.ActualWidth + 0.5;
         lines.Add($"① 页签: 段数={seg.Children.Count} 最右={maxRight:0} 可用={seg.ActualWidth:0} {(fit ? "OK" : "FAIL")}");
 
-        // ② 未开始：显示「开始朗读」，还没有角色
+        // ② 未开始（系统朗读）：显示「开始朗读」，还没有角色；平台角标不显示（系统音色与云平台无关，BUG-18）
+        await Settings.SpeechSettings!.SetModeAsync(TtsReadMode.System);
+        await Task.Delay(200);
         bool idle = panel.SpeechStartButton.Visibility == Visibility.Visible
                     && !Reader.Speech.HasRoles
                     && Reader.Speech.FixedGroup.Total == 0
-                    && Reader.Speech.TempGroup.Total == 0;
-        lines.Add($"② 未开始: 开始按钮={panel.SpeechStartButton.Visibility} 有角色={Reader.Speech.HasRoles} {(idle ? "OK" : "FAIL")}");
+                    && Reader.Speech.TempGroup.Total == 0
+                    && panel.SpeechProviderBadge.Visibility != Visibility.Visible;
+        lines.Add($"② 未开始(系统朗读): 开始按钮={panel.SpeechStartButton.Visibility} 有角色={Reader.Speech.HasRoles} "
+                  + $"平台角标={panel.SpeechProviderBadge.Visibility} {(idle ? "OK" : "FAIL")}");
         Snap(dir, "14-drawer-tts-idle.png");
 
         // ③ 播放态（模拟）：三张角色面板（旁白 / 固定角色 / 临时角色）+ 固定高 176 + 搜索 + 固定操作
@@ -435,12 +439,14 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                         && panel.SpeechFixedCountLabel.Text == "2"
                         && panel.SpeechTempCountLabel.Text == "1"
                         && tempRole.IsCurrent
-                        && panel.SpeechStageLabel.Text.Contains("第 2 / 4 句");
+                        && panel.SpeechStageLabel.Text.Contains("第 2 / 4 句")
+                        && panel.SpeechProviderBadge.Visibility == Visibility.Visible;
         bool heightsOk = Math.Abs(panel.SpeechFixedListScroller.ActualHeight - 176) < 1.5
                          && Math.Abs(panel.SpeechTempListScroller.ActualHeight - 176) < 1.5;
         lines.Add($"③ 角色面板: 固定出场={Reader.Speech.FixedGroup.Present.Count} 未出场={Reader.Speech.FixedGroup.Missing.Count} "
                   + $"临时={Reader.Speech.TempGroup.Present.Count} 计数={panel.SpeechFixedCountLabel.Text}/{panel.SpeechTempCountLabel.Text} "
-                  + $"当前角色={tempRole.IsCurrent} 列表高={panel.SpeechFixedListScroller.ActualHeight:0}/{panel.SpeechTempListScroller.ActualHeight:0} "
+                  + $"当前角色={tempRole.IsCurrent} 角标={panel.SpeechProviderBadge.Visibility} "
+                  + $"列表高={panel.SpeechFixedListScroller.ActualHeight:0}/{panel.SpeechTempListScroller.ActualHeight:0} "
                   + $"{(panelsOk && heightsOk ? "OK" : "FAIL")}");
 
         // 组内搜索：只筛本组、计数变「命中 / 总数」、无命中给文案且高度不变、清空恢复

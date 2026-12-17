@@ -103,11 +103,18 @@ public sealed class ReaderSpeechTests : IDisposable
         var (reader, speech) = await CreateAsync();
 
         Assert.False(reader.IsCloudMode);
+        Assert.False(reader.Speech.ShowProviderBadge);
 
         await speech.SetModeAsync(TtsReadMode.Cloud);
 
         Assert.True(reader.IsCloudMode);
+        Assert.True(reader.Speech.ShowProviderBadge);
         Assert.Contains("分角色", reader.SpeechStageText);
+        Assert.Equal("腾讯云 · 24k", reader.Speech.ProviderBadge);
+
+        await speech.SetModeAsync(TtsReadMode.System);
+
+        Assert.False(reader.Speech.ShowProviderBadge);
     }
 
     [Fact]
@@ -199,6 +206,7 @@ public sealed class ReaderSpeechTests : IDisposable
         Assert.True(reader.IsCloudMode);
         Assert.Equal("AI 分角色 · 未开始", reader.SpeechStageText);
         Assert.Equal("腾讯云 · 24k", reader.Speech.ProviderBadge);
+        Assert.True(reader.Speech.ShowProviderBadge);
     }
 
     [Fact]
@@ -210,6 +218,7 @@ public sealed class ReaderSpeechTests : IDisposable
 
         Assert.False(reader.IsCloudMode);
         Assert.Equal("系统朗读（离线）", reader.SpeechStageText);
+        Assert.False(reader.Speech.ShowProviderBadge);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 3000)
