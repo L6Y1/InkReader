@@ -395,7 +395,8 @@ public sealed class VoiceSettingsDoubaoTests : IDisposable
         Assert.True(narrator.Picker.IsOpen);
         Assert.Empty(narrator.Picker.TierChips);
         Assert.False(narrator.Picker.HasTierFilter);
-        Assert.True(narrator.Picker.ShowTierSummary);
+        // 槽内选择器（chips:false）不显示档位说明行；说明文案仍由 VM 提供给设置页档位行
+        Assert.False(narrator.Picker.ShowTierSummary);
         Assert.Equal("豆包 3.0 · 4 个音色 · 约 1.47 元/万字符", narrator.Picker.TierSummary);
         Assert.Equal(4, narrator.Picker.Options.Count);
         Assert.Equal(

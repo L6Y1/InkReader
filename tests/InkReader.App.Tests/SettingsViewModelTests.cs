@@ -59,19 +59,21 @@ public sealed class SettingsViewModelTests : IDisposable
         var settings = Create();
         settings.Load(Values(fontSize: stored));
         Assert.Equal(expected, settings.FontSize);
-        Assert.Equal(((int)expected).ToString(), settings.FontSizeText);
+        Assert.Equal($"{expected:0} px", settings.FontSizeText);
     }
 
     [Theory]
-    [InlineData(1.2, 1.4)]
-    [InlineData(1.3, 1.4)]
-    [InlineData(1.55, 1.4)]
-    [InlineData(1.6, 1.7)]
-    [InlineData(1.8, 1.7)]
-    [InlineData(1.9, 2.0)]
-    [InlineData(2.2, 2.0)]
+    [InlineData(1.2, 1.2)]
+    [InlineData(1.3, 1.3)]
+    [InlineData(1.54, 1.5)]
+    [InlineData(1.6, 1.6)]
+    [InlineData(1.8, 1.8)]
+    [InlineData(1.9, 1.9)]
+    [InlineData(2.2, 2.2)]
+    [InlineData(1.0, 1.2)]
+    [InlineData(3.0, 2.6)]
     [InlineData(null, 1.7)]
-    public void Load_SnapsLineSpacingToNearestTier(double? stored, double expected)
+    public void Load_ClampsAndRoundsLineSpacing(double? stored, double expected)
     {
         var settings = Create();
         settings.Load(Values(lineSpacing: stored));
@@ -80,6 +82,34 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Equal(expected is 1.4, settings.IsSpacingCompact);
         Assert.Equal(expected is 1.7, settings.IsSpacingNormal);
         Assert.Equal(expected is 2.0, settings.IsSpacingLoose);
+        Assert.Equal($"{expected:0.0} 倍", settings.LineSpacingText);
+        Assert.Equal((int)Math.Round(expected * 10), settings.LineSpacingSlider);
+    }
+
+    [Fact]
+    public void LineSpacingSlider_MapsContinuouslyAndTierButtonsAreShortcuts()
+    {
+        var settings = Create();
+
+        // 滑杆 21 → 2.1 倍：连续值，不吸附到 2.0，三档快捷按钮均不选中
+        settings.LineSpacingSlider = 21;
+        Assert.Equal(2.1, settings.LineSpacing, 6);
+        Assert.Equal("2.1 倍", settings.LineSpacingText);
+        Assert.False(settings.IsSpacingCompact);
+        Assert.False(settings.IsSpacingNormal);
+        Assert.False(settings.IsSpacingLoose);
+
+        // 恰为 1.4 / 1.7 / 2.0 时对应快捷档才高亮
+        settings.LineSpacingSlider = 14;
+        Assert.True(settings.IsSpacingCompact);
+        settings.LineSpacingSlider = 17;
+        Assert.True(settings.IsSpacingNormal);
+        settings.LineSpacingSlider = 20;
+        Assert.True(settings.IsSpacingLoose);
+
+        // 快捷按钮仍把行距直接设到档位值
+        settings.IsSpacingCompact = true;
+        Assert.Equal(1.4, settings.LineSpacing, 6);
     }
 
     [Theory]
@@ -299,8 +329,10 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.True(settings.IsSpacingNormal);
         Assert.True(settings.IndentEnabled);
         Assert.Same(settings.Fonts[0], settings.SelectedFont);
-        Assert.Equal(25, settings.FontSize);   // 字号不在恢复范围内
+        Assert.Equal(19, settings.FontSize);   // 字号也随「恢复默认」回到初始值 19
+        Assert.Equal("19 px", settings.FontSizeText);
         Assert.Equal(1.7, await _host.Library.GetSettingAsync<double>(SettingsStore.KeyLineSpacing));
+        Assert.Equal(19.0, await _host.Library.GetSettingAsync<double>(SettingsStore.KeyFontSize));
         Assert.Contains("排版已恢复默认", _host.Toasts);
     }
 

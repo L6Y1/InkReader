@@ -267,6 +267,10 @@ public partial class RunningHeadSettings : ObservableObject
     private readonly SettingsStore _store;
     private bool _initializing;
 
+    /// <summary>关闭「显示」时记住的内容模式（决策 2·B：显示开关与内容模式分离，隐藏期间保留原内容）。</summary>
+    private RunningHeadMode _headContent = RunningHeadMode.Chapter;
+    private RunningFootMode _footContent = RunningFootMode.PageAndProgress;
+
     public RunningHeadSettings(SettingsStore store) => _store = store;
 
     public RunningHeadFoot Model { get; private set; } = RunningHeadFoot.Default;
@@ -276,15 +280,17 @@ public partial class RunningHeadSettings : ObservableObject
         _initializing = true;
         try
         {
-            IsHeadChapter = model.Head == RunningHeadMode.Chapter;
-            IsHeadBookChapter = model.Head == RunningHeadMode.BookAndChapter;
-            IsHeadCustom = model.Head == RunningHeadMode.Custom;
-            IsHeadHidden = model.Head == RunningHeadMode.Hidden;
-            IsFootPageAndProgress = model.Foot == RunningFootMode.PageAndProgress;
-            IsFootPageOnly = model.Foot == RunningFootMode.PageOnly;
-            IsFootProgressOnly = model.Foot == RunningFootMode.ProgressOnly;
-            IsFootCustom = model.Foot == RunningFootMode.Custom;
-            IsFootHidden = model.Foot == RunningFootMode.Hidden;
+            _headContent = model.Head == RunningHeadMode.Hidden ? RunningHeadMode.Chapter : model.Head;
+            _footContent = model.Foot == RunningFootMode.Hidden ? RunningFootMode.PageAndProgress : model.Foot;
+            IsHeadShown = model.Head != RunningHeadMode.Hidden;
+            IsFootShown = model.Foot != RunningFootMode.Hidden;
+            IsHeadChapter = _headContent == RunningHeadMode.Chapter;
+            IsHeadBookChapter = _headContent == RunningHeadMode.BookAndChapter;
+            IsHeadCustom = _headContent == RunningHeadMode.Custom;
+            IsFootPageAndProgress = _footContent == RunningFootMode.PageAndProgress;
+            IsFootPageOnly = _footContent == RunningFootMode.PageOnly;
+            IsFootProgressOnly = _footContent == RunningFootMode.ProgressOnly;
+            IsFootCustom = _footContent == RunningFootMode.Custom;
             IsSize10 = Math.Abs(model.FontSize - 10) < 0.01;
             IsSize11 = Math.Abs(model.FontSize - 11) < 0.01;
             IsSize12 = Math.Abs(model.FontSize - 12) < 0.01;
@@ -297,6 +303,8 @@ public partial class RunningHeadSettings : ObservableObject
             _initializing = false;
         }
         OnPropertyChanged(string.Empty);
+        OnPropertyChanged(nameof(IsHeadHidden));
+        OnPropertyChanged(nameof(IsFootHidden));
     }
 
     /// <summary>恢复默认值并保存。</summary>
@@ -306,27 +314,81 @@ public partial class RunningHeadSettings : ObservableObject
         await SaveAsync();
     }
 
+    /// <summary>页眉「显示」开关（决策 2·B）：关闭 = 整块（含分隔线）不渲染，原内容模式保留。</summary>
+    [ObservableProperty] private bool _isHeadShown = true;
+
+    /// <summary>页脚「显示」开关（决策 2·B）。</summary>
+    [ObservableProperty] private bool _isFootShown = true;
+
+    partial void OnIsHeadShownChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsHeadHidden));
+        if (_initializing) return;
+        ApplyHeadShow(value);
+    }
+
+    partial void OnIsFootShownChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsFootHidden));
+        if (_initializing) return;
+        ApplyFootShow(value);
+    }
+
+    /// <summary>旧口径的隐藏标记（页眉）：等价于「显示」开关的取反，保留给既有调用方与探针。</summary>
+    public bool IsHeadHidden
+    {
+        get => !IsHeadShown;
+        set
+        {
+            if (IsHeadShown != !value) IsHeadShown = !value;
+        }
+    }
+
+    /// <summary>旧口径的隐藏标记（页脚）。</summary>
+    public bool IsFootHidden
+    {
+        get => !IsFootShown;
+        set
+        {
+            if (IsFootShown != !value) IsFootShown = !value;
+        }
+    }
+
+    private void ApplyHeadShow(bool show)
+    {
+        var target = show ? _headContent : RunningHeadMode.Hidden;
+        if (Model.Head == target) return;
+        Model = Model.WithHead(target);
+        RefreshModeFlags();
+        _ = SaveAsync();
+    }
+
+    private void ApplyFootShow(bool show)
+    {
+        var target = show ? _footContent : RunningFootMode.Hidden;
+        if (Model.Foot == target) return;
+        Model = Model.WithFoot(target);
+        RefreshModeFlags();
+        _ = SaveAsync();
+    }
+
     [ObservableProperty] private bool _isHeadChapter;
     [ObservableProperty] private bool _isHeadBookChapter;
     [ObservableProperty] private bool _isHeadCustom;
-    [ObservableProperty] private bool _isHeadHidden;
 
     partial void OnIsHeadChapterChanged(bool value) => SetHead(value, RunningHeadMode.Chapter);
     partial void OnIsHeadBookChapterChanged(bool value) => SetHead(value, RunningHeadMode.BookAndChapter);
     partial void OnIsHeadCustomChanged(bool value) => SetHead(value, RunningHeadMode.Custom);
-    partial void OnIsHeadHiddenChanged(bool value) => SetHead(value, RunningHeadMode.Hidden);
 
     [ObservableProperty] private bool _isFootPageAndProgress;
     [ObservableProperty] private bool _isFootPageOnly;
     [ObservableProperty] private bool _isFootProgressOnly;
     [ObservableProperty] private bool _isFootCustom;
-    [ObservableProperty] private bool _isFootHidden;
 
     partial void OnIsFootPageAndProgressChanged(bool value) => SetFoot(value, RunningFootMode.PageAndProgress);
     partial void OnIsFootPageOnlyChanged(bool value) => SetFoot(value, RunningFootMode.PageOnly);
     partial void OnIsFootProgressOnlyChanged(bool value) => SetFoot(value, RunningFootMode.ProgressOnly);
     partial void OnIsFootCustomChanged(bool value) => SetFoot(value, RunningFootMode.Custom);
-    partial void OnIsFootHiddenChanged(bool value) => SetFoot(value, RunningFootMode.Hidden);
 
     [ObservableProperty] private bool _isSize10;
     [ObservableProperty] private bool _isSize11;
@@ -353,26 +415,36 @@ public partial class RunningHeadSettings : ObservableObject
         _store.SaveDetached(SettingsStore.KeyPageFootCustom, Model.FootCustom);
     }
 
-    /// <summary>页眉当前是否为自定义内容（自定义模板输入框据此显示）。</summary>
-    public bool IsHeadCustomMode => Model.Head == RunningHeadMode.Custom;
+    /// <summary>页眉当前是否为自定义内容（自定义模板输入框据此显示；隐藏期间仍按记住的内容模式判断）。</summary>
+    public bool IsHeadCustomMode => _headContent == RunningHeadMode.Custom;
 
     /// <summary>页脚当前是否为自定义内容。</summary>
-    public bool IsFootCustomMode => Model.Foot == RunningFootMode.Custom;
+    public bool IsFootCustomMode => _footContent == RunningFootMode.Custom;
 
     private void SetHead(bool selected, RunningHeadMode mode)
     {
-        if (!selected || _initializing || Model.Head == mode) return;
-        Model = Model.WithHead(mode);
+        if (!selected || _initializing || mode == RunningHeadMode.Hidden) return;
+        if (_headContent == mode) return;
+        _headContent = mode;
+        if (Model.Head != RunningHeadMode.Hidden)
+        {
+            Model = Model.WithHead(mode);
+            _ = SaveAsync();
+        }
         RefreshModeFlags();
-        _ = SaveAsync();
     }
 
     private void SetFoot(bool selected, RunningFootMode mode)
     {
-        if (!selected || _initializing || Model.Foot == mode) return;
-        Model = Model.WithFoot(mode);
+        if (!selected || _initializing || mode == RunningFootMode.Hidden) return;
+        if (_footContent == mode) return;
+        _footContent = mode;
+        if (Model.Foot != RunningFootMode.Hidden)
+        {
+            Model = Model.WithFoot(mode);
+            _ = SaveAsync();
+        }
         RefreshModeFlags();
-        _ = SaveAsync();
     }
 
     private void SetSize(bool selected, double size)
@@ -388,15 +460,15 @@ public partial class RunningHeadSettings : ObservableObject
     private void RefreshModeFlags()
     {
         _initializing = true;
-        IsHeadChapter = Model.Head == RunningHeadMode.Chapter;
-        IsHeadBookChapter = Model.Head == RunningHeadMode.BookAndChapter;
-        IsHeadCustom = Model.Head == RunningHeadMode.Custom;
-        IsHeadHidden = Model.Head == RunningHeadMode.Hidden;
-        IsFootPageAndProgress = Model.Foot == RunningFootMode.PageAndProgress;
-        IsFootPageOnly = Model.Foot == RunningFootMode.PageOnly;
-        IsFootProgressOnly = Model.Foot == RunningFootMode.ProgressOnly;
-        IsFootCustom = Model.Foot == RunningFootMode.Custom;
-        IsFootHidden = Model.Foot == RunningFootMode.Hidden;
+        IsHeadShown = Model.Head != RunningHeadMode.Hidden;
+        IsFootShown = Model.Foot != RunningFootMode.Hidden;
+        IsHeadChapter = _headContent == RunningHeadMode.Chapter;
+        IsHeadBookChapter = _headContent == RunningHeadMode.BookAndChapter;
+        IsHeadCustom = _headContent == RunningHeadMode.Custom;
+        IsFootPageAndProgress = _footContent == RunningFootMode.PageAndProgress;
+        IsFootPageOnly = _footContent == RunningFootMode.PageOnly;
+        IsFootProgressOnly = _footContent == RunningFootMode.ProgressOnly;
+        IsFootCustom = _footContent == RunningFootMode.Custom;
         IsSize10 = Math.Abs(Model.FontSize - 10) < 0.01;
         IsSize11 = Math.Abs(Model.FontSize - 11) < 0.01;
         IsSize12 = Math.Abs(Model.FontSize - 12) < 0.01;
@@ -404,6 +476,8 @@ public partial class RunningHeadSettings : ObservableObject
         OnPropertyChanged(nameof(Model));
         OnPropertyChanged(nameof(IsHeadCustomMode));
         OnPropertyChanged(nameof(IsFootCustomMode));
+        OnPropertyChanged(nameof(IsHeadHidden));
+        OnPropertyChanged(nameof(IsFootHidden));
     }
 
     internal async Task SaveAsync()

@@ -1,153 +1,268 @@
-<UserControl x:Class="InkReader.App.Views.VoicePickerView"
+﻿<UserControl x:Class="InkReader.App.Views.VoicePickerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- 就地展开的音色选择器（规范 v2.4 §3.8、v2.6 §3.11 B）：
-         搜索 + 档位筛选胶囊 + 档位说明 + 固定高 240 的列表 + 逐项试听。
-         朗读页签的角色行与「设置 · 朗读」的默认音色行共用同一个组件，
-         DataContext 是 VoicePickerViewModel，位置与显隐由宿主决定。 -->
-    <Border CornerRadius="8" Padding="8"
-            Background="{DynamicResource Ink.Surface}"
-            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-        <StackPanel>
-            <Border Height="28" CornerRadius="6" Margin="0,0,0,6"
-                    Background="{DynamicResource Ink.Surface2}">
-                <Grid>
-                    <TextBox Style="{StaticResource BareTextBox}" FontSize="12"
-                             Margin="8,0" VerticalContentAlignment="Center"
-                             Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="按音色名或描述筛选"/>
-                    <TextBlock Text="搜索音色" FontSize="12" IsHitTestVisible="False"
-                               Margin="10,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Ink.Text2}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Filter}" Value="">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Grid>
-            </Border>
+    <!-- 就地展开的音色选择器（规范 v2.4 §3.8、v2.9 决策 3·A）：
+         搜索（高 30、Field 令牌底）+ 档位筛选胶囊（紧凑形态不渲染）+ 档位说明 +
+         固定高 228 的列表（44 行高：当前行浅强调底 + 左竖条 + 勾选；试听为中性描边小按钮）。
+         朗读页签的角色行与「设置 · 朗读设置」的默认音色槽共用同一个组件；
+         DataContext 是 VoicePickerViewModel，外框与位置由宿主决定（本组件不自带卡片外框）。 -->
+    <UserControl.Resources>
+        <!-- 档位胶囊（.vp-chip）：24 高、12 圆角、选中浅强调底 + 强调色字 -->
+        <Style x:Key="TierChipButton" TargetType="Button">
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="0,0,5,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="12" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
-            <!-- 档位筛选：全部 / 2.0 / 1.0 / 大模型 / 精品（由目录生成；没有档位概念的平台整行不出现） -->
-            <ItemsControl x:Name="TierChipList" ItemsSource="{Binding TierChips}" Margin="0,0,0,2"
-                          Visibility="{Binding HasTierFilter, Converter={StaticResource Bool2Vis}}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal"/>
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button x:Name="TierChipButton" Height="24" MinWidth="0" Margin="0,0,5,0"
-                                Content="{Binding Label}" FontSize="11"
-                                ToolTip="{Binding Label}"
-                                Command="{Binding DataContext.SelectTierCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                CommandParameter="{Binding}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                    <Setter Property="Background" Value="Transparent"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
-                                    <Setter Property="Padding" Value="9,0"/>
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Bd" CornerRadius="12"
-                                                        Background="{TemplateBinding Background}">
-                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                      Margin="{TemplateBinding Padding}"/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Bd" Property="Background"
-                                                                Value="{DynamicResource Ink.Surface2}"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+        <!-- 试听按钮（.aud）：中性描边小按钮；播放中改为强调描边 + 浅强调底 -->
+        <Style x:Key="AuditionButton" TargetType="Button">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="MinWidth" Value="40"/>
+            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="7"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Ink.Text2}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                    <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsTrialPlaying}" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                    <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
-            <!-- 档位说明行：有档位的平台始终显示（多档与单档都有），与胶囊行分开控制。
-                 多档单档「超自然 2.0 · 23 个音色 · 约 2.5 元/万字」、全部「全部档位 · 49 个音色 · 按音色所属档位计费」；
-                 豆包单档「豆包 3.0 · 291 个音色 · 约 1.47 元/万字符」 -->
-            <TextBlock x:Name="VoicePickerTierSummary" Text="{Binding TierSummary}" FontSize="11"
-                       Margin="1,0,0,4" TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource Ink.Text2}"
-                       Visibility="{Binding ShowTierSummary, Converter={StaticResource Bool2Vis}}"/>
+        <!-- 空态里的「在全部档位里搜」（.vp-more）：26 高描边、强调色字 -->
+        <Style x:Key="SearchAllButton" TargetType="Button">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="6"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
 
-            <!-- 固定高度：列表与空态同处一格，音色再多、筛选或空态都不让整页跳动（仍是 6 行 × 40） -->
-            <Grid Height="240">
-                <ScrollViewer x:Name="VoiceListScroller" VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding Options}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Height="40" CornerRadius="6" Background="Transparent" Cursor="Hand">
-                                    <Border.InputBindings>
-                                        <MouseBinding MouseAction="LeftClick"
-                                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                      CommandParameter="{Binding}"/>
-                                    </Border.InputBindings>
-                                    <Grid>
+    <StackPanel>
+        <!-- 搜索框（.searchbox）：30 高、7 圆角、Field 令牌底 -->
+        <Border Height="30" CornerRadius="7" Margin="0,0,0,6"
+                Background="{DynamicResource Ink.Field}"
+                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="13" Height="13"
+                      Margin="8,0,0,0" VerticalAlignment="Center"
+                      Stroke="{DynamicResource Ink.Text2}"
+                      Data="{StaticResource Ico.Search}"/>
+                <TextBox Grid.Column="1" Style="{StaticResource BareTextBox}" FontSize="12"
+                         Margin="5,0,8,0" VerticalContentAlignment="Center"
+                         Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="按音色名或描述筛选"/>
+                <TextBlock Grid.Column="1" Text="搜索音色，如「俏皮」「男声」" FontSize="12"
+                           IsHitTestVisible="False" Margin="6,0,0,0" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource Ink.Text2}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Filter}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </Border>
+
+        <!-- 档位筛选胶囊（.vp-chips）：全部 / 2.0 / 1.0 / 大模型 / 精品；紧凑形态与单档平台整行不出现 -->
+        <ItemsControl x:Name="TierChipList" ItemsSource="{Binding TierChips}" Margin="0,0,0,6"
+                      Visibility="{Binding HasTierFilter, Converter={StaticResource Bool2Vis}}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel/>
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button x:Name="TierChipButton" Style="{StaticResource TierChipButton}"
+                            Content="{Binding Label}"
+                            ToolTip="{Binding Label}"
+                            Command="{Binding DataContext.SelectTierCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}"/>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- 档位说明行（.vp-desc）：多档单档「超自然 2.0 · 23 个音色 · 约 2.5 元/万字」、
+             全部「全部档位 · 49 个音色 · 按音色所属档位计费」、豆包单档「豆包 3.0 · 291 个音色 · …」 -->
+        <TextBlock x:Name="VoicePickerTierSummary" Text="{Binding TierSummary}" FontSize="11"
+                   Margin="2,0,2,6" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource Ink.Text2}"
+                   Visibility="{Binding ShowTierSummary, Converter={StaticResource Bool2Vis}}"/>
+
+        <!-- 固定高度 228：列表与空态同处一格，音色再多、筛选或空态都不让整页跳动 -->
+        <Grid Height="228">
+            <ScrollViewer x:Name="VoiceListScroller" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Padding="0,4">
+                <ItemsControl ItemsSource="{Binding Options}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <!-- 行高 44：当前行（.cur）浅强调底 + 左 3px 竖条 + 勾选；hover 为 surface2 -->
+                            <Border Height="44" CornerRadius="8" Cursor="Hand">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Border.InputBindings>
+                                    <MouseBinding MouseAction="LeftClick"
+                                                  Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  CommandParameter="{Binding}"/>
+                                </Border.InputBindings>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Rectangle Grid.Column="0" Width="3" RadiusX="1.5" RadiusY="1.5"
+                                               Margin="0,8" VerticalAlignment="Stretch"
+                                               Fill="{DynamicResource Ink.Accent}"
+                                               Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                                    <Grid Grid.Column="1" Margin="5,0,6,0">
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="14"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontSize="12"
+                                        <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                              Width="14" Height="14" VerticalAlignment="Center"
+                                              Stroke="{DynamicResource Ink.Accent}" StrokeThickness="2.2"
+                                              Data="{StaticResource Ico.Check}"
+                                              Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource Ink.Text}"
                                                        TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Description}" FontSize="11"
+                                            <TextBlock Text="{Binding Description}" FontSize="11" Margin="0,2,0,0"
                                                        Foreground="{DynamicResource Ink.Text2}"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="当前" FontSize="10.5"
-                                                   Margin="0,0,8,0" VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource Ink.Accent}"
-                                                   Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                        <Button Grid.Column="2" Content="试听" FontSize="11"
-                                                Style="{StaticResource SoftButton}"
+                                        <Button Grid.Column="2" x:Name="AuditionButton" Content="试听"
+                                                Style="{StaticResource AuditionButton}"
+                                                VerticalAlignment="Center"
                                                 Command="{Binding DataContext.TrialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"/>
                                     </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
 
-                <!-- 空态：筛选没有命中的说明；单档时给「在全部档位里搜」，点了切到全部并保留关键字 -->
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
-                            Visibility="{Binding IsEmpty, Converter={StaticResource Bool2Vis}}">
-                    <TextBlock Text="{Binding EmptyText}" FontSize="11.5"
-                               HorizontalAlignment="Center"
-                               Foreground="{DynamicResource Ink.Text2}"/>
-                    <Button x:Name="SearchAllTiersButton" Content="在全部档位里搜"
-                            Height="26" Padding="10,0" Margin="0,8,0,0" FontSize="11.5"
-                            HorizontalAlignment="Center"
-                            Style="{StaticResource SoftButton}"
-                            Command="{Binding SearchAllTiersCommand}"
-                            Visibility="{Binding CanSearchAllTiers, Converter={StaticResource Bool2Vis}}"/>
-                </StackPanel>
-            </Grid>
-        </StackPanel>
-    </Border>
+            <!-- 空态（.vp-empty）：没有匹配的音色；单档时多一句「在全部档位里搜」 -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Visibility="{Binding IsEmpty, Converter={StaticResource Bool2Vis}}">
+                <TextBlock Text="{Binding EmptyText}" FontSize="12"
+                           HorizontalAlignment="Center"
+                           Foreground="{DynamicResource Ink.Text2}"/>
+                <Button x:Name="SearchAllTiersButton" Content="在全部档位里搜"
+                        Margin="0,8,0,0" HorizontalAlignment="Center"
+                        Style="{StaticResource SearchAllButton}"
+                        Command="{Binding SearchAllTiersCommand}"
+                        Visibility="{Binding CanSearchAllTiers, Converter={StaticResource Bool2Vis}}"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
 </UserControl>

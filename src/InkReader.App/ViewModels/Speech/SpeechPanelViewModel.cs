@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services.Speech;
@@ -34,7 +34,7 @@ public partial class SpeechPanelViewModel : ObservableObject
         _settings = settings;
         _messenger = messenger;
         _staticCatalog = InkReader.Speech.Tencent.TencentVoiceCatalog.Create();
-        Picker = new VoicePickerViewModel(() => Catalog);
+        Picker = new VoicePickerViewModel(() => Catalog, messenger);
         FixedGroup = new RoleGroupViewModel("固定角色", FixedEmptyText, splitMissing: true);
         TempGroup = new RoleGroupViewModel("临时角色", TempEmptyText, splitMissing: false);
     }

@@ -1,14 +1,137 @@
-<UserControl x:Class="InkReader.App.Views.Settings.TypographyPanelView"
+﻿<UserControl x:Class="InkReader.App.Views.Settings.TypographyPanelView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
->
-    <!-- 二级 · 排版（所有修改即时作用于版心）：页眉、页脚、分隔线、正文、字体、字重 -->
+             SizeChanged="OnPanelSizeChanged">
+    <!-- 二级 · 排版（规范 v3.0）：纸面预览 +「正文 / 页面」两个页签；页眉 / 页脚各为一张卡，分隔线并入各自卡片。
+         所有修改即时作用于版心；预览卡按 0.2 比例反映当前页眉 / 分隔线 / 页脚 / 正文排版（见代码后置 RenderPreview）。 -->
+    <UserControl.Resources>
+        <!-- 分组卡（.tcard）：卡片底 + 1px 描边 + 12 圆角；关闭显示的组退为透明底 -->
+        <Style x:Key="TypoCard" TargetType="Border">
+            <Setter Property="Margin" Value="6,0,6,8"/>
+            <Setter Property="Padding" Value="10,8,8,8"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.Card}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+
+        <!-- 关闭「显示」的整组卡片：退到透明底（原型 .tcard.is-off） -->
+        <Style x:Key="ToggleGroupCard" TargetType="Border" BasedOn="{StaticResource TypoCard}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Running.IsHeadShown}" Value="False">
+                    <Setter Property="Background" Value="Transparent"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ToggleFootCard" TargetType="Border" BasedOn="{StaticResource TypoCard}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Running.IsFootShown}" Value="False">
+                    <Setter Property="Background" Value="Transparent"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 卡片标题（h4）：12.5 半粗正文色；组关闭时降级为次要文字色 -->
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="ToggleHeadTitle" TargetType="TextBlock" BasedOn="{StaticResource CardTitle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Running.IsHeadShown}" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ToggleFootTitle" TargetType="TextBlock" BasedOn="{StaticResource CardTitle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Running.IsFootShown}" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 行内小标签（.srow .lbl）：11 号次要色，置顶 -->
+        <Style x:Key="RowLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="Margin" Value="4,0,0,4"/>
+        </Style>
+
+        <!-- 滑杆行标签（.sll）：50 宽次要色 -->
+        <Style x:Key="SliderLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- 滑杆行数值（.val）：46 宽右对齐正文色，等宽数字 -->
+        <Style x:Key="SliderValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- 段内小标题（.subsec）：分隔线子块 -->
+        <Style x:Key="SubSec" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- 说明文字（.hint / .off-hint） -->
+        <Style x:Key="HintText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="LineHeight" Value="16"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        </Style>
+
+        <!-- 显示开关左侧的小字 -->
+        <Style x:Key="SwLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- 小型分段外的槽（.lh-seg 轨道底） -->
+        <Style x:Key="SegTrack" TargetType="Border">
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="3"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+        </Style>
+
+        <!-- 文本输入框外壳（.mini-input）：30 高、圆角 8、·field 底 + 1px 描边 -->
+        <Style x:Key="MiniInputBorder" TargetType="Border">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.Field}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+
+        <!-- 自定义模板输入框的占位提示 -->
+        <Style x:Key="FieldPlaceholder" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+    </UserControl.Resources>
+
     <StackPanel x:Name="SubTypo">
-        <Grid Margin="6,6,6,12">
+        <!-- 标题行：返回 + 标题 + 恢复默认（危险色文字按钮，走二次确认） -->
+        <Grid Margin="6,6,6,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Button Grid.Column="0" x:Name="TypoBackButton"
                     Style="{StaticResource IconButton}" Width="30" Height="30"
@@ -19,676 +142,746 @@
                        FontFamily="{StaticResource Ink.DisplayFont}"
                        Foreground="{DynamicResource Ink.Text}"
                        VerticalAlignment="Center"/>
+            <Button Grid.Column="3" x:Name="ResetTypoButton" Style="{StaticResource SubActButton}"
+                    Content="恢复默认" Command="{Binding RequestResetCommand}"/>
         </Grid>
 
-        <!-- 页眉 -->
-        <StackPanel Margin="0,0,0,18">
-            <TextBlock Text="页眉" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="内容" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <UniformGrid Grid.Column="1" Rows="1">
-                    <RadioButton x:Name="HeadChapter" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHead" Content="章节名" Margin="0,0,3,0"
-                                 IsChecked="{Binding Running.IsHeadChapter, Mode=TwoWay}"/>
-                    <RadioButton x:Name="HeadBookChapter" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHead" Content="书名·章节" Margin="3,0"
-                                 IsChecked="{Binding Running.IsHeadBookChapter, Mode=TwoWay}"/>
-                    <RadioButton x:Name="HeadCustom" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHead" Content="自定义" Margin="3,0"
-                                 IsChecked="{Binding Running.IsHeadCustom, Mode=TwoWay}"/>
-                    <RadioButton x:Name="HeadNone" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHead" Content="隐藏" Margin="3,0,0,0"
-                                 IsChecked="{Binding Running.IsHeadHidden, Mode=TwoWay}"/>
-                </UniformGrid>
-            </Grid>
-            <Grid x:Name="HeadCustomRow" Margin="6,0,6,10"
-                  Visibility="{Binding Running.IsHeadCustomMode, Converter={StaticResource Bool2Vis}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="自定义" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Border Grid.Column="1" Height="30" CornerRadius="7"
-                        Background="{DynamicResource Ink.Surface2}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-                    <Grid Margin="10,0">
-                        <TextBox x:Name="HeadCustomBox" Style="{StaticResource BareTextBox}"
-                                 Text="{Binding Running.HeadCustom, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="占位符：{书名} {章节} {本章页码} {本章页数} {进度}"/>
-                        <TextBlock Text="支持 {书名} {章节} 占位" IsHitTestVisible="False"
-                                   Foreground="{DynamicResource Ink.Text2}" FontSize="12"
-                                   VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=HeadCustomBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Grid>
+        <!-- 纸面预览：把当前排版按比例缩到一张小纸面上，任何改动即时反映 -->
+        <Grid Margin="12,0,12,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="纸面预览" FontSize="10.5" Foreground="{DynamicResource Ink.Text2}"/>
+            <TextBlock Grid.Column="1" Text="即时生效" FontSize="10.5" Foreground="{DynamicResource Ink.Text2}"/>
+        </Grid>
+        <Border x:Name="TypoPreview" Margin="6,0,6,8" CornerRadius="12"
+                Background="{DynamicResource Ink.Bg}"
+                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                Effect="{DynamicResource Ink.Shadow1}" ClipToBounds="True">
+            <StackPanel>
+                <StackPanel x:Name="PvHeadBand">
+                    <TextBlock x:Name="PvHead" FontSize="10" FontWeight="Normal"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               FontFamily="{StaticResource Ink.UiFont}"
+                               TextTrimming="CharacterEllipsis" Text=""/>
+                    <Border x:Name="PvHeadGap" Height="2"/>
+                    <Rectangle x:Name="PvHeadDiv" Height="1" Fill="{DynamicResource Ink.Border}"
+                               HorizontalAlignment="Center" Width="200"/>
+                </StackPanel>
+                <Border x:Name="PvBody" Height="80" ClipToBounds="True">
+                    <Border.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FF000000" Offset="0.85"/>
+                            <GradientStop Color="#00000000" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.OpacityMask>
+                    <StackPanel>
+                        <TextBlock x:Name="PvBodyP1" TextWrapping="Wrap" Text="山雨欲来时，薄雾漫过渡口，把整条江都藏了起来。"/>
+                        <TextBlock x:Name="PvBodyP2" TextWrapping="Wrap" Text="他抽着烟，没说话。" Margin="0"/>
+                    </StackPanel>
                 </Border>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="对齐" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <UniformGrid Grid.Column="1" x:Name="HeadAlignSeg" Rows="1">
-                    <RadioButton x:Name="HaLeft" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHeadAlign" Content="居左" Margin="0,0,3,0"
-                                 IsChecked="{Binding Typography.IsHeadLeft, Mode=TwoWay}"/>
-                    <RadioButton x:Name="HaCenter" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHeadAlign" Content="居中" Margin="3,0"
-                                 IsChecked="{Binding Typography.IsHeadCenter, Mode=TwoWay}"/>
-                    <RadioButton x:Name="HaRight" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhHeadAlign" Content="居右" Margin="3,0,0,0"
-                                 IsChecked="{Binding Typography.IsHeadRight, Mode=TwoWay}"/>
-                </UniformGrid>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="上边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="HeadMtSlider"
-                        Minimum="0" Maximum="160" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.HeadMt, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="HeadMtLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.HeadMt, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="下边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="HeadMbSlider"
-                        Minimum="0" Maximum="64" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.HeadMb, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="HeadMbLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.HeadMb, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="页眉脚字号" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <UniformGrid Grid.Column="1" x:Name="PhSizeSeg" Rows="1">
-                    <RadioButton x:Name="PhSize10" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhSize" Content="10" Margin="0,0,3,0"
-                                 IsChecked="{Binding Running.IsSize10, Mode=TwoWay}"/>
-                    <RadioButton x:Name="PhSize11" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhSize" Content="11" Margin="3,0"
-                                 IsChecked="{Binding Running.IsSize11, Mode=TwoWay}"/>
-                    <RadioButton x:Name="PhSize12" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhSize" Content="12" Margin="3,0,0,0"
-                                 IsChecked="{Binding Running.IsSize12, Mode=TwoWay}"/>
-                </UniformGrid>
-            </Grid>
-        </StackPanel>
-
-        <!-- 页脚 -->
-        <StackPanel Margin="0,0,0,18">
-            <TextBlock Text="页脚" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="内容" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <!-- 五段（页码·进度 / 页码 / 进度 / 自定义 / 隐藏）在 322 抽屉里一行放不下，
-                     原型是 flex:1 等分且 nowrap、最右一段会被推出可见区；
-                     这里改 WrapPanel：每段保持自身宽度，挤不下就折行，保证都能点到。 -->
-                <WrapPanel Grid.Column="1" x:Name="FootSeg">
-                    <RadioButton x:Name="FootFull" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFoot" Content="页码·进度" Margin="0,0,3,3"
-                                 IsChecked="{Binding Running.IsFootPageAndProgress, Mode=TwoWay}"/>
-                    <RadioButton x:Name="FootPage" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFoot" Content="页码" Margin="3,0,3,3"
-                                 IsChecked="{Binding Running.IsFootPageOnly, Mode=TwoWay}"/>
-                    <RadioButton x:Name="FootProgress" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFoot" Content="进度" Margin="3,0,3,3"
-                                 IsChecked="{Binding Running.IsFootProgressOnly, Mode=TwoWay}"/>
-                    <RadioButton x:Name="FootCustom" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFoot" Content="自定义" Margin="3,0,3,3"
-                                 IsChecked="{Binding Running.IsFootCustom, Mode=TwoWay}"/>
-                    <RadioButton x:Name="FootNone" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFoot" Content="隐藏" Margin="3,0,0,3"
-                                 IsChecked="{Binding Running.IsFootHidden, Mode=TwoWay}"/>
-                </WrapPanel>
-            </Grid>
-            <Grid x:Name="FootCustomRow" Margin="6,0,6,10"
-                  Visibility="{Binding Running.IsFootCustomMode, Converter={StaticResource Bool2Vis}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="自定义" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Border Grid.Column="1" Height="30" CornerRadius="7"
-                        Background="{DynamicResource Ink.Surface2}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-                    <Grid Margin="10,0">
-                        <TextBox x:Name="FootCustomBox" Style="{StaticResource BareTextBox}"
-                                 Text="{Binding Running.FootCustom, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="占位符：{书名} {章节} {本章页码} {本章页数} {进度}"/>
-                        <TextBlock Text="{}{本章页码}/{本章页数} · 全书 {进度}" IsHitTestVisible="False"
-                                   Foreground="{DynamicResource Ink.Text2}" FontSize="12"
-                                   VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=FootCustomBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                <StackPanel x:Name="PvFootBand">
+                    <Rectangle x:Name="PvFootDiv" Height="1" Fill="{DynamicResource Ink.Border}"
+                               HorizontalAlignment="Center" Width="200"/>
+                    <Border x:Name="PvFootGap" Height="2"/>
+                    <Grid x:Name="PvFootSingleHost">
+                        <TextBlock x:Name="PvFootSingle" FontSize="10"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   FontFamily="{StaticResource Ink.UiFont}"
+                                   Text=""/>
                     </Grid>
-                </Border>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="对齐" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Grid Grid.Column="1">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <RadioButton Grid.Column="0" x:Name="FaSplit" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFootAlign" Content="两侧分列" Margin="0,0,3,0"
-                                 IsChecked="{Binding Typography.IsFootSplit, Mode=TwoWay}"/>
-                    <RadioButton Grid.Column="1" x:Name="FaLeft" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFootAlign" Content="居左" Margin="3,0"
-                                 IsChecked="{Binding Typography.IsFootLeft, Mode=TwoWay}"/>
-                    <RadioButton Grid.Column="2" x:Name="FaCenter" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFootAlign" Content="居中" Margin="3,0"
-                                 IsChecked="{Binding Typography.IsFootCenter, Mode=TwoWay}"/>
-                    <RadioButton Grid.Column="3" x:Name="FaRight" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhFootAlign" Content="居右" Margin="3,0,0,0"
-                                 IsChecked="{Binding Typography.IsFootRight, Mode=TwoWay}"/>
-                </Grid>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="上边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="FootMtSlider"
-                        Minimum="0" Maximum="64" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.FootMt, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="FootMtLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.FootMt, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="下边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="FootMbSlider"
-                        Minimum="0" Maximum="160" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.FootMb, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="FootMbLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.FootMb, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-        </StackPanel>
+                    <Grid x:Name="PvFootSplitHost" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Name="PvFootLeft" FontSize="10"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   FontFamily="{StaticResource Ink.UiFont}"/>
+                        <TextBlock Grid.Column="1" x:Name="PvFootRight" FontSize="10"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   FontFamily="{StaticResource Ink.UiFont}"/>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </Border>
 
-        <!-- 分隔线：页眉下缘 / 页脚上缘各自独立（显隐 · 长度 · 左右间距）。
-             线恒水平居中，长度 = min(窗口宽 × 长度%, 窗口宽 − 2 × max(左, 右))，
-             左右间距是硬下限、居中要求两侧相等，故左右不等时取较大者生效。 -->
-        <StackPanel Margin="0,0,0,18">
-            <TextBlock Text="分隔线" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
+        <!-- 两个页签：正文 / 页面（默认落在「正文」，重新进入时复位） -->
+        <Border x:Name="TypoTabsHost" Margin="6,0,6,8" Style="{StaticResource SegTrack}">
+            <UniformGrid Rows="1">
+                <RadioButton x:Name="TypoTabText" GroupName="TypoTabs" Style="{StaticResource LhRadio}"
+                             Content="正文" IsChecked="True" Checked="OnTypoTabChecked"/>
+                <RadioButton x:Name="TypoTabPage" GroupName="TypoTabs" Style="{StaticResource LhRadio}"
+                             Content="页面" Checked="OnTypoTabChecked"/>
+            </UniformGrid>
+        </Border>
 
-            <TextBlock Text="页眉分隔线" FontSize="11.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,2,6,8"/>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="显示" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <ToggleButton Grid.Column="1" x:Name="HeadDividerToggle"
-                              Style="{StaticResource ToggleSwitch}"
-                              HorizontalAlignment="Left"
-                              IsChecked="{Binding Typography.HeadDivider, Mode=TwoWay}"
-                              ToolTip="页眉下缘发丝线"/>
-                <TextBlock Grid.Column="2" Text="恒居中，长度按窗口宽算" FontSize="11.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center" Margin="10,0,0,0"
-                           TextTrimming="CharacterEllipsis"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="44"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="长度" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="HeadLenSlider"
-                        Minimum="0" Maximum="100" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.HeadLen, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="HeadLenLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.HeadLen, StringFormat={}{0:0}%}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="44"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="左间距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="HeadMlSlider"
-                        Minimum="0" Maximum="400" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.HeadMl, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="HeadMlLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.HeadMl, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="44"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="右间距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="HeadMrSlider"
-                        Minimum="0" Maximum="400" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.HeadMr, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="HeadMrLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.HeadMr, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
+        <!-- 页签 1：正文（文字 + 段落） -->
+        <StackPanel x:Name="TypoTextPane">
+            <Border Style="{StaticResource TypoCard}">
+                <StackPanel>
+                    <TextBlock Text="文字" Style="{StaticResource CardTitle}" Margin="4,0,4,8"/>
 
-            <TextBlock Text="页脚分隔线" FontSize="11.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,14,6,8"/>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="显示" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <ToggleButton Grid.Column="1" x:Name="FootDividerToggle"
-                              Style="{StaticResource ToggleSwitch}"
-                              HorizontalAlignment="Left"
-                              IsChecked="{Binding Typography.FootDivider, Mode=TwoWay}"
-                              ToolTip="页脚上缘发丝线"/>
-                <TextBlock Grid.Column="2" Text="恒居中，长度按窗口宽算" FontSize="11.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center" Margin="10,0,0,0"
-                           TextTrimming="CharacterEllipsis"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="44"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="长度" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="FootLenSlider"
-                        Minimum="0" Maximum="100" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.FootLen, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="FootLenLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.FootLen, StringFormat={}{0:0}%}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="44"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="左间距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="FootMlSlider"
-                        Minimum="0" Maximum="400" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.FootMl, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="FootMlLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.FootMl, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="44"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="右间距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="FootMrSlider"
-                        Minimum="0" Maximum="400" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.FootMr, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="FootMrLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.FootMr, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-        </StackPanel>
+                    <!-- 字号（与设置首页「常用」同源双向同步） -->
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="字号" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="TySizeSlider"
+                                Minimum="14" Maximum="26" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding FontSize, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="TySizeLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding FontSizeText}"/>
+                    </Grid>
 
-        <!-- 正文 -->
-        <StackPanel Margin="0,0,0,18">
-            <TextBlock Text="正文" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="上边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="BodyMtSlider"
-                        Minimum="0" Maximum="64" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.BodyMt, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="BodyMtLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.BodyMt, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="下边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="BodyMbSlider"
-                        Minimum="0" Maximum="64" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.BodyMb, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="BodyMbLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.BodyMb, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="左边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="BodyMlSlider"
-                        Minimum="0" Maximum="400" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.BodyMl, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="BodyMlLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.BodyMl, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="右边距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="BodyMrSlider"
-                        Minimum="0" Maximum="400" TickFrequency="1"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.BodyMr, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="BodyMrLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.BodyMr, StringFormat={}{0:0}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-        </StackPanel>
+                    <!-- 行距三档快捷值（紧凑 / 标准 / 宽松），与行距滑杆同源 -->
+                    <StackPanel Margin="4,0,4,8">
+                        <TextBlock Text="行距" Style="{StaticResource RowLabel}"/>
+                        <Border Style="{StaticResource SegTrack}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="LhCompact" GroupName="TypoLh" Style="{StaticResource LhRadio}"
+                                             Content="紧凑"
+                                             IsChecked="{Binding IsSpacingCompact, Mode=TwoWay}"/>
+                                <RadioButton x:Name="LhNormal" GroupName="TypoLh" Style="{StaticResource LhRadio}"
+                                             Content="标准"
+                                             IsChecked="{Binding IsSpacingNormal, Mode=TwoWay}"/>
+                                <RadioButton x:Name="LhLoose" GroupName="TypoLh" Style="{StaticResource LhRadio}"
+                                             Content="宽松"
+                                             IsChecked="{Binding IsSpacingLoose, Mode=TwoWay}"/>
+                            </UniformGrid>
+                        </Border>
+                    </StackPanel>
 
-        <!-- 字体 -->
-        <StackPanel Margin="0,0,0,18">
-            <TextBlock Text="字体" FontSize="12" FontWeight="SemiBold"
-                       Foreground="{DynamicResource Ink.Text2}" Margin="6,0,6,8"/>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="行距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <UniformGrid Grid.Column="1" x:Name="LineSpacingSeg" Rows="1">
-                    <RadioButton x:Name="LhCompact" Style="{StaticResource LhRadio}"
-                                 GroupName="Lh" Content="紧凑" Margin="0,0,3,0"
-                                 IsChecked="{Binding IsSpacingCompact, Mode=TwoWay}"/>
-                    <RadioButton x:Name="LhNormal" Style="{StaticResource LhRadio}"
-                                 GroupName="Lh" Content="适中" Margin="3,0"
-                                 IsChecked="{Binding IsSpacingNormal, Mode=TwoWay}"/>
-                    <RadioButton x:Name="LhLoose" Style="{StaticResource LhRadio}"
-                                 GroupName="Lh" Content="宽松" Margin="3,0,0,0"
-                                 IsChecked="{Binding IsSpacingLoose, Mode=TwoWay}"/>
-                </UniformGrid>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="正文字体" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Top" Margin="0,9,0,0"/>
-                <!-- 正文字体列表（原型 .font-list）：每行「名称 + 永字实时预览」，选中态 accent 边框 + soft 底 -->
-                <ItemsControl Grid.Column="1" x:Name="FontListPanel" ItemsSource="{Binding Fonts}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Height="36" Padding="12,0,12,0" Margin="0,0,0,6" Cursor="Hand"
-                                    BorderThickness="1"
-                                    Command="{Binding DataContext.SelectFontCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock Text="永" FontSize="17" Margin="0,0,12,0"
-                                               HorizontalAlignment="Right"
-                                               FontFamily="{Binding Stack}"
-                                               DockPanel.Dock="Right"/>
-                                    <TextBlock Text="{Binding DisplayName}" FontSize="13">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
+                    <!-- 正文字体：两列网格，5 项时末项通栏（宽度由代码后置按容器宽分配） -->
+                    <StackPanel Margin="4,0,4,8">
+                        <TextBlock Text="正文字体" Style="{StaticResource RowLabel}"/>
+                        <ItemsControl x:Name="FontListPanel" ItemsSource="{Binding Fonts}"
+                                      SizeChanged="OnFontListSizeChanged">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button x:Name="FontItemButton" Height="34" Margin="0,0,0,6" Cursor="Hand" HorizontalContentAlignment="Stretch"
+                                            BorderThickness="1"
+                                            Command="{Binding DataContext.SelectFontCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Setter Property="Padding" Value="9,0,8,0"/>
+                                                <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                                                <Setter Property="FontSize" Value="12"/>
                                                 <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                                    </Trigger>
                                                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontSize="12"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Grid.Column="1" Text="永" FontSize="15" Margin="6,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       FontFamily="{Binding Stack}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- 字重四档 -->
+                    <StackPanel Margin="4,0,4,0">
+                        <TextBlock Text="字重" Style="{StaticResource RowLabel}"/>
+                        <Border Style="{StaticResource SegTrack}">
+                            <UniformGrid Rows="1">
+                                <RadioButton x:Name="Wt300" GroupName="PhWeight" Style="{StaticResource LhRadio}"
+                                             Content="细" IsChecked="{Binding Typography.IsWeight300, Mode=TwoWay}"/>
+                                <RadioButton x:Name="Wt400" GroupName="PhWeight" Style="{StaticResource LhRadio}"
+                                             Content="常规" IsChecked="{Binding Typography.IsWeight400, Mode=TwoWay}"/>
+                                <RadioButton x:Name="Wt500" GroupName="PhWeight" Style="{StaticResource LhRadio}"
+                                             Content="中等" IsChecked="{Binding Typography.IsWeight500, Mode=TwoWay}"/>
+                                <RadioButton x:Name="Wt600" GroupName="PhWeight" Style="{StaticResource LhRadio}"
+                                             Content="半粗" IsChecked="{Binding Typography.IsWeight600, Mode=TwoWay}"/>
+                            </UniformGrid>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 段落卡：段首缩进开关 + 字间距 + 段落间距 -->
+            <Border Style="{StaticResource TypoCard}">
+                <StackPanel>
+                    <TextBlock Text="段落" Style="{StaticResource CardTitle}" Margin="4,0,4,8"/>
+                    <Grid Margin="4,0,4,8" MinHeight="38">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="段首缩进" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Ink.Text}"/>
+                            <TextBlock Text="每段首行缩进 2 个字符" FontSize="11" Margin="0,1,0,0"
+                                       Foreground="{DynamicResource Ink.Text2}"/>
+                        </StackPanel>
+                        <ToggleButton Grid.Column="1" x:Name="IndToggle" Style="{StaticResource ToggleSwitch}"
+                                      VerticalAlignment="Center"
+                                      IsChecked="{Binding IndentEnabled, Mode=TwoWay}"
+                                      ToolTip="段首缩进 2 字符"/>
+                    </Grid>
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="字间距" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="LetterSpacingSlider"
+                                Minimum="0" Maximum="0.3" TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                Value="{Binding Typography.LetterSpacing, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="LetterSpacingLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding Typography.LetterSpacing, StringFormat={}{0:0.00} em}"/>
+                    </Grid>
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="段落间距" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="ParaSpacingSlider"
+                                Minimum="0" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                Value="{Binding Typography.ParaSpacing, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="ParaSpacingLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding Typography.ParaSpacing, StringFormat={}{0:0.00} em}"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="所有修改即时生效，并随书籍阅读位置记忆。" Style="{StaticResource HintText}"
+                       Margin="12,0,12,6"/>
+        </StackPanel>
+
+        <!-- 页签 2：页面（页眉 / 页脚 / 正文边距） -->
+        <StackPanel x:Name="TypoPagePane" Visibility="Collapsed">
+            <!-- 页眉卡：显示开关与内容模式分离（决策 2·B），关闭时整卡退透明 + 说明 -->
+            <Border x:Name="ThGroup" Style="{StaticResource ToggleGroupCard}">
+                <StackPanel>
+                    <Grid Margin="4,0,4,8" MinHeight="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="页眉" Style="{StaticResource ToggleHeadTitle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="显示" Style="{StaticResource SwLabel}" Margin="0,0,8,0"/>
+                            <ToggleButton x:Name="ThShow" Style="{StaticResource ToggleSwitch}"
+                                          IsChecked="{Binding Running.IsHeadShown, Mode=TwoWay}"
+                                          ToolTip="显示页眉"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="ThBody"
+                                Visibility="{Binding Running.IsHeadShown, Converter={StaticResource Bool2Vis}}">
+                        <StackPanel Margin="4,0,4,8">
+                            <TextBlock Text="内容" Style="{StaticResource RowLabel}"/>
+                            <Border Style="{StaticResource SegTrack}">
+                                <UniformGrid Rows="1">
+                                    <RadioButton x:Name="HeadChapter" GroupName="PhHead" Style="{StaticResource MiniSegRadio}"
+                                                 Content="章节名" IsChecked="{Binding Running.IsHeadChapter, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="HeadBookChapter" GroupName="PhHead" Style="{StaticResource MiniSegRadio}"
+                                                 Content="书名·章节" IsChecked="{Binding Running.IsHeadBookChapter, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="HeadCustom" GroupName="PhHead" Style="{StaticResource MiniSegRadio}"
+                                                 Content="自定义" IsChecked="{Binding Running.IsHeadCustom, Mode=TwoWay}"/>
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid x:Name="HeadCustomRow" Margin="4,0,4,8"
+                              Visibility="{Binding Running.IsHeadCustomMode, Converter={StaticResource Bool2Vis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="自定义" Style="{StaticResource SwLabel}"/>
+                            <Border Grid.Column="1" Style="{StaticResource MiniInputBorder}">
+                                <Grid Margin="8,0">
+                                    <TextBox x:Name="HeadCustomBox" Style="{StaticResource BareTextBox}"
+                                             Text="{Binding Running.HeadCustom, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="占位符：{书名} {章节} {本章页码} {本章页数} {进度}"/>
+                                    <TextBlock Text="支持 {书名} {章节} 占位" >
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholder}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=HeadCustomBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                </DockPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="段首缩进" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <ToggleButton Grid.Column="1" x:Name="IndentToggle"
-                              Style="{StaticResource ToggleSwitch}"
-                              HorizontalAlignment="Left"
-                              IsChecked="{Binding IndentEnabled, Mode=TwoWay}"
-                              ToolTip="段首缩进 2 字符"/>
-                <TextBlock Grid.Column="2" Text="首行缩进 2 字符" FontSize="11.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center" Margin="10,0,0,0"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="字间距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="LetterSpacingSlider"
-                        Minimum="0" Maximum="0.3" TickFrequency="0.01"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.LetterSpacing, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="LetterSpacingLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.LetterSpacing, StringFormat={}{0:0.00}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="38"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="段落间距" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" x:Name="ParaSpacingSlider"
-                        Minimum="0" Maximum="2" TickFrequency="0.05"
-                        IsSnapToTickEnabled="True"
-                        Value="{Binding Typography.ParaSpacing, Mode=TwoWay}"/>
-                <TextBlock Grid.Column="2" x:Name="ParaSpacingLabel" FontSize="12"
-                           TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding Typography.ParaSpacing, StringFormat={}{0:0.00}}"
-                           Foreground="{DynamicResource Ink.Accent}"/>
-            </Grid>
-            <Grid Margin="6,0,6,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="66"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="字重" FontSize="12.5"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <UniformGrid Grid.Column="1" Rows="1">
-                    <RadioButton x:Name="Wt300" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhWeight" Content="细" Margin="0,0,3,0"
-                                 IsChecked="{Binding Typography.IsWeight300, Mode=TwoWay}"/>
-                    <RadioButton x:Name="Wt400" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhWeight" Content="常规" Margin="3,0"
-                                 IsChecked="{Binding Typography.IsWeight400, Mode=TwoWay}"/>
-                    <RadioButton x:Name="Wt500" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhWeight" Content="适中" Margin="3,0"
-                                 IsChecked="{Binding Typography.IsWeight500, Mode=TwoWay}"/>
-                    <RadioButton x:Name="Wt600" Style="{StaticResource MiniSegRadio}"
-                                 GroupName="PhWeight" Content="半粗" Margin="3,0,0,0"
-                                 IsChecked="{Binding Typography.IsWeight600, Mode=TwoWay}"/>
-                </UniformGrid>
-            </Grid>
-            <TextBlock FontSize="11" LineHeight="16" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Ink.Text2}" Opacity="0.8"
-                       Margin="6,10,6,0"
-                       Text="所有修改即时作用于阅读版面；页眉页脚支持 {书名} {章节} {本章页码} {本章页数} {进度} 占位符。"/>
-        </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
 
-        <Button x:Name="ResetTypoButton" Style="{StaticResource OutlineAccentButton}"
-                Content="恢复默认排版" Margin="6,0,6,6"
-                Command="{Binding RequestResetCommand}"/>
+                        <!-- 对齐 + 字号并排一行 -->
+                        <Grid Margin="4,0,4,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="对齐" Style="{StaticResource RowLabel}"/>
+                                <Border Style="{StaticResource SegTrack}">
+                                    <UniformGrid x:Name="HeadAlignSeg" Rows="1">
+                                        <RadioButton x:Name="HaLeft" GroupName="PhHeadAlign" Style="{StaticResource MiniSegRadio}"
+                                                     Content="居左" IsChecked="{Binding Typography.IsHeadLeft, Mode=TwoWay}"/>
+                                        <RadioButton x:Name="HaCenter" GroupName="PhHeadAlign" Style="{StaticResource MiniSegRadio}"
+                                                     Content="居中" IsChecked="{Binding Typography.IsHeadCenter, Mode=TwoWay}"/>
+                                        <RadioButton x:Name="HaRight" GroupName="PhHeadAlign" Style="{StaticResource MiniSegRadio}"
+                                                     Content="居右" IsChecked="{Binding Typography.IsHeadRight, Mode=TwoWay}"/>
+                                    </UniformGrid>
+                                </Border>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="字号" Style="{StaticResource RowLabel}"/>
+                                <Border Style="{StaticResource SegTrack}">
+                                    <UniformGrid x:Name="PhSizeSeg" Rows="1">
+                                        <RadioButton x:Name="PhSize10" GroupName="PhSize" Style="{StaticResource MiniSegRadio}"
+                                                     Content="10" IsChecked="{Binding Running.IsSize10, Mode=TwoWay}"/>
+                                        <RadioButton x:Name="PhSize11" GroupName="PhSize" Style="{StaticResource MiniSegRadio}"
+                                                     Content="11" IsChecked="{Binding Running.IsSize11, Mode=TwoWay}"/>
+                                        <RadioButton x:Name="PhSize12" GroupName="PhSize" Style="{StaticResource MiniSegRadio}"
+                                                     Content="12" IsChecked="{Binding Running.IsSize12, Mode=TwoWay}"/>
+                                    </UniformGrid>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 页眉上 / 下边距 -->
+                        <Grid Height="34" Margin="4,0,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="50"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="上边距" Style="{StaticResource SliderLabel}"/>
+                            <Slider Grid.Column="1" x:Name="HeadMtSlider"
+                                    Minimum="0" Maximum="160" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Value="{Binding Typography.HeadMt, Mode=TwoWay}"/>
+                            <TextBlock Grid.Column="2" x:Name="HeadMtLabel" Style="{StaticResource SliderValue}"
+                                       Text="{Binding Typography.HeadMt, StringFormat={}{0:0} px}"/>
+                        </Grid>
+                        <Grid Height="34" Margin="4,0,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="50"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="下边距" Style="{StaticResource SliderLabel}"/>
+                            <Slider Grid.Column="1" x:Name="HeadMbSlider"
+                                    Minimum="0" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Value="{Binding Typography.HeadMb, Mode=TwoWay}"/>
+                            <TextBlock Grid.Column="2" x:Name="HeadMbLabel" Style="{StaticResource SliderValue}"
+                                       Text="{Binding Typography.HeadMb, StringFormat={}{0:0} px}"/>
+                        </Grid>
+
+                        <!-- 分隔线子块：显隐独立开关，关闭时只留说明 -->
+                        <Border Margin="4,6,4,0" Padding="0,9,0,0" BorderThickness="0,1,0,0"
+                                BorderBrush="{DynamicResource Ink.Border}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,2" MinHeight="24">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="分隔线" Style="{StaticResource SubSec}"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="显示" Style="{StaticResource SwLabel}" Margin="0,0,8,0"/>
+                                        <ToggleButton x:Name="HeadDividerToggle" Style="{StaticResource ToggleSwitch}"
+                                                      IsChecked="{Binding Typography.HeadDivider, Mode=TwoWay}"
+                                                      ToolTip="页眉下缘发丝线"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="HdBody"
+                                            Visibility="{Binding Typography.HeadDivider, Converter={StaticResource Bool2Vis}}">
+                                    <TextBlock Text="线恒居中；左右间距为两侧最小留白" Style="{StaticResource HintText}"
+                                               Margin="0,0,0,2"/>
+                                    <Grid Height="34" Margin="0,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="长度" Style="{StaticResource SliderLabel}"/>
+                                        <Slider Grid.Column="1" x:Name="HeadLenSlider"
+                                                Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Typography.HeadLen, Mode=TwoWay}"/>
+                                        <TextBlock Grid.Column="2" x:Name="HeadLenLabel" Style="{StaticResource SliderValue}"
+                                                   Text="{Binding Typography.HeadLen, StringFormat={}{0:0} %}"/>
+                                    </Grid>
+                                    <Grid Height="34" Margin="0,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="左间距" Style="{StaticResource SliderLabel}"/>
+                                        <Slider Grid.Column="1" x:Name="HeadMlSlider"
+                                                Minimum="0" Maximum="400" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Typography.HeadMl, Mode=TwoWay}"/>
+                                        <TextBlock Grid.Column="2" x:Name="HeadMlLabel" Style="{StaticResource SliderValue}"
+                                                   Text="{Binding Typography.HeadMl, StringFormat={}{0:0} px}"/>
+                                    </Grid>
+                                    <Grid Height="34" Margin="0,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="右间距" Style="{StaticResource SliderLabel}"/>
+                                        <Slider Grid.Column="1" x:Name="HeadMrSlider"
+                                                Minimum="0" Maximum="400" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Typography.HeadMr, Mode=TwoWay}"/>
+                                        <TextBlock Grid.Column="2" x:Name="HeadMrLabel" Style="{StaticResource SliderValue}"
+                                                   Text="{Binding Typography.HeadMr, StringFormat={}{0:0} px}"/>
+                                    </Grid>
+                                </StackPanel>
+                                <TextBlock Text="分隔线已隐藏，打开开关后可设置长度与间距。">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Typography.HeadDivider}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock Text="页眉已关闭：不再渲染页眉内容与分隔线。"
+                               Margin="4,2,4,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Running.IsHeadShown}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <!-- 页脚卡 -->
+            <Border x:Name="TfGroup" Style="{StaticResource ToggleFootCard}">
+                <StackPanel>
+                    <Grid Margin="4,0,4,8" MinHeight="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="页脚" Style="{StaticResource ToggleFootTitle}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="显示" Style="{StaticResource SwLabel}" Margin="0,0,8,0"/>
+                            <ToggleButton x:Name="TfShow" Style="{StaticResource ToggleSwitch}"
+                                          IsChecked="{Binding Running.IsFootShown, Mode=TwoWay}"
+                                          ToolTip="显示页脚"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="TfBody"
+                                Visibility="{Binding Running.IsFootShown, Converter={StaticResource Bool2Vis}}">
+                        <StackPanel Margin="4,0,4,8">
+                            <TextBlock Text="内容" Style="{StaticResource RowLabel}"/>
+                            <Border Style="{StaticResource SegTrack}">
+                                <UniformGrid x:Name="FootSeg" Rows="1">
+                                    <RadioButton x:Name="FootFull" GroupName="PhFoot" Style="{StaticResource MiniSegRadio}"
+                                                 Content="页码·进度" IsChecked="{Binding Running.IsFootPageAndProgress, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="FootPage" GroupName="PhFoot" Style="{StaticResource MiniSegRadio}"
+                                                 Content="页码" IsChecked="{Binding Running.IsFootPageOnly, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="FootProgress" GroupName="PhFoot" Style="{StaticResource MiniSegRadio}"
+                                                 Content="进度" IsChecked="{Binding Running.IsFootProgressOnly, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="FootCustom" GroupName="PhFoot" Style="{StaticResource MiniSegRadio}"
+                                                 Content="自定义" IsChecked="{Binding Running.IsFootCustom, Mode=TwoWay}"/>
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid x:Name="FootCustomRow" Margin="4,0,4,8"
+                              Visibility="{Binding Running.IsFootCustomMode, Converter={StaticResource Bool2Vis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="自定义" Style="{StaticResource SwLabel}"/>
+                            <Border Grid.Column="1" Style="{StaticResource MiniInputBorder}">
+                                <Grid Margin="8,0">
+                                    <TextBox x:Name="FootCustomBox" Style="{StaticResource BareTextBox}"
+                                             Text="{Binding Running.FootCustom, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="占位符：{书名} {章节} {本章页码} {本章页数} {进度}"/>
+                                    <TextBlock Text="{}{本章页码}/{本章页数} · 全书 {进度}" >
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholder}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=FootCustomBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <StackPanel Margin="4,0,4,8">
+                            <TextBlock Text="对齐" Style="{StaticResource RowLabel}"/>
+                            <Border Style="{StaticResource SegTrack}">
+                                <UniformGrid x:Name="FootAlignSeg" Rows="1">
+                                    <RadioButton x:Name="FaSplit" GroupName="PhFootAlign" Style="{StaticResource MiniSegRadio}"
+                                                 Content="两侧分列" IsChecked="{Binding Typography.IsFootSplit, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="FaLeft" GroupName="PhFootAlign" Style="{StaticResource MiniSegRadio}"
+                                                 Content="居左" IsChecked="{Binding Typography.IsFootLeft, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="FaCenter" GroupName="PhFootAlign" Style="{StaticResource MiniSegRadio}"
+                                                 Content="居中" IsChecked="{Binding Typography.IsFootCenter, Mode=TwoWay}"/>
+                                    <RadioButton x:Name="FaRight" GroupName="PhFootAlign" Style="{StaticResource MiniSegRadio}"
+                                                 Content="居右" IsChecked="{Binding Typography.IsFootRight, Mode=TwoWay}"/>
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid Height="34" Margin="4,0,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="50"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="上边距" Style="{StaticResource SliderLabel}"/>
+                            <Slider Grid.Column="1" x:Name="FootMtSlider"
+                                    Minimum="0" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Value="{Binding Typography.FootMt, Mode=TwoWay}"/>
+                            <TextBlock Grid.Column="2" x:Name="FootMtLabel" Style="{StaticResource SliderValue}"
+                                       Text="{Binding Typography.FootMt, StringFormat={}{0:0} px}"/>
+                        </Grid>
+                        <Grid Height="34" Margin="4,0,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="50"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="52"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="下边距" Style="{StaticResource SliderLabel}"/>
+                            <Slider Grid.Column="1" x:Name="FootMbSlider"
+                                    Minimum="0" Maximum="160" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Value="{Binding Typography.FootMb, Mode=TwoWay}"/>
+                            <TextBlock Grid.Column="2" x:Name="FootMbLabel" Style="{StaticResource SliderValue}"
+                                       Text="{Binding Typography.FootMb, StringFormat={}{0:0} px}"/>
+                        </Grid>
+
+                        <Border Margin="4,6,4,0" Padding="0,9,0,0" BorderThickness="0,1,0,0"
+                                BorderBrush="{DynamicResource Ink.Border}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,2" MinHeight="24">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="分隔线" Style="{StaticResource SubSec}"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="显示" Style="{StaticResource SwLabel}" Margin="0,0,8,0"/>
+                                        <ToggleButton x:Name="FootDividerToggle" Style="{StaticResource ToggleSwitch}"
+                                                      IsChecked="{Binding Typography.FootDivider, Mode=TwoWay}"
+                                                      ToolTip="页脚上缘发丝线"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="FdBody"
+                                            Visibility="{Binding Typography.FootDivider, Converter={StaticResource Bool2Vis}}">
+                                    <TextBlock Text="线恒居中；左右间距为两侧最小留白" Style="{StaticResource HintText}"
+                                               Margin="0,0,0,2"/>
+                                    <Grid Height="34" Margin="0,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="长度" Style="{StaticResource SliderLabel}"/>
+                                        <Slider Grid.Column="1" x:Name="FootLenSlider"
+                                                Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Typography.FootLen, Mode=TwoWay}"/>
+                                        <TextBlock Grid.Column="2" x:Name="FootLenLabel" Style="{StaticResource SliderValue}"
+                                                   Text="{Binding Typography.FootLen, StringFormat={}{0:0} %}"/>
+                                    </Grid>
+                                    <Grid Height="34" Margin="0,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="左间距" Style="{StaticResource SliderLabel}"/>
+                                        <Slider Grid.Column="1" x:Name="FootMlSlider"
+                                                Minimum="0" Maximum="400" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Typography.FootMl, Mode=TwoWay}"/>
+                                        <TextBlock Grid.Column="2" x:Name="FootMlLabel" Style="{StaticResource SliderValue}"
+                                                   Text="{Binding Typography.FootMl, StringFormat={}{0:0} px}"/>
+                                    </Grid>
+                                    <Grid Height="34" Margin="0,0,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="右间距" Style="{StaticResource SliderLabel}"/>
+                                        <Slider Grid.Column="1" x:Name="FootMrSlider"
+                                                Minimum="0" Maximum="400" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Value="{Binding Typography.FootMr, Mode=TwoWay}"/>
+                                        <TextBlock Grid.Column="2" x:Name="FootMrLabel" Style="{StaticResource SliderValue}"
+                                                   Text="{Binding Typography.FootMr, StringFormat={}{0:0} px}"/>
+                                    </Grid>
+                                </StackPanel>
+                                <TextBlock Text="分隔线已隐藏，打开开关后可设置长度与间距。">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Typography.FootDivider}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock Text="页脚已关闭：不再渲染页码、进度与分隔线。"
+                               Margin="4,2,4,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Running.IsFootShown}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <!-- 正文边距卡 -->
+            <Border Style="{StaticResource TypoCard}">
+                <StackPanel>
+                    <Grid Margin="4,0,4,8" MinHeight="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="正文边距" Style="{StaticResource CardTitle}"/>
+                        <TextBlock Grid.Column="1" Text="文字距窗口边缘" FontSize="11"
+                                   Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="上边距" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="BodyMtSlider"
+                                Minimum="0" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Typography.BodyMt, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="BodyMtLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding Typography.BodyMt, StringFormat={}{0:0} px}"/>
+                    </Grid>
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="下边距" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="BodyMbSlider"
+                                Minimum="0" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Typography.BodyMb, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="BodyMbLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding Typography.BodyMb, StringFormat={}{0:0} px}"/>
+                    </Grid>
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="左边距" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="BodyMlSlider"
+                                Minimum="0" Maximum="400" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Typography.BodyMl, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="BodyMlLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding Typography.BodyMl, StringFormat={}{0:0} px}"/>
+                    </Grid>
+                    <Grid Height="34" Margin="4,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="50"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="右边距" Style="{StaticResource SliderLabel}"/>
+                        <Slider Grid.Column="1" x:Name="BodyMrSlider"
+                                Minimum="0" Maximum="400" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Typography.BodyMr, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="BodyMrLabel" Style="{StaticResource SliderValue}"
+                                   Text="{Binding Typography.BodyMr, StringFormat={}{0:0} px}"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
     </StackPanel>
 </UserControl>

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -45,12 +45,12 @@ public partial class VoiceSettingsViewModel : ObservableObject
         Presets = new ObservableCollection<AiPresetOption>(
             AiServicePresets.All.Select(p => new AiPresetOption(p.Id, p.Name)));
         TierOptions = new ObservableCollection<TierOptionVm>(
-            settings.Catalog.Tiers.Select(t => new TierOptionVm(t.Id, t.Name)));
+            settings.Catalog.Tiers.Select(t => new TierOptionVm(t.Id, t.Name, t.ShortName)));
         DefaultSlots = new ObservableCollection<DefaultVoiceSlotVm>(
         [
-            new DefaultVoiceSlotVm("旁白", VoiceGender.Unspecified, () => _settings.Catalog),
-            new DefaultVoiceSlotVm("男声", VoiceGender.Male, () => _settings.Catalog),
-            new DefaultVoiceSlotVm("女声", VoiceGender.Female, () => _settings.Catalog),
+            new DefaultVoiceSlotVm("旁白", VoiceGender.Unspecified, () => _settings.Catalog, messenger),
+            new DefaultVoiceSlotVm("男声", VoiceGender.Male, () => _settings.Catalog, messenger),
+            new DefaultVoiceSlotVm("女声", VoiceGender.Female, () => _settings.Catalog, messenger),
         ]);
         _settings.CatalogChanged += OnCatalogChanged;
         _settings.ProviderChanged += OnProviderChanged;
@@ -80,9 +80,8 @@ public partial class VoiceSettingsViewModel : ObservableObject
         if (value && !_syncing) _ = SetModeAsync(TtsReadMode.Cloud);
     }
 
-    public string ModeHint => IsCloudMode
-        ? "顶栏喇叭开始朗读时会自动打开朗读页签，按角色切换音色。"
-        : "使用 Windows 自带的离线语音，整页一个音色，不需要联网。";
+    /// <summary>朗读方式下方的说明（规范 v2.9 固定文案）。</summary>
+    public string ModeHint => "系统朗读离线可用、整页单一音色；AI 分角色需要联网与密钥。";
 
     private async Task SetModeAsync(TtsReadMode mode)
     {
@@ -191,7 +190,7 @@ public partial class VoiceSettingsViewModel : ObservableObject
         if (!same)
         {
             TierOptions.Clear();
-            foreach (var tier in tiers) TierOptions.Add(new TierOptionVm(tier.Id, tier.Name));
+            foreach (var tier in tiers) TierOptions.Add(new TierOptionVm(tier.Id, tier.Name, tier.ShortName));
         }
         foreach (var item in TierOptions) item.IsSelected = item.Id == _settings.TierId;
         OnPropertyChanged(nameof(HasTiers));
@@ -409,9 +408,14 @@ public partial class VoiceSettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>当前展开音色选择器的行；同一时间只有一个。</summary>
+    /// <summary>当前展开音色选择器的行；同一时间只有一个（手风琴，规范 v2.9 决策 3·A）。</summary>
     [ObservableProperty]
     private DefaultVoiceSlotVm? _expandedSlot;
+
+    partial void OnExpandedSlotChanged(DefaultVoiceSlotVm? value) => OnPropertyChanged(nameof(HasExpandedSlot));
+
+    /// <summary>有音色槽展开：缓存块暂时收起，改显示「缓存设置已暂时收起，完成选择后恢复」。</summary>
+    public bool HasExpandedSlot => ExpandedSlot is not null;
 
     public string? NarratorVoiceId => DefaultSlots[0].VoiceId;
 
@@ -431,12 +435,14 @@ public partial class VoiceSettingsViewModel : ObservableObject
         if (expand) OpenPicker(slot);
     }
 
+    /// <summary>音频槽内的选择器为紧凑形态（原型 pickerHtml chips:false）：不渲染档位胶囊与说明行。</summary>
     private void OpenPicker(DefaultVoiceSlotVm slot)
         => slot.Picker.Open(
             slot.VoiceId,
             voiceId => _ = ApplyDefaultVoiceAsync(slot, voiceId),
             voiceId => _messenger.Send(new Messages.PreviewVoice(voiceId)),
-            _settings.TierId);
+            _settings.TierId,
+            showTierChips: false);
 
     /// <summary>选中就写库并收起：默认音色没有「预览」一说，选完即为生效值。</summary>
     private async Task ApplyDefaultVoiceAsync(DefaultVoiceSlotVm slot, string voiceId)
@@ -475,6 +481,11 @@ public partial class VoiceSettingsViewModel : ObservableObject
     // ---- 缓存 ----
 
     [ObservableProperty] private string _cacheSizeText = "计算中…";
+
+    partial void OnCacheSizeTextChanged(string value) => OnPropertyChanged(nameof(CacheSummaryText));
+
+    /// <summary>缓存卡副行：已用容量 + 清空提示（原型 .cache-row span）。</summary>
+    public string CacheSummaryText => $"已用 {CacheSizeText} · 清空后需重新合成";
 
     [RelayCommand]
     private void RefreshCacheSize()
@@ -578,11 +589,14 @@ public partial class VoiceSettingsViewModel : ObservableObject
 }
 
 /// <summary>音色档位的一项（超自然 2.0 / 超自然 1.0 / 大模型 / 精品，或豆包唯一的 3.0 档）。</summary>
-public partial class TierOptionVm(string id, string name) : ObservableObject
+public partial class TierOptionVm(string id, string name, string shortName) : ObservableObject
 {
     public string Id { get; } = id;
 
     public string Name { get; } = name;
+
+    /// <summary>档位短名（分段控件上的标签，规范 v2.9：2.0 / 1.0 / 大模型 / 精品）。</summary>
+    public string ShortName { get; } = shortName;
 
     [ObservableProperty] private bool _isSelected;
 }
@@ -608,11 +622,12 @@ public partial class DefaultVoiceSlotVm : ObservableObject
     {
     }
 
-    public DefaultVoiceSlotVm(string label, VoiceGender gender, Func<VoiceCatalog> catalogProvider)
+    public DefaultVoiceSlotVm(string label, VoiceGender gender, Func<VoiceCatalog> catalogProvider,
+        IMessenger? messenger = null)
     {
         Label = label;
         Gender = gender;
-        Picker = new VoicePickerViewModel(catalogProvider);
+        Picker = new VoicePickerViewModel(catalogProvider, messenger);
     }
 
     public string Label { get; }
@@ -629,7 +644,17 @@ public partial class DefaultVoiceSlotVm : ObservableObject
 
     [ObservableProperty] private string _voiceName = string.Empty;
 
+    partial void OnVoiceNameChanged(string value) => OnPropertyChanged(nameof(FootText));
+
+    /// <summary>展开体底部的一行：已选 {音色名} · 点击任意一行即可切换（原型 .slot-foot）。</summary>
+    public string FootText => $"已选 {VoiceName} · 点击任意一行即可切换";
+
     [ObservableProperty] private bool _isExpanded;
+
+    partial void OnIsExpandedChanged(bool value) => OnPropertyChanged(nameof(ChevronUp));
+
+    /// <summary>槽头箭头：未展开为下箭头（ChevD 样式用 180° 旋转表达，见视图）。</summary>
+    public bool ChevronUp => IsExpanded;
 
     /// <summary>是否可以展开选择器：腾讯云恒为 true，豆包目录为空 / 未获取时为 false。</summary>
     [ObservableProperty] private bool _isEnabled = true;
