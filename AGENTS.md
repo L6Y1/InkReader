@@ -511,7 +511,7 @@ commit message：
 |---|---|---|
 | `docs/work-items/active/` 中对应的工作项 | 全程 | 范围、验收标准、设计、计划、缺陷、验收结论 |
 | `CHANGELOG.md` | 工作项完成时 | 用户可以感知的变化，写在 `Unreleased` 下 |
-| `docs/design/ui-spec.md` | UI 规则发生变化时 | 修订记录表加一行；须先经过用户的设计确认 |
+| `docs/design/ui-spec.md` | UI 规则发生变化时 | 修订记录表加一行（一句话摘要 + 正文链接），确认的同时回写正文；须先经过用户的设计确认 |
 | `docs/design/prototype/index.html` | UI 设计需要原型时 | 与规范保持一致 |
 | `docs/product.md` | 功能范围、限制、发布状态发生变化时 | 当前支持的功能、不包含的功能、限制、发布状态 |
 | `docs/known-issues.md` | 发现尚未解决的问题，或者问题被解决时 | 新问题加入；已解决的问题移除 |
