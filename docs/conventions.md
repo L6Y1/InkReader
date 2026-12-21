@@ -2,7 +2,7 @@
 
 > 记录当前仍然有效的实现规则：排版语义、自绘控件、点击区、边栏、底栏、页眉页脚、版本号、WPF 实现注意事项、MVVM、朗读。
 > 修改代码前先读本文档。遇到新的、以后还会用到的实现规则时，补充到对应的小节；一次性的问题不要记录在这里。
-> 最后更新：2026-12-15。
+> 最后更新：2026-12-21。
 
 ## 1. 排版语义照 CSS 口径
 
@@ -162,6 +162,10 @@
 ### 下拉框
 
 27. **自定义 `ComboBox` 模板下，`DisplayMemberPath` 对选中项不生效**。隐式样式把模板换成了自己的 `ContentPresenter`，选中项区域拿不到 `DisplayMemberPath` 生成的模板，于是退化成 `object.ToString()`——`record` 类型的项就露出一整串 `DefaultVoiceOption { Id = 403015, Name = 云大渊 }`（BUG-04）。要显示某个字段就用 `ItemTemplate`（`<DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>`），下拉项与选中项共用它。排查时不要读 `ComboBox.Text`：用 `ItemTemplate` 之后它也返回 `ToString()`，判据是 `SelectionBoxItemTemplate` 是否为 null。
+
+### 列表滚动
+
+28. **隐藏的列表不能只靠 `SelectionChanged` 里的 `ScrollIntoView` 跟随当前项**。目录面板随抽屉关闭是 `Collapsed`，当前章通常在目录隐藏期间更新，此时对 `ListBox` 调用 `ScrollIntoView` 不生效，重新打开后列表停在第一章。要在面板真正变为可见并完成布局后再补一次滚动（`DrawerView` 监听 `IsTocPanelVisible`，用 `DispatcherPriority.Loaded` 排在绑定与布局之后）；`SelectionChanged` 里只在 `ChapterList.IsVisible` 时滚动，覆盖抽屉内点选其它章。探针 `diag-toc.txt` 会检查当前章容器是否落在列表视口内以及滚动偏移。
 
 ## 9. 工程规则
 
