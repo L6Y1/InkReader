@@ -532,7 +532,7 @@ DEC-001 确定界面使用 WPF、架构使用 MVVM。实际实现中，业务逻
 
 - 探针和验证脚本先改为使用临时数据库，运行验证不影响正式数据。
 - 迁移期间 `main` 上不开始新的功能工作项。
-- 实现和验收过程见工作项 `docs/work-items/active/CHG-20261211-01-mvvm-migration.md`。完成后，本记录中的工作项路径改为归档路径。
+- 实现和验收过程见工作项 `docs/work-items/archive/CHG-20261211-01-mvvm-migration.md`。
 - 新的界面实现规则写入 `docs/conventions.md`。
 
 ## DEC-023 朗读独立成层，语音平台通过接口扩展

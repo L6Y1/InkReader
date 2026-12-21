@@ -10,7 +10,7 @@
 | 解决方案 | `InkReader.slnx` |
 | 远端 | https://github.com/L6Y1/InkReader |
 
-main 分支上有一批已经实现、尚未发布的功能（进度条点击定位、回退提示使用章内页码、界面层迁移到 MVVM），见 `CHANGELOG.md` 的 `[Unreleased]`。AI 分角色朗读在 `work/CHG-20261214-01-cloud-tts-roles` 分支上，待用户验收后合并。
+main 分支上有一批已经实现、尚未发布的功能（进度条点击定位、回退提示使用章内页码、界面层迁移到 MVVM、AI 分角色云端朗读、火山引擎 · 豆包 3.0 语音平台、规范 v2.9 / v3.0 的界面重组与排版页改版等），见 `CHANGELOG.md` 的 `[Unreleased]`。当前进行中的工作项为空，原有工作项已全部归档到 `docs/work-items/archive/`。
 
 ## 构建
 
