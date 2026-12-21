@@ -222,7 +222,7 @@ public interface ITextAnalysisProvider
 
 ### 3. 如何保持现有行为不变
 
-- `reader.tts_mode` 缺省为 `system`：升级后顶栏喇叭、语速、暂停 / 继续的行为与 v1.3 完全一致；
+- `reader.tts_mode` 缺省为 `system`：升级后顶栏喇叭、语速、暂停 / 继续的行为与改动前完全一致；
 - 云端路径不改 `TtsService`（System.Speech），只在 `ToggleTtsCommand` 里按模式分流；
 - 抽屉新增页签仅追加，不改原有四个页签的可见性与几何；
 - 关闭书 / 切换朗读方式 / 退出时先停云端播放，不并发两路声音。
