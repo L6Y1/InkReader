@@ -192,6 +192,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 $"chapterHeader={headingCheck}\n" +
                 $"highlight={Page.HighlightStart}/{Page.HighlightLength}");
 
+            _shell.CloseDrawer();
+            await Task.Delay(350);
+            await DumpTocScrollAsync(dir);
+
             _shell.OpenDrawer(DrawerTab.Toc);
             await Task.Delay(550);
             Snap(dir, "04-drawer-toc.png");
@@ -285,6 +289,90 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     }
 
     private static string Brush(Brush? b) => b is SolidColorBrush s ? s.Color.ToString() : b?.ToString() ?? "null";
+
+    /// <summary>
+    /// 目录滚动守卫：打开目录、从其它页签切到目录、滚走后重开，列表都必须滚动到当前正在阅读的章节。
+    /// 回归场景：当前章在抽屉关闭、目录面板 Collapsed 时更新，此时对隐藏列表调用 ScrollIntoView 不生效，
+    /// 目录打开后总是停在第一章。检查选中容器相对列表视口的位置，以及列表的纵向滚动偏移。
+    /// </summary>
+    private async Task DumpTocScrollAsync(string dir)
+    {
+        var lines = new List<string>();
+        var list = Drawer.ChapterList;
+        var start = Position;
+        int target = Math.Min(20, Reader.Chapters.Count - 1);   // 第 21 章：首屏之外
+
+        _shell.CloseDrawer();
+        await Task.Delay(300);
+        await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[target]);
+        await Task.Delay(350);
+
+        // ① 打开抽屉进入目录：当前章必须进入可见区域
+        _shell.OpenDrawer(DrawerTab.Toc);
+        await Task.Delay(500);
+        lines.Add(DescribeToc("① 打开目录", target, expectScrolled: true));
+
+        // ② 先把目录滚回顶部，再切到其它页签，然后切回目录：同样回到当前章
+        ScrollToc(sv => sv.ScrollToTop());
+        await Task.Delay(200);
+        bool topFirst = (FindDescendant<ScrollViewer>(list)?.VerticalOffset ?? -1) < 0.5;
+        _shell.OpenDrawer(DrawerTab.Search);
+        await Task.Delay(350);
+        _shell.TocTabSelected = true;   // 等价于点击分段控件的「目录」
+        await Task.Delay(500);
+        lines.Add(DescribeToc($"② 切到目录(切之前已滚回顶部={topFirst})", target, expectScrolled: true));
+
+        // ③ 在目录里手动滚回顶部后关闭抽屉，再重新打开：仍回到当前章
+        ScrollToc(sv => sv.ScrollToTop());
+        await Task.Delay(200);
+        _shell.CloseDrawer();
+        await Task.Delay(350);
+        _shell.OpenDrawer(DrawerTab.Toc);
+        await Task.Delay(500);
+        lines.Add(DescribeToc("③ 滚走后重开", target, expectScrolled: true));
+
+        // ④ 恢复：回到原来的章（首屏以内），目录停在顶部且当前章可见
+        _shell.CloseDrawer();
+        await Task.Delay(300);
+        await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[start.Chapter]);
+        await Task.Delay(350);
+        _shell.OpenDrawer(DrawerTab.Toc);
+        await Task.Delay(500);
+        lines.Add(DescribeToc($"④ 回到第 {start.Chapter + 1} 章", start.Chapter, expectScrolled: false));
+        _shell.CloseDrawer();
+        await Task.Delay(350);
+        var end = Position;
+        lines.Add($"位置恢复: ch{end.Chapter}p{end.Page} (expect ch{start.Chapter}p{start.Page}) "
+                  + $"{(end == start ? "OK" : "FAIL")}");
+
+        File.WriteAllLines(Path.Combine(dir, "diag-toc.txt"), lines);
+
+        void ScrollToc(Action<ScrollViewer> action)
+        {
+            if (FindDescendant<ScrollViewer>(list) is { } sv) action(sv);
+        }
+
+        string DescribeToc(string label, int expectedChapter, bool expectScrolled)
+        {
+            int index = list.SelectedIndex;
+            double offset = FindDescendant<ScrollViewer>(list)?.VerticalOffset ?? -1;
+            double viewport = list.ActualHeight;
+            bool visible = false;
+            double rowTop = 0, rowBottom = 0;
+            if (list.SelectedItem is not null
+                && list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem) is ListBoxItem row)
+            {
+                var p = row.TranslatePoint(new Point(0, 0), list);
+                rowTop = p.Y;
+                rowBottom = p.Y + row.ActualHeight;
+                visible = rowTop >= -0.5 && rowBottom <= viewport + 0.5;
+            }
+            bool offsetOk = expectScrolled ? offset > 0 : offset < 0.5;
+            bool ok = index == expectedChapter && visible && offsetOk;
+            return $"{label}: 选中={index}(expect {expectedChapter}) offset={offset:0} 视口高={viewport:0} "
+                   + $"当前行=[{rowTop:0},{rowBottom:0}] 可见={(visible ? "是" : "否")} {(ok ? "OK" : "FAIL")}";
+        }
+    }
 
     private (int Chapter, int Page) Position
         => (Reader.CurrentPage?.ChapterIndex ?? -1, Reader.CurrentPage?.PageIndex ?? -1);

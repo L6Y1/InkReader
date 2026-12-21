@@ -22,10 +22,11 @@ public partial class DrawerView : UserControl
     {
         InitializeComponent();
         DataContextChanged += (_, _) => Attach(DataContext as ShellViewModel);
-        // 目录跟随当前章滚动到可见范围
+        // 目录跟随当前章滚动到可见范围（列表已可见时，例如在抽屉里点选其它章）
         ChapterList.SelectionChanged += (_, e) =>
         {
-            if (e.AddedItems.Count > 0) ChapterList.ScrollIntoView(e.AddedItems[0]);
+            if (e.AddedItems.Count > 0 && ChapterList.IsVisible)
+                ChapterList.ScrollIntoView(e.AddedItems[0]);
         };
     }
 
@@ -49,7 +50,25 @@ public partial class DrawerView : UserControl
             case nameof(ShellViewModel.IsSearchTab):
                 if (_vm.IsSearchTab) FocusSearchBox();
                 break;
+            // 目录面板从 Collapsed 变为可见（打开抽屉进目录、或从其它页签切到目录）：
+            // 面板隐藏期间当前章更新时 ScrollIntoView 不生效，等布局完成后补一次滚动
+            case nameof(ShellViewModel.IsTocPanelVisible):
+                if (_vm.IsTocPanelVisible) ScheduleScrollTocToCurrent();
+                break;
         }
+    }
+
+    private void ScheduleScrollTocToCurrent()
+    {
+        // 低优先级排在数据绑定与布局之后执行，避免在面板尚未真正显示时滚动
+        Dispatcher.BeginInvoke(new Action(ScrollTocToCurrent), DispatcherPriority.Loaded);
+    }
+
+    private void ScrollTocToCurrent()
+    {
+        if (!ChapterList.IsVisible) return;
+        if (ChapterList.SelectedItem is not { } chapter) return;
+        ChapterList.ScrollIntoView(chapter);
     }
 
     private ReaderView? Reader => Window.GetWindow(this)?.FindName("ReaderView") as ReaderView;
