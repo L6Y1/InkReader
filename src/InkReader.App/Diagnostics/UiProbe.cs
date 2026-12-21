@@ -186,7 +186,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             File.WriteAllText(Path.Combine(dir, "diag.txt"),
                 $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
                 $"pager.LineHeight={(Reader.Session.Pager as Text.WpfChapterPager)?.LineHeight} pages={page?.PageCount}\n" +
-                $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentChars} gapEms={Page.ParagraphGapEms}\n" +
+                $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentMode} gapEms={Page.ParagraphGapEms}\n" +
                 $"view={Page.DebugMetrics} firstLine=\"{(Page.PageLines is { Count: > 0 } l ? l[0].Text : "")}\"\n" +
                 $"win={_window.ActualWidth}x{_window.ActualHeight} shelfBody={ShelfView.ShelfBody.ActualWidth} contCard={ShelfView.ContinueCard.ActualWidth} width={ShelfView.ContinueCard.Width} max={ShelfView.ContinueCard.MaxWidth}\n" +
                 $"chapterHeader={headingCheck}\n" +
@@ -2107,6 +2107,43 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool weightOk = heavy == FontWeights.SemiBold && normal == FontWeights.Normal;
         lines.Add($"⑥ 字重: 半粗={heavy} 常规={normal} {(weightOk ? "OK" : "FAIL")}");
 
+        // ⑥b 段首缩进方式：统一 2 字（默认）/ 保持原文，界面选中、提示与版心缩进同步生效
+        bool defaultIndentUi = SubTypo.IndentUniform.IsChecked == true && SubTypo.IndentSource.IsChecked == false;
+        VisualLine? firstUniform = Page.PageLines is { Count: > 0 } ul ? ul[0] : null;
+        bool uniformApplied = Settings.IndentMode == ParagraphIndentMode.UniformTwoChars
+                              && Page.ParagraphIndentMode == ParagraphIndentMode.UniformTwoChars
+                              && firstUniform is { } uLine
+                              && Math.Abs(uLine.Indent - Page.FontSize * 2) < 0.5;
+        int uniformChanges = 0;
+        EventHandler onTypesetting = (_, _) => uniformChanges++;
+        Settings.TypesettingChanged += onTypesetting;
+        Settings.IsIndentSource = true;
+        await Task.Delay(500);
+        Settings.TypesettingChanged -= onTypesetting;
+        _window.UpdateLayout();
+        VisualLine? firstSource = Page.PageLines is { Count: > 0 } sl ? sl[0] : null;
+        bool sourceUi = SubTypo.IndentSource.IsChecked == true && SubTypo.IndentUniform.IsChecked == false;
+        bool sourceApplied = Settings.IndentMode == ParagraphIndentMode.Source
+                             && Page.ParagraphIndentMode == ParagraphIndentMode.Source
+                             && firstSource is { } sLine
+                             && Math.Abs(sLine.Indent) < 0.01
+                             && uniformChanges > 0;
+        bool indentHintOk = !string.IsNullOrWhiteSpace(SubTypo.IndentHint.Text);
+        // 两段不越界：最右一段的右边界不能挤出分段槽
+        _window.UpdateLayout();
+        double indentMaxRight = 0;
+        foreach (var child in SubTypo.IndentSeg.Children.OfType<FrameworkElement>())
+        {
+            var pt = child.TranslatePoint(new Point(child.ActualWidth, 0), SubTypo.IndentSeg);
+            indentMaxRight = Math.Max(indentMaxRight, pt.X);
+        }
+        bool indentSegOk = SubTypo.IndentSeg.Children.Count == 2
+                           && indentMaxRight <= SubTypo.IndentSeg.ActualWidth + 0.5;
+        lines.Add($"⑥b 段首缩进: 默认统一={defaultIndentUi} 统一生效={uniformApplied}(首行缩进={firstUniform?.Indent:0.0}) "
+                  + $"切原文={sourceUi} 原文生效={sourceApplied}(首行缩进={firstSource?.Indent:0.0}) 事件={uniformChanges} "
+                  + $"提示={indentHintOk} 分段={SubTypo.IndentSeg.Children.Count} 最右={indentMaxRight:0}/{SubTypo.IndentSeg.ActualWidth:0} "
+                  + $"{(defaultIndentUi && uniformApplied && sourceUi && sourceApplied && indentHintOk && indentSegOk ? "OK" : "FAIL")}");
+
         // ⑦ 自定义模板：占位符即时填充（输入即渲染）
         running.IsHeadCustom = true;
         await Task.Delay(150);
@@ -2145,7 +2182,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                        && Math.Abs(Page.PagePadding.Left - 202) < 0.01
                        && Math.Abs(Page.PagePadding.Right - 202) < 0.01
                        && Math.Abs(Page.PagePadding.Top - 10) < 0.01
-                       && Math.Abs(Page.PagePadding.Bottom - 10) < 0.01;
+                       && Math.Abs(Page.PagePadding.Bottom - 10) < 0.01
+                       && Settings.IndentMode == ParagraphIndentMode.UniformTwoChars
+                       && Page.ParagraphIndentMode == ParagraphIndentMode.UniformTwoChars
+                       && SubTypo.IndentUniform.IsChecked == true;
         lines.Add($"⑧ 恢复默认: 确认框={overlayShown} 取消不落地={cancelKept} 全回初始={resetOk} "
                   + $"{(overlayShown && cancelKept && resetOk ? "OK" : "FAIL")}");
         Snap(dir, "13-typo-panel.png");
@@ -2158,6 +2198,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                            && SubTypo.TypoPagePane.Visibility == Visibility.Collapsed;
         lines.Add($"⑨ 正文页签: 可见={SubTypo.TypoTextPane.Visibility} 页面={SubTypo.TypoPagePane.Visibility} {(backTextTab ? "OK" : "FAIL")}");
         Snap(dir, "13b-typo-panel-text.png");
+        PanelSet.ScrollToEnd();
+        await Task.Delay(250);
+        Snap(dir, "13c-typo-panel-paragraph.png");
+        PanelSet.ScrollToTop();
 
         // 收尾：二级 → 一级 → 关抽屉；再兜一次默认，确保配置不被探针改写
         Settings.CloseSubPage();

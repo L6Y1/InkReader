@@ -13,6 +13,17 @@ public static class TextLayoutEngine
     /// <summary>绘制段落首行时避免出现在行首的标点（避头规则）。</summary>
     private static readonly char[] ClosingPunctuation = "，。；：？！、）】》”’…—·～".ToCharArray();
 
+    /// <summary>
+    /// 段落开头连续空白字符的长度（全角空格、半角空格、Tab 等）。
+    /// 统一 2 字缩进模式下忽略这些原文自带的段首空白，只按 2 字几何缩进渲染。
+    /// </summary>
+    public static int CountLeadingIndentWhitespace(string paragraph)
+    {
+        int i = 0;
+        while (i < paragraph.Length && char.IsWhiteSpace(paragraph[i])) i++;
+        return i;
+    }
+
     /// <summary>测量一段文本的渲染宽度（DPI 无关单位）。</summary>
     public static double Measure(string text, Typeface typeface, double fontSize, double pixelsPerDip)
         => Measure(text, typeface, fontSize, pixelsPerDip, 0);

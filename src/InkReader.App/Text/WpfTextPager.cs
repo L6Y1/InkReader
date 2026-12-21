@@ -1,6 +1,7 @@
 ﻿using System.Windows;
 using System.Windows.Media;
 using InkReader.Core.Paging;
+using InkReader.Core.Settings;
 
 namespace InkReader.App.Text;
 
@@ -30,12 +31,16 @@ public sealed class WpfTextPager : ITextPager
     public double LineSpacing { get; }
     public double LineHeight => _lineHeight;
 
-    /// <summary>段首缩进字符数（按全角宽度近似）。</summary>
-    public int ParagraphIndentChars { get; }
+    /// <summary>段首缩进方式（统一 2 字 / 保持原文）。</summary>
+    public ParagraphIndentMode IndentMode { get; }
+
+    /// <summary>段首缩进字符数：统一模式为 2，保持原文为 0。</summary>
+    public int ParagraphIndentChars => IndentMode == ParagraphIndentMode.UniformTwoChars ? ParagraphIndent.UniformChars : 0;
 
     public WpfTextPager(FontFamily fontFamily, double fontSize, double lineSpacing,
         double maxTextWidth, double contentHeight, double pixelsPerDip,
-        int paragraphIndentChars = 2, double paragraphGap = 0, double firstPageReserve = 0,
+        ParagraphIndentMode indentMode = ParagraphIndentMode.UniformTwoChars,
+        double paragraphGap = 0, double firstPageReserve = 0,
         double letterSpacing = 0, FontWeight? fontWeight = null)
     {
         _typeface = new Typeface(fontFamily, FontStyles.Normal, fontWeight ?? FontWeights.Normal, FontStretches.Normal);
@@ -44,7 +49,7 @@ public sealed class WpfTextPager : ITextPager
         _pixelsPerDip = pixelsPerDip;
         _maxWidth = maxTextWidth;
         _contentHeight = contentHeight;
-        ParagraphIndentChars = paragraphIndentChars;
+        IndentMode = indentMode;
         _paragraphGap = Math.Max(0, paragraphGap);
         _firstPageReserve = Math.Max(0, firstPageReserve);
         _letterSpacing = Math.Max(0, letterSpacing);
@@ -53,6 +58,9 @@ public sealed class WpfTextPager : ITextPager
     }
 
     public double IndentWidth => ParagraphIndentChars * _fontSize;
+
+    /// <summary>统一 2 字缩进的几何宽度（字号 × 2）。</summary>
+    private double UniformIndentWidth => ParagraphIndent.UniformChars * _fontSize;
 
     /// <summary>ITextPager 实现（不跳过章标题重复行）。</summary>
     public IReadOnlyList<PageSlice> Paginate(string chapterText, int chapterIndex)
@@ -101,36 +109,48 @@ public sealed class WpfTextPager : ITextPager
                 continue;
             }
 
-            var lines = TextLayoutEngine.WrapParagraphMapped(paragraph, _typeface,
-                _fontSize, _pixelsPerDip, _maxWidth, IndentWidth, _letterSpacing);
+            // 统一 2 字缩进：去掉原文段首空白，只按 2 字几何缩进渲染；
+            // 保持原文缩进：不加几何缩进，原样保留段首空白。两种方式下 PageSlice.Text 都是原文切片，
+            // 只有视觉行跳过段首空白，SourceStart 仍指回原文下标（不影响朗读、书签与高亮定位）。
+            int leading = IndentMode == ParagraphIndentMode.UniformTwoChars
+                ? TextLayoutEngine.CountLeadingIndentWhitespace(paragraph)
+                : 0;
+            string body = leading > 0 ? paragraph[leading..] : paragraph;
+            double firstLineIndent = IndentMode == ParagraphIndentMode.UniformTwoChars ? UniformIndentWidth : 0;
+            var lines = TextLayoutEngine.WrapParagraphMapped(body, _typeface,
+                _fontSize, _pixelsPerDip, _maxWidth, firstLineIndent, _letterSpacing);
 
-            int lineOffset = offset;
+            int bodyStart = offset + leading;
+            int consumed = 0;
             for (int li = 0; li < lines.Count; li++)
             {
                 var line = lines[li];
+                int rawLineStart = bodyStart + consumed;
                 // 首页顶部有章标题，可用高度相应减少（与 PageView 的绘制口径一致）
                 double pageHeight = Math.Max(_lineHeight,
                     pageIndex == 0 ? _contentHeight - _firstPageReserve : _contentHeight);
                 if (used > 0 && used + _lineHeight > pageHeight)
                 {
-                    // 页满：在当前行之前切页
+                    // 页满：在当前行之前切页。段首行切页时页边界回到段落起点（包含原文段首空白），
+                    // 保证 PageSlice.Text 连续且不丢字符；视觉行的 SourceStart 再相对页首跳过空白。
+                    int breakRaw = li == 0 ? offset : rawLineStart;
                     pages.Add(new PageSlice(chapterIndex, pageIndex++, pageStart,
-                        chapterText[pageStart..lineOffset], curStartsMidPara, pageLines));
+                        chapterText[pageStart..breakRaw], curStartsMidPara, pageLines));
                     pageLines = new List<VisualLine>();
-                    pageStart = lineOffset;
+                    pageStart = breakRaw;
                     used = 0;
-                    curStartsMidPara = lineOffset != paragraphStart;
+                    curStartsMidPara = breakRaw != paragraphStart;
                 }
                 used += _lineHeight;
                 bool paragraphEnd = li == lines.Count - 1 && hasNewline;
-                // 源坐标转为页内下标
-                pageLines.Add(new VisualLine(line.Text, lineOffset - pageStart, line.Indent, paragraphEnd));
-                lineOffset += line.Text.Length;
+                // 源坐标转为页内下标（已跳过被隐藏的段首空白）
+                pageLines.Add(new VisualLine(line.Text, rawLineStart - pageStart, line.Indent, paragraphEnd));
+                consumed += line.Text.Length;
                 // 段间距：与 PageView 的绘制规则保持一致，页边界因此也一致
                 if (paragraphEnd) used += _paragraphGap;
             }
-            if (hasNewline) lineOffset++; // 换行符计入字符偏移
-            offset = lineOffset;
+            offset = bodyStart + consumed;
+            if (hasNewline) offset++; // 换行符计入字符偏移
         }
 
         if (pageStart < chapterText.Length)

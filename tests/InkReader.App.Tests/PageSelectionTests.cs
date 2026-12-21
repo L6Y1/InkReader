@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using InkReader.App.Controls;
 using InkReader.App.Text;
+using InkReader.Core.Settings;
 
 namespace InkReader.App.Tests;
 
@@ -33,7 +34,7 @@ public sealed class PageSelectionTests
         {
             FontSize = 18,
             LineSpacing = 1.5,
-            ParagraphIndentChars = 0,
+            ParagraphIndentMode = ParagraphIndentMode.Source,
             ParagraphGapEms = 0,
             LetterSpacingEms = 0,
             PagePadding = new Thickness(0),

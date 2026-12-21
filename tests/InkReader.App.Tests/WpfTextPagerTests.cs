@@ -1,6 +1,7 @@
 ﻿using System.Windows.Media;
 using InkReader.App.Text;
 using InkReader.Core.Paging;
+using InkReader.Core.Settings;
 
 namespace InkReader.App.Tests;
 
@@ -10,8 +11,9 @@ public class WpfTextPagerTests
     private const double PixelsPerDip = 1.0;
 
     private static WpfTextPager CreatePager(double fontSize = 18, double lineSpacing = 1.45,
-        double maxWidth = 700, double contentHeight = 600, int indentChars = 2)
-        => new(TestFont, fontSize, lineSpacing, maxWidth, contentHeight, PixelsPerDip, indentChars);
+        double maxWidth = 700, double contentHeight = 600,
+        ParagraphIndentMode indentMode = ParagraphIndentMode.UniformTwoChars)
+        => new(TestFont, fontSize, lineSpacing, maxWidth, contentHeight, PixelsPerDip, indentMode);
 
     private static string BuildChapter(int chars = 12000)
     {
@@ -112,5 +114,86 @@ public class WpfTextPagerTests
         var pages = pager.Paginate(string.Empty, 0);
         var page = Assert.Single(pages);
         Assert.Equal(string.Empty, page.Text);
+    }
+
+    [Fact]
+    public void Paginate_UniformIndent_RemovesOriginalLeadingWhitespaceAndAppliesTwoChars()
+    {
+        // 每段自带的缩进各不相同：两个全角空格、四个半角空格、Tab、无空白
+        string chapter = "　　第一段正文。\n    第二段正文。\n\t第三段正文。\n第四段正文。";
+        var pager = CreatePager();
+        var pages = pager.Paginate(chapter, 0);
+        var lines = WpfTextPager.GetLayout(Assert.Single(pages))!;
+
+        Assert.Equal(4, lines.Count);
+        foreach (var line in lines)
+        {
+            Assert.Equal(2 * 18, line.Indent, 3);
+            Assert.False(line.Text.Length > 0 && char.IsWhiteSpace(line.Text[0]),
+                $"统一缩进模式不应保留段首空白：\"{line.Text}\"");
+        }
+        Assert.Equal("第一段正文。", lines[0].Text);
+        Assert.Equal("第二段正文。", lines[1].Text);
+        Assert.Equal("第三段正文。", lines[2].Text);
+        Assert.Equal("第四段正文。", lines[3].Text);
+
+        // 页切片仍是完整原文（朗读 / 书签 / 全书偏移依赖原文下标）
+        Assert.Equal(chapter, string.Concat(pages.Select(p => p.Text)));
+        Assert.Equal(chapter.IndexOf('第'), lines[0].SourceStart);
+        Assert.Equal(chapter.IndexOf("第二段", StringComparison.Ordinal), lines[1].SourceStart);
+    }
+
+    [Fact]
+    public void Paginate_SourceIndent_KeepsOriginalWhitespaceWithoutExtraIndent()
+    {
+        string chapter = "　　第一段正文。\n    第二段正文。\n第三段正文。";
+        var pager = CreatePager(indentMode: ParagraphIndentMode.Source);
+        var pages = pager.Paginate(chapter, 0);
+        var lines = WpfTextPager.GetLayout(Assert.Single(pages))!;
+
+        Assert.Equal(3, lines.Count);
+        Assert.All(lines, line => Assert.Equal(0, line.Indent, 6));
+        Assert.Equal("　　第一段正文。", lines[0].Text);
+        Assert.Equal("    第二段正文。", lines[1].Text);
+        Assert.Equal("第三段正文。", lines[2].Text);
+        Assert.Equal(chapter, string.Concat(pages.Select(p => p.Text)));
+    }
+
+    [Fact]
+    public void Paginate_UniformIndent_TrimsOnlyFirstLineAndContinuesWithoutIndent()
+    {
+        // 段落足够长以折成多行：只有视觉首行缩进 2 字，续行缩进 0
+        string paragraph = "　　" + string.Concat(Enumerable.Repeat("这是用来验证折行续行不缩进的正文。", 12));
+        var pager = CreatePager(maxWidth: 300, contentHeight: 600);
+        var pages = pager.Paginate(paragraph, 0);
+        var lines = WpfTextPager.GetLayout(pages[0])!;
+
+        Assert.True(lines.Count > 1, "应折成多行");
+        Assert.Equal(2 * 18, lines[0].Indent, 3);
+        Assert.False(char.IsWhiteSpace(lines[0].Text[0]));
+        Assert.All(lines.Skip(1), line => Assert.Equal(0, line.Indent, 6));
+        Assert.Equal(paragraph.TrimStart(), string.Concat(lines.Select(l => l.Text)));
+    }
+
+    [Fact]
+    public void Paginate_UniformIndent_PageBreakAtTrimmedParagraphKeepsSliceContinuous()
+    {
+        // 每段一行（宽 700 足够容纳短句），页高 36 = 2 行；第 3 段带原文缩进且正好在页首切页
+        string chapter = "甲段。\n乙段。\n　　丙段。\n　　丁段。";
+        var pager = CreatePager(fontSize: 18, lineSpacing: 1.0, maxWidth: 700, contentHeight: 36,
+            indentMode: ParagraphIndentMode.UniformTwoChars);
+        var pages = pager.Paginate(chapter, 0);
+
+        Assert.Equal(2, pages.Count);
+        Assert.Equal(chapter, string.Concat(pages.Select(p => p.Text)));
+        Assert.StartsWith("　　丙段。", pages[1].Text);
+        var lines = WpfTextPager.GetLayout(pages[1])!;
+        // 页首段落的视觉行跳过原文缩进，但源坐标指回页内的「丙」字（下标 2）
+        Assert.Equal("丙段。", lines[0].Text);
+        Assert.Equal(2 * 18, lines[0].Indent, 3);
+        Assert.Equal(2, lines[0].SourceStart);
+        Assert.Equal("丁段。", lines[1].Text);
+        Assert.Equal(2 * 18, lines[1].Indent, 3);
+        Assert.Equal(pages[1].Text.IndexOf("丁段", StringComparison.Ordinal), lines[1].SourceStart);
     }
 }

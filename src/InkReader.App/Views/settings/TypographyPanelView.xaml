@@ -348,26 +348,25 @@
                 </StackPanel>
             </Border>
 
-            <!-- 段落卡：段首缩进开关 + 字间距 + 段落间距 -->
+            <!-- 段落卡：段首缩进方式（统一 2 字 / 保持原文）+ 字间距 + 段落间距 -->
             <Border Style="{StaticResource TypoCard}">
                 <StackPanel>
                     <TextBlock Text="段落" Style="{StaticResource CardTitle}" Margin="4,0,4,8"/>
-                    <Grid Margin="4,0,4,8" MinHeight="38">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Text="段首缩进" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Ink.Text}"/>
-                            <TextBlock Text="每段首行缩进 2 个字符" FontSize="11" Margin="0,1,0,0"
-                                       Foreground="{DynamicResource Ink.Text2}"/>
-                        </StackPanel>
-                        <ToggleButton Grid.Column="1" x:Name="IndToggle" Style="{StaticResource ToggleSwitch}"
-                                      VerticalAlignment="Center"
-                                      IsChecked="{Binding IndentEnabled, Mode=TwoWay}"
-                                      ToolTip="段首缩进 2 字符"/>
-                    </Grid>
+                    <StackPanel Margin="4,0,4,8">
+                        <TextBlock Text="段首缩进" Style="{StaticResource RowLabel}"/>
+                        <Border Style="{StaticResource SegTrack}">
+                            <UniformGrid x:Name="IndentSeg" Rows="1">
+                                <RadioButton x:Name="IndentUniform" GroupName="TypoIndent" Style="{StaticResource LhRadio}"
+                                             Content="统一 2 字缩进"
+                                             IsChecked="{Binding IsIndentUniform, Mode=TwoWay}"/>
+                                <RadioButton x:Name="IndentSource" GroupName="TypoIndent" Style="{StaticResource LhRadio}"
+                                             Content="保持原文缩进"
+                                             IsChecked="{Binding IsIndentSource, Mode=TwoWay}"/>
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock x:Name="IndentHint" Text="{Binding IndentModeHint}"
+                                   Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                    </StackPanel>
                     <Grid Height="34" Margin="4,0,4,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="50"/>

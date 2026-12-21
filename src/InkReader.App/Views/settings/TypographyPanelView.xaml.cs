@@ -220,7 +220,8 @@ public partial class TypographyPanelView : UserControl
         var family = new FontFamily(_vm.SelectedFont.Stack);
         var weight = FontWeight.FromOpenTypeWeight(Math.Clamp(typo.FontWeight, 1, 999));
         double lineHeight = bodyFont * _vm.LineSpacing;
-        string indent = _vm.IndentEnabled ? "　　" : string.Empty;
+        // 统一 2 字缩进：预览按 2 个全角空格表现段首缩进；保持原文缩进：不额外添加空白
+        string indent = _vm.IndentMode == ParagraphIndentMode.UniformTwoChars ? "　　" : string.Empty;
 
         ApplyBodyText(PvBodyP1, PvBodyP2, family, weight, bodyFont, lineHeight);
         PvBodyP1.Text = indent + SampleP1;

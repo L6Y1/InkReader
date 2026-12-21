@@ -134,7 +134,7 @@ public partial class SettingsViewModel : ObservableObject
             _lineSpacing = Math.Round(spacing, 1);
             SyncSpacingFlags();
 
-            IndentEnabled = values.IndentChars != 0;
+            LoadIndentMode(values.IndentChars);
 
             MarkSelectedFont(Fonts[BodyFonts.IndexOf(values.FontFamily)]);
         }
@@ -313,18 +313,57 @@ public partial class SettingsViewModel : ObservableObject
         IsSpacingLoose = Math.Abs(_lineSpacing - LooseSpacing) < 0.001;
     }
 
-    [ObservableProperty]
-    private bool _indentEnabled = true;
+    private ParagraphIndentMode _indentMode = ParagraphIndentMode.UniformTwoChars;
+    private bool _syncingIndent;
 
-    partial void OnIndentEnabledChanged(bool value)
+    /// <summary>段首缩进方式：统一 2 字（默认）或保持原文缩进。</summary>
+    public ParagraphIndentMode IndentMode => _indentMode;
+
+    [ObservableProperty] private bool _isIndentUniform = true;
+    [ObservableProperty] private bool _isIndentSource;
+
+    /// <summary>段落卡底部的当前方式说明。</summary>
+    public string IndentModeHint => _indentMode == ParagraphIndentMode.Source
+        ? "按 TXT 原文自带的空白缩进渲染，不额外添加缩进"
+        : "忽略原文段首空白，每段首行统一缩进 2 个字";
+
+    partial void OnIsIndentUniformChanged(bool value) => SetIndentMode(value, ParagraphIndentMode.UniformTwoChars);
+    partial void OnIsIndentSourceChanged(bool value) => SetIndentMode(value, ParagraphIndentMode.Source);
+
+    /// <summary>读入存储值（2 / 非 0 / 缺失 = 统一 2 字，0 = 保持原文），不保存、不触发重排。</summary>
+    private void LoadIndentMode(int? stored)
     {
+        _indentMode = ParagraphIndent.FromStoredChars(stored);
+        SyncIndentFlags();
+    }
+
+    private void SetIndentMode(bool selected, ParagraphIndentMode mode)
+    {
+        // 取消选中不改变方式：同组的 RadioButton 会先给原来那一项写 false
+        if (!selected || _syncingIndent) return;
+        if (_indentMode == mode) return;
+        _indentMode = mode;
+        SyncIndentFlags();
+        OnPropertyChanged(nameof(IndentMode));
+        OnPropertyChanged(nameof(IndentModeHint));
         if (_initializing) return;
-        _store.SaveDetached(SettingsStore.KeyIndent, value ? 2 : 0);
+        _store.SaveDetached(SettingsStore.KeyIndent, ParagraphIndent.ToStoredChars(mode));
         RaiseTypesettingChanged();
     }
 
-    /// <summary>段首缩进的字符数。</summary>
-    public int IndentChars => IndentEnabled ? 2 : 0;
+    private void SyncIndentFlags()
+    {
+        _syncingIndent = true;
+        try
+        {
+            IsIndentUniform = _indentMode == ParagraphIndentMode.UniformTwoChars;
+            IsIndentSource = _indentMode == ParagraphIndentMode.Source;
+        }
+        finally
+        {
+            _syncingIndent = false;
+        }
+    }
 
     // ---- 字体 ----
 
@@ -456,10 +495,13 @@ public partial class SettingsViewModel : ObservableObject
             FontSize = 19;
             _lineSpacing = NormalSpacing;
             SyncSpacingFlags();
-            IndentEnabled = true;
+            _indentMode = ParagraphIndentMode.UniformTwoChars;
+            SyncIndentFlags();
             OnPropertyChanged(nameof(LineSpacing));
             OnPropertyChanged(nameof(LineSpacingSlider));
             OnPropertyChanged(nameof(LineSpacingText));
+            OnPropertyChanged(nameof(IndentMode));
+            OnPropertyChanged(nameof(IndentModeHint));
         }
         finally
         {
@@ -470,7 +512,7 @@ public partial class SettingsViewModel : ObservableObject
         await Running.ResetToDefaultAsync();
         await _store.SaveAsync(SettingsStore.KeyFontSize, 19.0);
         await _store.SaveAsync(SettingsStore.KeyLineSpacing, NormalSpacing);
-        await _store.SaveAsync(SettingsStore.KeyIndent, 2);
+        await _store.SaveAsync(SettingsStore.KeyIndent, ParagraphIndent.UniformChars);
         await _store.SaveAsync(SettingsStore.KeyFontFamily, BodyFonts.All[0].Name);
         RaiseTypesettingChanged();
         _messenger.Send(new Messages.Toast("排版已恢复默认"));
@@ -479,7 +521,8 @@ public partial class SettingsViewModel : ObservableObject
     private void RaiseTypesettingChanged()
     {
         OnPropertyChanged(nameof(SelectedFont));
-        OnPropertyChanged(nameof(IndentChars));
+        OnPropertyChanged(nameof(IndentMode));
+        OnPropertyChanged(nameof(IndentModeHint));
         TypesettingChanged?.Invoke(this, EventArgs.Empty);
     }
 }

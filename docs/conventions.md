@@ -8,6 +8,7 @@
 
 - `line-height = 字号 × 倍数`，**不是**字体自然行高 × 倍数（早期实现按后者导致行高偏松约 30%）。
 - 段间距 `0.55em`；空行折叠，不占视觉行；页首要预留章标题高度；正文首行与章标题重复时跳过。
+- 段首缩进两种方式（`ParagraphIndentMode`，存储键 `reader.indent_chars`：2 = 统一 2 字 / 0 = 保持原文）：统一模式在每个段落折行前用 `TextLayoutEngine.CountLeadingIndentWhitespace` 裁掉原文段首空白（全角 / 半角空格、Tab），只对视觉首行施加 2em 几何缩进；保持原文模式不施加几何缩进，原样渲染原文段首空白。**`PageSlice.Text` 必须保持原文切片**（含段首空白），只有视觉行跳过空白且 `SourceStart` 指回原文下标；段首行恰好落在页首切页时，页边界回到段落起点（`breakRaw = offset`），否则整页偏移会丢字符。分页器与 `PageView.RenderFromText` 两处逻辑必须一致。
 - 字距 `em` 值 → `字距 = 字号 × ems`，行宽另加 `字距 × 字符数`（`TextLayoutEngine.Measure` 第五参）。字距 / 字重 / 段距 / 正文边距改动必须**同时**传给 `WpfTextPager`（见 `EnsurePager`）与 `PageView`，否则分页断点与渲染会错位。折行「避头」规则允许一行多带 1 个字符（见第 8 节第 16 条）。
 - 相关文件：`src/InkReader.App/Text/WpfTextPager.cs`、`src/InkReader.App/Text/VisualLine.cs`、`src/InkReader.App/Controls/PageView.cs`。
 - CSS 几何映射：`max-width:860` → `Width={Binding ActualWidth, ElementName=ShelfBody} MaxWidth=860`；`aspect-ratio 2/3` → `AspectBox`；`auto-fill minmax(150px,1fr)` → `AutoFillPanel`。

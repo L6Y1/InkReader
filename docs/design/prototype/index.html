@@ -1054,7 +1054,8 @@ input[type=range].rng:focus-visible{outline:2px solid var(--accent);outline-offs
 
               <section class="tcard">
                 <div class="ghead"><h4>段落</h4></div>
-                <div class="swrow"><div class="swtxt"><b>段首缩进</b><span>每段首行缩进 2 个字符</span></div><button class="toggle on" id="indToggle" aria-pressed="true" aria-label="段首缩进"></button></div>
+                <div class="srow"><div class="lbl">段首缩进</div><div class="lh-seg seg-full" id="indSeg"><button data-v="2" class="on">统一 2 字缩进</button><button data-v="0">保持原文缩进</button></div></div>
+                <div id="indHint" style="font-size:11px;line-height:16px;color:var(--text-2,#6E6A5E);margin:-2px 4px 8px">忽略原文段首空白，每段首行统一缩进 2 个字</div>
                 <div class="slrow"><span class="sll">字间距</span><input class="rng" type="range" id="lsRange" min="0" max="30" step="1" value="0"><span class="val" id="lsRangeV">0.00 em</span></div>
                 <div class="slrow"><span class="sll">段落间距</span><input class="rng" type="range" id="psRange" min="0" max="200" step="5" value="55"><span class="val" id="psRangeV">0.55 em</span></div>
               </section>
@@ -1633,12 +1634,13 @@ bindRange('bodyMb', v=>{ TYPO.bodyMb=v; applyTypo(); }, FMT_PX);
 bindRange('bodyMl', v=>{ TYPO.bodyMl=v; applyTypo(); }, FMT_PX);
 bindRange('bodyMr', v=>{ TYPO.bodyMr=v; applyTypo(); }, FMT_PX);
 segSet('wSeg',  v=>{ TYPO.weight=+v; applyTypo(); });
-$('indToggle').onclick = function(){
-  TYPO.indent = TYPO.indent > 0 ? 0 : 2;
-  this.classList.toggle('on', TYPO.indent > 0);
-  this.setAttribute('aria-pressed', String(TYPO.indent > 0));
+segSet('indSeg', v=>{
+  TYPO.indent = +v;
+  $('indHint').textContent = TYPO.indent > 0
+    ? '忽略原文段首空白，每段首行统一缩进 2 个字'
+    : '按 TXT 原文自带的空白缩进渲染，不额外添加缩进';
   applyTypo(); renderPage(S.page);
-};
+});
 /* 行距：设置首页滑杆（12–26 → 1.2–2.6 倍）与排版「正文」页签的「紧凑 / 标准 / 宽松」同源 */
 function setLh(lhRaw){
   TYPO.lh = Math.round(lhRaw * 10) / 10;
@@ -2720,7 +2722,10 @@ function syncTypoUI(){
   syncRange('bodyMt', TYPO.bodyMt, FMT_PX); syncRange('bodyMb', TYPO.bodyMb, FMT_PX);
   syncRange('bodyMl', TYPO.bodyMl, FMT_PX); syncRange('bodyMr', TYPO.bodyMr, FMT_PX);
   syncSeg('lhSeg2', TYPO.lh.toFixed(1));
-  $('indToggle').classList.toggle('on', TYPO.indent > 0); $('indToggle').setAttribute('aria-pressed', String(TYPO.indent > 0));
+  syncSeg('indSeg', TYPO.indent);
+  $('indHint').textContent = TYPO.indent > 0
+    ? '忽略原文段首空白，每段首行统一缩进 2 个字'
+    : '按 TXT 原文自带的空白缩进渲染，不额外添加缩进';
   syncRange('lsRange', Math.round(TYPO.ls*100), FMT_EM);
   syncRange('psRange', Math.round(TYPO.ps*100), FMT_EM);
   syncSeg('wSeg', TYPO.weight);
