@@ -1,6 +1,6 @@
 # CHG-20261214-01 AI 分角色云端朗读
 
-状态：已完成（12-15 验收通过），保留在 active 待后续修改
+状态：已完成
 
 ## 目标
 
@@ -222,7 +222,7 @@ public interface ITextAnalysisProvider
 
 ### 3. 如何保持现有行为不变
 
-- `reader.tts_mode` 缺省为 `system`：升级后顶栏喇叭、语速、暂停 / 继续的行为与 v1.3 完全一致；
+- `reader.tts_mode` 缺省为 `system`：升级后顶栏喇叭、语速、暂停 / 继续的行为与改动前完全一致；
 - 云端路径不改 `TtsService`（System.Speech），只在 `ToggleTtsCommand` 里按模式分流；
 - 抽屉新增页签仅追加，不改原有四个页签的可见性与几何；
 - 关闭书 / 切换朗读方式 / 退出时先停云端播放，不并发两路声音。
@@ -545,7 +545,7 @@ public interface ITextAnalysisProvider
 - `src/InkReader.App/Themes/Icons.xaml`：新增 `Ico.Pin` / `Ico.PinOff` / `Ico.Pencil`。
 - `src/InkReader.App/ViewModels/ShellViewModel.cs`：离开朗读页签 / 关闭抽屉时通知阅读页关闭子页、清空搜索词。
 - `src/InkReader.App/Diagnostics/UiProbe.cs`、`tests/InkReader.App.Tests/*`：按新面板更新探针断言与旧用例，新增固定 / 临时角色、迁移、搜索、子页、预取快照用例。
-- 文档：`docs/project-status.md`、`docs/testing.md`、`docs/conventions.md`、`docs/design/ui-spec.md`（状态确认）、本工作项。
+- 文档：`docs/testing.md`、`docs/conventions.md`、`docs/design/ui-spec.md`（状态确认）、本工作项。
 
 #### 新增或修改的状态
 
@@ -1238,3 +1238,4 @@ AI 分角色朗读在分析阶段为角色**台词（对白）**标注情感（�
 #### 合并记录（12-16）
 
 - 用户要求将 `work/CHG-20261214-01-cloud-tts-roles` 快进合并到 `main` 并推送；本次只合并与推送，不提升版本号、不打 tag。工作项按要求继续保留在 active 待后续修改。
+- 2026-12-21：项目工作暂时全部完成，按用户指示将本工作项从 `docs/work-items/active/` 移入 `docs/work-items/archive/`，状态保持 `已完成`。

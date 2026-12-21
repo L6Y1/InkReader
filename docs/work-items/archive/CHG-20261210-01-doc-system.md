@@ -8,9 +8,9 @@
 
 ## 包含
 
-- 把被取代的文档移到 `docs/obsolete/`，并在文件开头注明已被取代
+- 把被取代文档的有效内容迁入对应新文档，原文件删除
 - 把 UI 设计规范和原型移到 `docs/design/`
-- 新建 `README.md`、`docs/product.md`、`docs/project-status.md`、`docs/testing.md`、`docs/release.md`、`docs/known-issues.md`
+- 新建 `README.md`、`docs/product.md`、`docs/testing.md`、`docs/release.md`、`docs/known-issues.md`
 - 把 `docs/decisions.md` 改为带编号的决策记录
 - 把踩坑清单中仍然有效的实现规则并入 `docs/conventions.md`
 - 更新源文件注释和 `AGENTS.md` 中指向旧路径的引用
@@ -25,7 +25,7 @@
 ## 验收标准
 
 - 仓库根目录有 `README.md`，其中的构建、测试、运行命令可以使用
-- `docs/obsolete/` 中有 `HANDOFF.md`、`InkReader-软件设计方案.md`、`pitfalls.md` 三个历史文档，每个文件的开头都注明了已被取代
+- `HANDOFF.md`、`InkReader-软件设计方案.md`、`pitfalls.md` 三个历史文档已被取代，有效内容已迁入对应新文档
 - `docs/design/ui-spec.md` 和 `docs/design/prototype/index.html` 的内容与移动前一致
 - 踩坑清单中每一条仍然有效的规则，都能在 `docs/conventions.md` 或 `docs/testing.md` 中找到对应内容
 - 原决策记录中的每一条决策，在新的 `docs/decisions.md` 中都有对应编号的记录
@@ -45,20 +45,9 @@
 2. 查看“文档入口”表格
 3. 预期：表格中列出的文件都存在
 
-### 场景 B：历史文档
+### 场景 B：实现规则
 
-1. 打开 `docs/obsolete/` 中的三个文件
-2. 预期：每个文件的开头都注明了这是历史文档，以及对应的新文档位置
-
-### 场景 C：已知问题
-
-1. 打开 `docs/known-issues.md`
-2. 对照 `docs/project-status.md` 中的“尚未解决的问题”
-3. 预期：两处列出的问题一致
-
-### 场景 D：实现规则
-
-1. 打开 `docs/obsolete/pitfalls.md`，任选一条
+1. 从旧踩坑清单中任选一条（原文件见 git 历史）
 2. 在 `docs/conventions.md` 第 8 节或 `docs/testing.md` 第 4.3 节中查找对应内容
 3. 预期：能找到对应的规则
 

@@ -1,13 +1,13 @@
 # 发布流程
 
-> 记录发布的步骤和发布前的检查清单。最后更新：2026-12-10。
+> 记录发布的步骤和发布前的检查清单。最后更新：2026-12-21。
 
 ## 1. 版本号规则
 
 产品版本与 UI 设计规范版本是两套独立的编号，规则见 `docs/conventions.md` 第 7 节：
 
 - 规范版本（例如 `v2.3`）表示一批设计变更；
-- 产品版本（例如 `v1.3`）表示一个发布点，只有产品版本会创建 tag。
+- 产品版本（例如 `vX.Y`）表示一个发布点，只有产品版本会创建 tag。
 
 ## 2. 发布批次
 
@@ -28,7 +28,7 @@
 | 3 | 检查工作树 | `git status`，没有未提交的改动 |
 | 4 | 统一版本号 | 安装包脚本（`installer/setup.iss`、`installer/build-installer.bat`）和项目文件中的版本号与本次产品版本一致 |
 | 5 | 更新 `CHANGELOG.md` | 把 `[Unreleased]` 改为版本号并写上日期；在版本说明末尾记录合并信息 |
-| 6 | 提交发布文档 | 提交信息示例：`docs(release): CHANGELOG 提升为 v1.4 并记录本次合并` |
+| 6 | 提交发布文档 | 提交信息示例：`docs(release): CHANGELOG 提升为 vX.Y 并记录本次合并` |
 | 7 | 合并到 `main` | `git merge --ff-only` |
 | 8 | 创建 tag | `git tag -a vX.Y` |
 | 9 | 生成安装包 | `installer\build-installer.bat`，输出到 `artifacts\installer\` |

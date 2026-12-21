@@ -446,8 +446,8 @@ commit message：
 - 如果工作树中存在与当前工作项无关的修改，停止并询问用户，不要一并提交。
 - 已推送的分支不 rebase、不 force push。
 - 文档中引用提交时，使用 tag 或功能名，不写裸哈希。
-- **不要为「记录提交」或「记录推送」单独补提交**：文档（含 `docs/project-status.md`）在编码阶段与代码放进同一个提交；用户要求提交时，若文档里写的是「未提交 / 尚未推送」之类的工作树状态，直接删掉这句话而不是提交后改一次、推送后再改一次。
-- `docs/project-status.md` 的分支行只写分支用途与是否已合并到 `main`，不写提交哈希、推送批次、领先 / 落后提交数；分支最新位置一律以 `git log origin/<分支>` 为准。推送之后不再因为推送本身修改任何文档。
+- **不要为「记录提交」或「记录推送」单独补提交**：文档在编码阶段与代码放进同一个提交；用户要求提交时，若文档里写的是「未提交 / 尚未推送」之类的工作树状态，直接删掉这句话而不是提交后改一次、推送后再改一次。
+- 分支最新位置一律以 `git log origin/<分支>` 为准，文档不写提交哈希、推送批次、领先 / 落后提交数。推送之后不再因为推送本身修改任何文档。
 
 ### 7.4 提交信息
 
@@ -511,10 +511,9 @@ commit message：
 |---|---|---|
 | `docs/work-items/active/` 中对应的工作项 | 全程 | 范围、验收标准、设计、计划、缺陷、验收结论 |
 | `CHANGELOG.md` | 工作项完成时 | 用户可以感知的变化，写在 `Unreleased` 下 |
-| `docs/design/ui-spec.md` | UI 规则发生变化时 | 修订记录表加一行；须先经过用户的设计确认 |
+| `docs/design/ui-spec.md` | UI 规则发生变化时 | 修订记录表加一行（一句话摘要 + 正文链接），确认的同时回写正文；须先经过用户的设计确认 |
 | `docs/design/prototype/index.html` | UI 设计需要原型时 | 与规范保持一致 |
 | `docs/product.md` | 功能范围、限制、发布状态发生变化时 | 当前支持的功能、不包含的功能、限制、发布状态 |
-| `docs/project-status.md` | 工作项状态、分支合并情况、验证结果发生变化时（不因提交 / 推送本身更新） | 只记录当前状态，不写提交哈希与推送状态 |
 | `docs/known-issues.md` | 发现尚未解决的问题，或者问题被解决时 | 新问题加入；已解决的问题移除 |
 | `docs/conventions.md` | 出现新的、以后还会用到的实现规则时 | 当前有效的实现规则 |
 | `docs/decisions.md` | 做出会长期影响项目的决定时 | 决策的背景、内容、放弃的方案、影响 |
@@ -529,7 +528,6 @@ AGENTS.md                     Agent 工作流程（本文件）
 CHANGELOG.md                  更新日志
 docs/
 ├── product.md                产品现状
-├── project-status.md         项目当前状态
 ├── design/
 │   ├── ui-spec.md            UI 设计规范
 │   └── prototype/            UI 原型
@@ -540,8 +538,7 @@ docs/
 ├── decisions.md              长期决策
 ├── release.md                发布流程和发布清单
 ├── known-issues.md           尚未解决的问题和风险
-├── conventions.md            实现约定
-└── obsolete/                 已被取代的历史文档
+└── conventions.md            实现约定
 ```
 
 各文件的职责：
@@ -550,7 +547,6 @@ docs/
 |---|---|
 | `README.md` | 项目入口：项目是什么、当前版本、支持平台、如何构建、测试、运行、文档入口、已知限制。不放开发历史 |
 | `docs/product.md` | 产品现状：目标、支持的功能、不支持的功能、限制、下一阶段重点、发布状态 |
-| `docs/project-status.md` | 当前状态：版本、分支、最近的验证结果、进行中的工作项。只有一页 |
 | `docs/design/ui-spec.md` | 当前有效的 UI 规则：主题令牌、字体、组件、布局、交互、可访问性、原型、实现状态 |
 | `docs/design/prototype/` | UI 原型 |
 | `docs/work-items/active/` | 进行中的工作项 |
@@ -560,11 +556,10 @@ docs/
 | `docs/known-issues.md` | 尚未解决的用户可见问题和技术风险 |
 | `docs/release.md` | 发布流程和发布清单 |
 | `docs/conventions.md` | 实现约定和实现过程中的注意事项 |
-| `docs/obsolete/` | 已被取代的历史文档，只作参考，不作为当前设计的依据 |
 
 规则：
 
-- 历史文档保留在 `docs/obsolete/` 中，文件开头注明它已被哪些文档取代。不更新历史文档，也不把历史文档当作当前设计的依据。
+- 被取代的文档在有效内容迁移后直接删除（可从 git 历史找回），不设历史文档归档；不把旧文档当作当前设计的依据。
 - 遇到新的实现注意事项时，写入 `docs/conventions.md`，不另建踩坑清单。
 - 移动或删除文档之前，先确认其中的有效规则已经转移到新的位置。
 
@@ -603,7 +598,7 @@ docs/
 
 ### 9.5 历史文档
 
-`docs/obsolete/` 中的文档已被取代，只作历史参考。它们包括旧的交接文档、项目启动时的设计方案草案和旧的踩坑清单。遇到历史文档与当前文档不一致时，以当前文档为准。
+项目不保留已被取代的历史文档归档（旧的交接文档、项目启动时的设计方案草案和旧的踩坑清单均已删除），需要时从 git 历史中查阅。遇到旧文档与当前文档不一致时，以当前文档为准。
 
 ---
 
@@ -611,7 +606,7 @@ docs/
 
 1. 本文件；
 2. 对应的工作项文件（如果有）；
-3. 需要了解当前状态时：`docs/project-status.md`；
+3. 需要了解当前状态时：`CHANGELOG.md` 的 `[Unreleased]`、`docs/work-items/` 与 `docs/known-issues.md`；
 4. UI 相关工作：`docs/design/ui-spec.md` 和 `docs/design/prototype/index.html`；
 5. 修改代码前：`docs/conventions.md`；涉及验证时：`docs/testing.md`；
 6. 需要了解决策依据时：`docs/decisions.md`；

@@ -179,7 +179,7 @@ public sealed class Typography
     /// <summary>字间距（em，默认 0）。</summary>
     public double LetterSpacing { get; set; }
 
-    /// <summary>段落间距（em，默认 0.55，与 v1.2 基线一致）。</summary>
+    /// <summary>段落间距（em，默认 0.55，与既有基线一致）。</summary>
     public double ParaSpacing { get; set; } = 0.55;
 
     /// <summary>字重（OpenType 数值，默认 400）。</summary>

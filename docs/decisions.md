@@ -56,7 +56,7 @@
 
 - 只支持 Windows。
 - 项目分为 `InkReader.Core`、`InkReader.Data`、`InkReader.App` 三个项目。
-- 实际实现使用 .NET 10。项目启动时的设计方案草案中写的是 .NET 8，该草案已归档到 `docs/obsolete/`。
+- 实际实现使用 .NET 10。项目启动时的设计方案草案中写的是 .NET 8，该草案已删除（见 git 历史）。
 
 ## DEC-002 九宫格区域的鼠标指针统一为手型
 
@@ -219,7 +219,7 @@ DEC-020 对这条记录作了补充：用户明确要求“合并 main”时，A
 
 ### 背景
 
-v1.0 和 v1.1 发布时没有创建 tag，交接文档承载了过多的内容，`main` 分支长期落后于开发分支。
+交接文档承载了过多的内容，`main` 分支长期落后于开发分支。
 
 ### 决策
 
@@ -326,7 +326,7 @@ v1.0 和 v1.1 发布时没有创建 tag，交接文档承载了过多的内容�
 
 - 规范大版本（例如 `v2.3`）：表示一批设计变更。
 - 规范子版本（例如 `v2.2.1`）：表示同一批次内对已有条目的修正，不新增控件或设置项。
-- 产品版本（例如 `v1.3`）：表示发布点。只有产品版本会创建 tag。
+- 产品版本（例如 `vX.Y`）：表示发布点。只有产品版本会创建 tag。
 - 规范子版本从 v2.2.1 开始使用，第一个是正文行长模型的修正。更早的边距修正在这项规则确定之前完成，并入 v2.2，没有单独的子版本号。
 
 ### 影响
@@ -475,7 +475,6 @@ v1.0 和 v1.1 发布时没有创建 tag，交接文档承载了过多的内容�
 | 项目入口 | `README.md` |
 | Agent 工作流程 | `AGENTS.md` |
 | 产品现状 | `docs/product.md` |
-| 项目当前状态 | `docs/project-status.md` |
 | UI 设计规范和原型 | `docs/design/ui-spec.md`、`docs/design/prototype/` |
 | 工作项 | `docs/work-items/active/`、`docs/work-items/archive/` |
 | 验证方法 | `docs/testing.md` |
@@ -484,19 +483,19 @@ v1.0 和 v1.1 发布时没有创建 tag，交接文档承载了过多的内容�
 | 已知问题 | `docs/known-issues.md` |
 | 实现约定 | `docs/conventions.md` |
 
-被取代的文档移到 `docs/obsolete/`，并在文件开头注明已被取代，以及对应的新文档位置：
+被取代的文档处理方式如下，原文件已不复存在，需要时从 git 历史中查阅：
 
 | 原文档 | 处理方式 |
 |---|---|
-| `docs/HANDOFF.md` | 由 `README.md`、`docs/project-status.md` 和 `AGENTS.md` 取代 |
-| `docs/InkReader-软件设计方案.md` | 标记为历史草案 |
+| `docs/HANDOFF.md` | 由 `README.md` 和 `AGENTS.md` 取代 |
+| `docs/InkReader-软件设计方案.md` | 历史草案，已删除 |
 | `docs/pitfalls.md` | 仍然有效的实现规则并入 `docs/conventions.md` 第 8 节，验证方法并入 `docs/testing.md`，尚未解决的问题并入 `docs/known-issues.md` |
 | `docs/ui-v2/UI设计规范-v2.md` | 移到 `docs/design/ui-spec.md`，内容不变 |
 | `docs/ui-v2/prototype/index.html` | 移到 `docs/design/prototype/index.html`，内容不变 |
 
 ### 影响
 
-- 历史文档保留在 `docs/obsolete/` 中，不再更新，不能作为当前设计的依据。
+- 被取代的历史文档不再保留，有效内容迁移后删除，需要时从 git 历史中查阅。
 - 实现过程中遇到的新的注意事项写入 `docs/conventions.md`，尚未解决的问题写入 `docs/known-issues.md`，不再使用单独的踩坑清单。
 
 ## DEC-022 界面层一次性迁移到 MVVM，使用 CommunityToolkit.Mvvm
@@ -532,7 +531,7 @@ DEC-001 确定界面使用 WPF、架构使用 MVVM。实际实现中，业务逻
 
 - 探针和验证脚本先改为使用临时数据库，运行验证不影响正式数据。
 - 迁移期间 `main` 上不开始新的功能工作项。
-- 实现和验收过程见工作项 `docs/work-items/active/CHG-20261211-01-mvvm-migration.md`。完成后，本记录中的工作项路径改为归档路径。
+- 实现和验收过程见工作项 `docs/work-items/archive/CHG-20261211-01-mvvm-migration.md`。
 - 新的界面实现规则写入 `docs/conventions.md`。
 
 ## DEC-023 朗读独立成层，语音平台通过接口扩展
