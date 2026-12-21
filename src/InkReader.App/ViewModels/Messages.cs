@@ -1,4 +1,4 @@
-using InkReader.App.Themes;
+﻿using InkReader.App.Themes;
 
 namespace InkReader.App.ViewModels;
 
@@ -31,6 +31,9 @@ public static class Messages
     /// 设置页不另起一个播放器，否则正在朗读时会两路声音叠在一起。
     /// </summary>
     public sealed record PreviewVoice(string VoiceId);
+
+    /// <summary>试听播放结束（自然播完或被打断）。音色选择器据此收起「试听中」的描边状态。</summary>
+    public sealed record PreviewVoiceEnded(string VoiceId);
 }
 
 /// <summary>抽屉的页签。</summary>

@@ -112,7 +112,7 @@ public sealed class SpeechSettingsStore
     public bool IsTencentProvider => !IsDoubaoProvider;
 
     /// <summary>
-    /// 当前平台的目录（或豆包目录状态）发生变化：切换平台、豆包拉取开始 / 成功 / 失败时触发。
+    /// 当前平台的目录（或豆包目录状态）发生变化：切换平台、豆包拉取开始 / 成功 / 失败、凭据保存后触发。
     /// 设置页、音色选择器、朗读页据此刷新。
     /// </summary>
     public event EventHandler? CatalogChanged;
@@ -659,6 +659,8 @@ public sealed class SpeechSettingsStore
         await _store.SaveAsync(SettingsStore.KeySecretDoubaoApiKey, _protector.Protect(DoubaoApiKey) ?? string.Empty);
         await _store.SaveAsync(SettingsStore.KeySecretVolcAccessKey, _protector.Protect(VolcAccessKey) ?? string.Empty);
         await _store.SaveAsync(SettingsStore.KeySecretVolcSecretKey, _protector.Protect(VolcSecretKey) ?? string.Empty);
+        // 凭据保存后「是否已配置」会变：朗读页签的未配置清单 / 就绪态与设置页的掩码据此刷新
+        CatalogChanged?.Invoke(this, EventArgs.Empty);
     }
 }
 

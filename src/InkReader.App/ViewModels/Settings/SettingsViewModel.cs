@@ -1,4 +1,4 @@
-using System.Windows.Media;
+﻿using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -53,8 +53,14 @@ public partial class SettingsViewModel : ObservableObject
     public const double MinFontSize = 14;
     public const double MaxFontSize = 26;
 
-    /// <summary>行距的三个档位。</summary>
-    private static readonly double[] SpacingTiers = [1.4, 1.7, 2.0];
+    /// <summary>行距滑杆范围（0.1 步长，12–26 对应 1.2–2.6 倍；原型 v3.0 设置首页 · 常用）。</summary>
+    public const double MinLineSpacing = 1.2;
+    public const double MaxLineSpacing = 2.6;
+
+    /// <summary>行距三档快捷值（与滑杆同源，选中时把滑杆拨到对应刻度）。</summary>
+    private const double CompactSpacing = 1.4;
+    private const double NormalSpacing = 1.7;
+    private const double LooseSpacing = 2.0;
 
     private readonly SettingsStore _store;
     private readonly IMessenger _messenger;
@@ -122,14 +128,11 @@ public partial class SettingsViewModel : ObservableObject
 
             FontSize = values.FontSize is { } size ? Math.Clamp(size, MinFontSize, MaxFontSize) : 19;
 
-            // 旧版本的自由值（如 1.2、2.2）吸附到三档中最接近的一档；
-            // 正好落在两档之间时取低的一档（1.55 吸附到 1.4）：距离先按 6 位小数比较，
-            // 避免浮点误差让结果随机落在 1.4 或 1.7 上
-            double spacing = values.LineSpacing is { } s && s > 0 ? Math.Clamp(s, 1.2, 2.2) : 1.7;
-            _lineSpacing = SpacingTiers.MinBy(t => (Math.Round(Math.Abs(t - spacing), 6), t))!;
-            IsSpacingCompact = Math.Abs(_lineSpacing - 1.4) < 0.001;
-            IsSpacingNormal = Math.Abs(_lineSpacing - 1.7) < 0.001;
-            IsSpacingLoose = Math.Abs(_lineSpacing - 2.0) < 0.001;
+            // 行距改为连续滑杆（1.2–2.6 倍，0.1 步长，规范 v3.0）：旧值 clamp 后保留，
+            // 不再吸附三档；三档按钮只是把滑杆拨到 1.4 / 1.7 / 2.0 的快捷值
+            double spacing = values.LineSpacing is { } s && s > 0 ? Math.Clamp(s, MinLineSpacing, MaxLineSpacing) : NormalSpacing;
+            _lineSpacing = Math.Round(spacing, 1);
+            SyncSpacingFlags();
 
             IndentEnabled = values.IndentChars != 0;
 
@@ -217,7 +220,8 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private double _fontSize = 19;
 
-    public string FontSizeText => FontSize.ToString("0");
+    /// <summary>字号显示值：带单位（原型 v3.0「19 px」）。</summary>
+    public string FontSizeText => FontSize.ToString("0") + " px";
 
     partial void OnFontSizeChanged(double value)
     {
@@ -241,34 +245,72 @@ public partial class SettingsViewModel : ObservableObject
 
     // ---- 行距与缩进 ----
 
-    private double _lineSpacing = 1.7;
+    private double _lineSpacing = NormalSpacing;
 
-    /// <summary>行距倍数，只有 1.4、1.7、2.0 三档。</summary>
+    /// <summary>行距倍数（1.2–2.6，0.1 步长）。设置首页滑杆与排版「紧凑 / 标准 / 宽松」同源。</summary>
     public double LineSpacing => _lineSpacing;
+
+    /// <summary>设置首页行距滑杆的刻度（12–26，对应 1.2–2.6 倍）。</summary>
+    public int LineSpacingSlider
+    {
+        get => (int)Math.Round(_lineSpacing * 10);
+        set => SetLineSpacing(value / 10.0, debounce: true);
+    }
+
+    /// <summary>行距数值文本（原型 v3.0「1.7 倍」）。</summary>
+    public string LineSpacingText => _lineSpacing.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " 倍";
 
     [ObservableProperty] private bool _isSpacingCompact;
     [ObservableProperty] private bool _isSpacingNormal = true;
     [ObservableProperty] private bool _isSpacingLoose;
 
-    partial void OnIsSpacingCompactChanged(bool value) => SetSpacing(value, 1.4);
-    partial void OnIsSpacingNormalChanged(bool value) => SetSpacing(value, 1.7);
-    partial void OnIsSpacingLooseChanged(bool value) => SetSpacing(value, 2.0);
+    private bool _syncingSpacing;
+
+    partial void OnIsSpacingCompactChanged(bool value) => SetSpacing(value, CompactSpacing);
+    partial void OnIsSpacingNormalChanged(bool value) => SetSpacing(value, NormalSpacing);
+    partial void OnIsSpacingLooseChanged(bool value) => SetSpacing(value, LooseSpacing);
 
     private void SetSpacing(bool selected, double value)
     {
         // 取消选中不改变行距：绑定的 RadioButton 分组会先给原来那一项写 false
-        if (!selected) return;
+        if (!selected || _syncingSpacing) return;
+        SetLineSpacing(value, debounce: false);
+    }
 
-        // 三档互斥由视图模型保证，不只依赖 RadioButton 的分组
-        if (value != 1.4) IsSpacingCompact = false;
-        if (value != 1.7) IsSpacingNormal = false;
-        if (value != 2.0) IsSpacingLoose = false;
-
-        if (_initializing || Math.Abs(_lineSpacing - value) < 0.001) return;
-        _lineSpacing = value;
+    /// <summary>
+    /// 改行距（唯一入口）：夹到 [1.2, 2.6] 并按 0.1 取整；同步三档选中标记与滑杆；
+    /// 滑杆拖动走防抖保存，点三档立即保存。
+    /// </summary>
+    public void SetLineSpacing(double value, bool debounce)
+    {
+        double next = Math.Round(Math.Clamp(value, MinLineSpacing, MaxLineSpacing), 1);
+        bool changed = Math.Abs(_lineSpacing - next) > 0.0005;
+        _lineSpacing = next;
+        _syncingSpacing = true;
+        try
+        {
+            IsSpacingCompact = Math.Abs(next - CompactSpacing) < 0.001;
+            IsSpacingNormal = Math.Abs(next - NormalSpacing) < 0.001;
+            IsSpacingLoose = Math.Abs(next - LooseSpacing) < 0.001;
+        }
+        finally
+        {
+            _syncingSpacing = false;
+        }
         OnPropertyChanged(nameof(LineSpacing));
-        _store.SaveDetached(SettingsStore.KeyLineSpacing, value);
+        OnPropertyChanged(nameof(LineSpacingSlider));
+        OnPropertyChanged(nameof(LineSpacingText));
+        if (_initializing || !changed) return;
+        if (debounce) _store.SaveLater(SettingsStore.KeyLineSpacing, next);
+        else _store.SaveDetached(SettingsStore.KeyLineSpacing, next);
         RaiseTypesettingChanged();
+    }
+
+    private void SyncSpacingFlags()
+    {
+        IsSpacingCompact = Math.Abs(_lineSpacing - CompactSpacing) < 0.001;
+        IsSpacingNormal = Math.Abs(_lineSpacing - NormalSpacing) < 0.001;
+        IsSpacingLoose = Math.Abs(_lineSpacing - LooseSpacing) < 0.001;
     }
 
     [ObservableProperty]
@@ -315,6 +357,9 @@ public partial class SettingsViewModel : ObservableObject
 
     public enum Page { Home, Typography, Voice, TapZones }
 
+    /// <summary>设置 · 朗读设置的二级页签（规范 v2.9 决策 4·B：语音服务 / 音色与缓存）。</summary>
+    public enum VoiceTab { Service, Voices }
+
     private Page _page = Page.Home;
 
     public bool IsHomeOpen => _page == Page.Home;
@@ -330,8 +375,9 @@ public partial class SettingsViewModel : ObservableObject
     /// 打开设置 · 朗读二级面板（设置首页入口与朗读页签「打开设置」共用）：
     /// 先刷新面板（朗读页签里可能刚改过音色），再触发豆包目录的自动检查（凭据齐全且缓存缺失 / 过期才拉取）。
     /// </summary>
-    public void OpenVoicePanel()
+    public void OpenVoicePanel(VoiceTab tab = VoiceTab.Service)
     {
+        SelectVoiceTab(tab);
         VoicePanel?.Reload();
         ShowPage(Page.Voice);
         _ = _speech?.EnsureDoubaoCatalogFreshAsync();
@@ -339,6 +385,41 @@ public partial class SettingsViewModel : ObservableObject
 
     [RelayCommand] private void OpenTapZones() => ShowPage(Page.TapZones);
     [RelayCommand] private void BackToHome() => ShowPage(Page.Home);
+
+    // ---- 朗读设置二级页签（语音服务 / 音色与缓存，规范 v2.9 决策 4·B） ----
+
+    private VoiceTab _voiceTab = VoiceTab.Service;
+    private bool _syncingVoiceTab;
+
+    [ObservableProperty] private bool _isVoiceServiceTab = true;
+    [ObservableProperty] private bool _isVoiceVoicesTab;
+
+    partial void OnIsVoiceServiceTabChanged(bool value) => OnVoiceTabToggled(value, VoiceTab.Service);
+    partial void OnIsVoiceVoicesTabChanged(bool value) => OnVoiceTabToggled(value, VoiceTab.Voices);
+
+    private void OnVoiceTabToggled(bool selected, VoiceTab tab)
+    {
+        // 取消选中不处理：同组的 RadioButton 会先给原来那一项写 false
+        if (!selected || _syncingVoiceTab) return;
+        _voiceTab = tab;
+    }
+
+    /// <summary>切换朗读设置的二级页签（只改呈现，不落库）。</summary>
+    public void SelectVoiceTab(VoiceTab tab)
+    {
+        if (_voiceTab == tab) return;
+        _voiceTab = tab;
+        _syncingVoiceTab = true;
+        try
+        {
+            IsVoiceServiceTab = tab == VoiceTab.Service;
+            IsVoiceVoicesTab = tab == VoiceTab.Voices;
+        }
+        finally
+        {
+            _syncingVoiceTab = false;
+        }
+    }
 
     /// <summary>切换页签时回到设置首页。</summary>
     public void CloseSubPage() => ShowPage(Page.Home);
@@ -359,12 +440,12 @@ public partial class SettingsViewModel : ObservableObject
     private void RequestReset()
         => _messenger.Send(new Messages.Confirm(
             "恢复默认排版？",
-            "页眉页脚、分隔线、正文边距、字体与间距的全部排版设置将恢复初始状态。",
+            "字号、行距、正文字体、段落间距，以及页眉页脚、分隔线与正文边距将恢复初始状态。",
             "恢复默认",
             () => _ = ResetToDefaultAsync()));
 
     /// <summary>
-    /// 全部排版项恢复初始值（含正文字体、行距和缩进），并保存。字号、主题和语速不在恢复范围内。
+    /// 全部排版项恢复初始值（含字号 19、正文字体、行距和缩进），并保存。主题和语速不在恢复范围内。
     /// </summary>
     public async Task ResetToDefaultAsync()
     {
@@ -372,11 +453,13 @@ public partial class SettingsViewModel : ObservableObject
         try
         {
             MarkSelectedFont(Fonts[0]);
-            IsSpacingCompact = false;
-            IsSpacingNormal = true;
-            IsSpacingLoose = false;
-            _lineSpacing = 1.7;
+            FontSize = 19;
+            _lineSpacing = NormalSpacing;
+            SyncSpacingFlags();
             IndentEnabled = true;
+            OnPropertyChanged(nameof(LineSpacing));
+            OnPropertyChanged(nameof(LineSpacingSlider));
+            OnPropertyChanged(nameof(LineSpacingText));
         }
         finally
         {
@@ -385,7 +468,8 @@ public partial class SettingsViewModel : ObservableObject
 
         await Typography.ResetToDefaultAsync();
         await Running.ResetToDefaultAsync();
-        await _store.SaveAsync(SettingsStore.KeyLineSpacing, 1.7);
+        await _store.SaveAsync(SettingsStore.KeyFontSize, 19.0);
+        await _store.SaveAsync(SettingsStore.KeyLineSpacing, NormalSpacing);
         await _store.SaveAsync(SettingsStore.KeyIndent, 2);
         await _store.SaveAsync(SettingsStore.KeyFontFamily, BodyFonts.All[0].Name);
         RaiseTypesettingChanged();

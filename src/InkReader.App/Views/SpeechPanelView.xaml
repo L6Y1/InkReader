@@ -4,7 +4,7 @@
              xmlns:views="clr-namespace:InkReader.App.Views"
              xmlns:controls="clr-namespace:InkReader.App.Controls"
              PreviewKeyDown="SpeechPanel_PreviewKeyDown">
-    <!-- 抽屉 · 朗读页签（规范 v2.7 §3.12）：角色列表页与音色选择子页互斥显示。DataContext 是阅读页视图模型。 -->
+    <!-- 抽屉 · 朗读页签（规范 v2.9 决策 1A / UI-01 / UI-04）：标题 + 状态徽标 → 服务行 → 未配置清单 / 就绪 / 系统朗读三态，或播放中（角色 + 控制条）；音色选择子页与主视图互斥。DataContext 是阅读页视图模型。 -->
     <UserControl.Resources>
         <!-- 角色行点击热区：透明覆盖在头像 / 文字 / 状态上，聚焦时画 2px 强调色内描边 -->
         <Style x:Key="RoleRowHitButton" TargetType="Button">
@@ -89,6 +89,111 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- 服务行卡片：图标 32×32 + 标题 / 副行（v2.9 .svc） -->
+        <Style x:Key="SvcCard" TargetType="Border">
+            <Setter Property="Margin" Value="6,0,6,0"/>
+            <Setter Property="Padding" Value="10,12"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.Card}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+
+        <!-- 播放控制条主按钮（暂停 / 继续）：36×36 唯一 AccentSoft 底 -->
+        <Style x:Key="CtlMainButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="420"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="10"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.86"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 书籍信息卡的进度条：5px 胶囊，AccentFill 填充 -->
+        <Style x:Key="BookTrackBar" TargetType="ProgressBar">
+            <Setter Property="Height" Value="5"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.AccentFill}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" Height="5" CornerRadius="3"
+                                    Background="{TemplateBinding Background}"/>
+                            <Border x:Name="PART_Indicator" Height="5" CornerRadius="3"
+                                    HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 未配置态配置清单的一行：圆点（ok / 灰等待 / warn）+ 标题副文 + 右侧弱按钮或等待文字 -->
+        <DataTemplate x:Key="ChecklistRowTemplate">
+            <Border BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0" Padding="0,9">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Grid.Column="0" Width="7" Height="7" Margin="0,0,9,0" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{DynamicResource Ink.Warn}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsOkDot}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource Ink.Ok}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsMuteDot}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource Ink.Text2}"/>
+                                        <Setter Property="Opacity" Value="0.5"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Ink.Text}"/>
+                        <TextBlock Text="{Binding Subtitle}" FontSize="11" LineHeight="15.5" Margin="0,1,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Ink.Text2}"/>
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="{Binding ActionText}" Margin="8,0,0,0"
+                            VerticalAlignment="Center" Style="{StaticResource QuietButton}"
+                            Command="{Binding DataContext.GoSpeechSettingsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            Visibility="{Binding HasAction, Converter={StaticResource Bool2Vis}}"/>
+                    <TextBlock Grid.Column="2" Text="{Binding WaitText}" FontSize="11" Margin="8,0,0,0"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Ink.Text2}"
+                               Visibility="{Binding HasWaitText, Converter={StaticResource Bool2Vis}}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
 
         <!-- 角色行：旁白 / 固定角色 / 临时角色共用一套（规范 §3.12 B） -->
         <DataTemplate x:Key="RoleRowTemplate">
@@ -293,7 +398,7 @@
     </UserControl.Resources>
 
     <Grid>
-        <!-- ================= 角色列表页 ================= -->
+        <!-- ================= 主视图（四态：未配置 / 就绪 / 系统朗读 / 播放中） ================= -->
         <ScrollViewer x:Name="SpeechHomeScroll" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <ScrollViewer.Style>
@@ -307,44 +412,95 @@
                 </Style>
             </ScrollViewer.Style>
             <StackPanel>
-                <!-- 状态行 -->
-                <Grid Margin="6,0,6,10">
+                <!-- 标题行：朗读 + 平台角标（仅 AI 分角色）+ 状态徽标 -->
+                <Grid Margin="6,2,6,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Width="6" Height="6" VerticalAlignment="Center"
-                                 Fill="{DynamicResource Ink.Accent}"/>
-                        <TextBlock x:Name="SpeechStageLabel" Text="{Binding SpeechStageText}"
-                                   FontSize="11" Margin="6,0,0,0"
-                                   Foreground="{DynamicResource Ink.Text2}"
-                                   TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
+                    <TextBlock Grid.Column="0" Text="朗读" FontSize="16" FontWeight="SemiBold"
+                               FontFamily="{StaticResource Ink.DisplayFont}"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Ink.Text}"/>
                     <TextBlock x:Name="SpeechProviderBadge" Grid.Column="1"
                                Text="{Binding Speech.ProviderBadge}" FontSize="11"
                                Margin="8,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource Ink.Text2}"
                                Visibility="{Binding Speech.ShowProviderBadge, Converter={StaticResource Bool2Vis}}"/>
+                    <Border x:Name="SpeechPill" Grid.Column="2" Margin="8,0,0,0" Padding="8,4"
+                            CornerRadius="99" VerticalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSpeechPillOk}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Ink.OkSoft}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSpeechPillWarn}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Ink.WarnSoft}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="5" Height="5" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource Ink.Text2}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSpeechPillOk}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource Ink.Ok}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSpeechPillWarn}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource Ink.Warn}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock x:Name="SpeechPillLabel" Text="{Binding SpeechPillText}"
+                                       FontSize="11" FontWeight="SemiBold" Margin="5,0,0,0" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSpeechPillOk}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Ok}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSpeechPillWarn}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Warn}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
                 </Grid>
 
-                <!-- 提示条：未配置 / 错误（不弹模态框） -->
-                <Border Margin="6,0,6,10" CornerRadius="8" Padding="10,8"
-                        Background="{DynamicResource Ink.AccentSoft}"
+                <!-- 错误提示条（规范 v2.9 .tts-notice）：合成失败 / 额度用尽 / 缺密钥；保留原「重试 / 打开设置」路径，新增「换一档」 -->
+                <Border x:Name="SpeechErrorBox" Margin="6,0,6,10" CornerRadius="9" Padding="9,10"
+                        Background="{DynamicResource Ink.Surface2}"
+                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
                         Visibility="{Binding HasSpeechError, Converter={StaticResource Bool2Vis}}">
                     <StackPanel>
                         <TextBlock x:Name="SpeechErrorLabel" Text="{Binding SpeechErrorText}"
-                                   FontSize="11.5" TextWrapping="Wrap"
+                                   FontSize="12" LineHeight="18" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Ink.Text}"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <Button x:Name="SpeechRetryButton" Content="重试" Margin="0,0,6,0"
-                                    Style="{StaticResource SoftButton}" FontSize="11.5"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                            <Button x:Name="SpeechRetryButton" Content="重试"
+                                    Style="{StaticResource QuietButton}"
                                     Command="{Binding RetrySpeechCommand}"
                                     Visibility="{Binding SpeechErrorCanRetry, Converter={StaticResource Bool2Vis}}"/>
                             <Button x:Name="SpeechSettingsButton" Content="打开设置"
-                                    Style="{StaticResource SoftButton}" FontSize="11.5"
+                                    Height="26" Padding="10,0" FontSize="11.5" Margin="6,0,0,0"
+                                    Foreground="{DynamicResource Ink.Text2}"
                                     Command="{Binding OpenVoiceSettingsCommand}"
                                     Visibility="{Binding SpeechErrorCanOpenSettings, Converter={StaticResource Bool2Vis}}"/>
+                            <Button x:Name="SpeechTierButton" Content="换一档"
+                                    Height="26" Padding="10,0" FontSize="11.5" Margin="6,0,0,0"
+                                    Foreground="{DynamicResource Ink.Text2}"
+                                    Command="{Binding ChangeSpeechTierCommand}"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -365,441 +521,571 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 未开始：开始朗读 -->
-                <Button x:Name="SpeechStartButton" Margin="6,0,6,10"
-                        Content="开始朗读" Command="{Binding ToggleTtsCommand}">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsTtsActive}" Value="False">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
+                <!-- 服务行：四态共用（系统朗读 / AI 分角色 · 平台 + 副行） -->
+                <Border Style="{StaticResource SvcCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="32" Height="32" CornerRadius="9"
+                                Background="{DynamicResource Ink.AccentSoft}" VerticalAlignment="Center">
+                            <Path Data="{StaticResource Ico.Speaker}"
+                                  Width="16" Height="16" Stretch="Uniform" Fill="Transparent"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Stroke="{DynamicResource Ink.Accent}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        </Border>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SpeechServiceTitle}" FontSize="12.5" FontWeight="SemiBold"
+                                       LineHeight="17" Foreground="{DynamicResource Ink.Text}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="SpeechStageLabel" Text="{Binding SpeechServiceSubtitle}"
+                                       FontSize="11" LineHeight="15" Margin="0,2,0,0"
+                                       Foreground="{DynamicResource Ink.Text2}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-                <!-- 播放中：当前段卡片 + 控制行 + 语速 -->
-                <StackPanel>
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsTtsActive}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-
-                    <Border Margin="6,0,6,10" CornerRadius="10" Padding="12"
-                            Background="{DynamicResource Ink.Surface2}"
+                <!-- ① 未配置（AI 分角色缺配置）：配置清单，不出现可点击的「开始朗读」 -->
+                <StackPanel x:Name="SpeechUnconfiguredPane"
+                            Visibility="{Binding IsSpeechUnconfiguredView, Converter={StaticResource Bool2Vis}}">
+                    <Border x:Name="SpeechChecklistCard" Margin="6,12,6,0" Padding="12" CornerRadius="10"
+                            Background="{DynamicResource Ink.Card}"
                             BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="SpeechSpeakerLabel" Text="{Binding TtsSpeaker}"
-                                           FontSize="12.5" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Ink.Text}"/>
-                                <TextBlock x:Name="SpeechVoiceLabel" Text="{Binding TtsVoiceName}"
-                                           FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center"
+                            <TextBlock x:Name="SpeechChecklistHead" Text="{Binding SpeechChecklistHead}"
+                                       FontSize="12" Foreground="{DynamicResource Ink.Text2}"/>
+                            <ItemsControl x:Name="SpeechChecklistList" Margin="0,2,0,0"
+                                          ItemsSource="{Binding SpeechChecklist}"
+                                          ItemTemplate="{StaticResource ChecklistRowTemplate}"/>
+                            <Border BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0"
+                                    Margin="0,6,0,0" Padding="0,9,0,0">
+                                <TextBlock Text="在「朗读设置 › 语音服务」完成配置后即可开始朗读。"
+                                           FontSize="11" LineHeight="17" TextWrapping="Wrap"
                                            Foreground="{DynamicResource Ink.Text2}"/>
-                            </StackPanel>
-                            <TextBlock x:Name="SpeechPreviewLabel" Text="{Binding TtsLinePreview}"
-                                       FontSize="12.5" LineHeight="19" Margin="0,6,0,0"
-                                       MaxHeight="38" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource Ink.Text2}"/>
+                            </Border>
                         </StackPanel>
                     </Border>
 
-                    <UniformGrid Columns="4" Height="34" Margin="6,0,6,10">
-                        <Button x:Name="SpeechPrevButton" Style="{StaticResource IconButton}"
-                                ToolTip="上一句" Command="{Binding PreviousSpeechLineCommand}">
-                            <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.ChevL}"/>
-                        </Button>
-                        <Button x:Name="SpeechPauseButton" Style="{StaticResource IconButton}"
-                                ToolTip="{Binding TtsPauseText}" Command="{Binding ToggleTtsPauseCommand}">
-                            <Grid>
-                                <Path x:Name="SpeechPauseIcon" Data="{StaticResource Ico.Pause}">
-                                    <Path.Style>
-                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsTtsPaused}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Path.Style>
-                                </Path>
-                                <Path x:Name="SpeechPlayIcon" Data="{StaticResource Ico.Play}">
-                                    <Path.Style>
-                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsTtsPaused}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Path.Style>
-                                </Path>
-                            </Grid>
-                        </Button>
-                        <Button x:Name="SpeechNextButton" Style="{StaticResource IconButton}"
-                                ToolTip="下一句" Command="{Binding NextSpeechLineCommand}">
-                            <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.ChevR}"/>
-                        </Button>
-                        <Button x:Name="SpeechStopButton" Style="{StaticResource IconButton}"
-                                ToolTip="停止朗读" Command="{Binding ToggleTtsCommand}">
-                            <Rectangle Width="11" Height="11" RadiusX="2" RadiusY="2"
-                                       Fill="{DynamicResource Ink.Text}"/>
-                        </Button>
-                    </UniformGrid>
+                    <Button x:Name="SpeechGoSetupButton" Margin="6,12,6,0" Height="40"
+                            Content="去完成设置" Command="{Binding GoSpeechSettingsCommand}"
+                            Style="{StaticResource PrimaryButton}"/>
 
-                    <Grid Margin="6,0,6,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="66"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="38"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="语速" FontSize="12.5" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource Ink.Text2}"/>
-                        <Slider Grid.Column="1" x:Name="SpeechRateSlider"
-                                Minimum="-10" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True"
-                                Value="{Binding Settings.Voice.Rate, Mode=TwoWay}"/>
-                        <TextBlock Grid.Column="2" FontSize="12" TextAlignment="Right"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding Settings.Voice.RateText}"
-                                   Foreground="{DynamicResource Ink.Accent}"/>
-                    </Grid>
+                    <Border x:Name="SpeechPerksCard" Margin="6,20,6,0" Padding="12" CornerRadius="10"
+                            Background="{DynamicResource Ink.Card}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="配置完成后" FontSize="11" Margin="0,0,0,6"
+                                       Foreground="{DynamicResource Ink.Text2}"/>
+                            <Grid Margin="0,3,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Data="{StaticResource Ico.Check}" Width="14" Height="14"
+                                      Stretch="Uniform" Fill="Transparent" VerticalAlignment="Center" Margin="0,0,7,0"
+                                      Stroke="{DynamicResource Ink.Ok}" StrokeThickness="2.2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                <TextBlock Grid.Column="1" Text="旁白、固定角色、临时角色分别指定音色"
+                                           FontSize="12" LineHeight="17" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Ink.Text}"/>
+                            </Grid>
+                            <Grid Margin="0,3,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Data="{StaticResource Ico.Check}" Width="14" Height="14"
+                                      Stretch="Uniform" Fill="Transparent" VerticalAlignment="Center" Margin="0,0,7,0"
+                                      Stroke="{DynamicResource Ink.Ok}" StrokeThickness="2.2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                <TextBlock Grid.Column="1" Text="多角色对话自动切换对应音色"
+                                           FontSize="12" LineHeight="17" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Ink.Text}"/>
+                            </Grid>
+                            <Grid Margin="0,3,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Data="{StaticResource Ico.Check}" Width="14" Height="14"
+                                      Stretch="Uniform" Fill="Transparent" VerticalAlignment="Center" Margin="0,0,7,0"
+                                      Stroke="{DynamicResource Ink.Ok}" StrokeThickness="2.2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                <TextBlock Grid.Column="1" Text="每个音色都可先试听再选择"
+                                           FontSize="12" LineHeight="17" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Ink.Text}"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
-                <!-- 系统朗读时的说明：这里没有角色可配 -->
-                <TextBlock TextWrapping="Wrap" LineHeight="16"
-                           FontSize="11" Margin="6,0,6,8"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           Text="当前为系统朗读：整页使用一个系统音色。要按角色分音色，请在「设置 · 朗读」里切到 AI 分角色。">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsCloudMode}" Value="False"/>
-                                        <Condition Binding="{Binding Speech.HasRoles}" Value="False"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <!-- ② 就绪未开始（AI 分角色已配置） -->
+                <StackPanel x:Name="SpeechReadyPane"
+                            Visibility="{Binding IsSpeechReadyView, Converter={StaticResource Bool2Vis}}">
+                    <Button x:Name="SpeechReadyStartButton" Margin="6,12,6,0" Height="40"
+                            Command="{Binding StartSpeechCommand}" Style="{StaticResource PrimaryButton}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Ico.Play}" Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{DynamicResource Ink.OnFill}" Stroke="Transparent" VerticalAlignment="Center"/>
+                            <TextBlock Text="开始朗读" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
 
-                <!-- 云端未开始时的说明 -->
-                <TextBlock Text="开始朗读后，这里会按旁白、固定角色与临时角色列出角色音色。"
-                           FontSize="11" Margin="6,0,6,8" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Ink.Text2}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsCloudMode}" Value="True"/>
-                                        <Condition Binding="{Binding Speech.HasRoles}" Value="False"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                    <Button x:Name="SpeechSwitchSystemButton" Content="切换为系统朗读" Margin="0,4,0,0"
+                            Height="28" Padding="10,0" FontSize="11"
+                            Foreground="{DynamicResource Ink.Text2}" HorizontalAlignment="Center"
+                            Command="{Binding SwitchToSystemSpeechCommand}"/>
 
-                <!-- 角色面板：旁白 / 固定角色 / 临时角色（三张一体化卡片） -->
-                <StackPanel Visibility="{Binding Speech.HasRoles, Converter={StaticResource Bool2Vis}}">
-                    <!-- 旁白 -->
-                    <Border x:Name="SpeechNarratorPanel" CornerRadius="10" Margin="0,0,0,10"
-                            Background="{DynamicResource Ink.Surface}"
+                    <!-- 书籍信息卡：封面 + 书名 / 章节 / 页码进度 + 进度条 + 上次读到 -->
+                    <Border x:Name="SpeechBookCard" Margin="6,12,6,0" Padding="12" CornerRadius="10"
+                            Background="{DynamicResource Ink.Card}"
                             BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
                         <StackPanel>
-                            <Border Height="36" Padding="10,0,6,0"
-                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
-                                <TextBlock Text="旁白" FontSize="12" FontWeight="SemiBold"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource Ink.Text2}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42"/>
+                                    <ColumnDefinition Width="11"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="42" Height="56" CornerRadius="5"
+                                        Background="#3D5A80" ClipToBounds="True" VerticalAlignment="Top">
+                                    <TextBlock Text="{Binding SpeechBookTitle}" Foreground="#F3EEE2"
+                                               FontFamily="{StaticResource Ink.DisplayFont}" FontSize="11"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="52">
+                                        <TextBlock.LayoutTransform>
+                                            <RotateTransform Angle="90"/>
+                                        </TextBlock.LayoutTransform>
+                                    </TextBlock>
+                                </Border>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Top" Margin="0,1,0,0">
+                                    <TextBlock Text="{Binding SpeechBookTitle}" FontSize="14" FontWeight="SemiBold"
+                                               FontFamily="{StaticResource Ink.DisplayFont}"
+                                               Foreground="{DynamicResource Ink.Text}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding SpeechBookChapter}" FontSize="11.5" Margin="0,3,0,0"
+                                               Foreground="{DynamicResource Ink.Text2}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding SpeechBookMeta}" FontSize="11.5" Margin="0,3,0,0"
+                                               Foreground="{DynamicResource Ink.Text2}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Grid>
+                            <ProgressBar x:Name="SpeechBookProgressBar" Style="{StaticResource BookTrackBar}"
+                                         Margin="0,10,0,0" Value="{Binding SpeechBookProgress, Mode=OneWay}"/>
+                            <Border BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0"
+                                    Margin="0,8,0,0" Padding="0,8,0,0">
+                                <TextBlock x:Name="SpeechLastReadLabel" Text="{Binding SpeechLastReadText}"
+                                           FontSize="11" Foreground="{DynamicResource Ink.Text2}"/>
                             </Border>
-                            <ContentControl Content="{Binding Speech.Narrator}"
-                                            ContentTemplate="{StaticResource RoleRowTemplate}"
-                                            Margin="4,4,4,2"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- 固定角色 -->
-                    <Border x:Name="SpeechFixedPanel" CornerRadius="10" Margin="0,0,0,10"
-                            Background="{DynamicResource Ink.Surface}"
+                    <TextBlock Margin="12,10,10,0" FontSize="11" LineHeight="17.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               Text="开始后会从上次读到的位置继续，并按角色自动切换音色。"/>
+                </StackPanel>
+
+                <!-- ③ 系统朗读未开始 -->
+                <StackPanel x:Name="SpeechSystemPane"
+                            Visibility="{Binding IsSpeechSystemView, Converter={StaticResource Bool2Vis}}">
+                    <Button x:Name="SpeechStartButton" Margin="6,12,6,0" Height="40"
+                            Command="{Binding StartSpeechCommand}" Style="{StaticResource PrimaryButton}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Ico.Play}" Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{DynamicResource Ink.OnFill}" Stroke="Transparent" VerticalAlignment="Center"/>
+                            <TextBlock Text="开始朗读" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Border x:Name="SpeechSystemTipCard" Margin="6,20,6,0" Padding="12" CornerRadius="10"
+                            Background="{DynamicResource Ink.Card}"
                             BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="36"/>
-                                <RowDefinition Height="176"/>
-                            </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Padding="10,0,6,0"
-                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="固定角色" FontSize="12" FontWeight="SemiBold"
+                        <StackPanel>
+                            <TextBlock Text="想要按角色分音色？" FontSize="13" FontWeight="SemiBold"
+                                       Margin="0,0,0,4" Foreground="{DynamicResource Ink.Text}"/>
+                            <TextBlock Text="AI 分角色可以为旁白、固定角色和临时角色分别指定音色，多角色对话时自动切换。"
+                                       FontSize="11" LineHeight="17.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Ink.Text2}"/>
+                            <Button x:Name="SpeechSwitchAiButton" Content="切换到 AI 分角色" Margin="0,12,0,0"
+                                    Height="34" HorizontalAlignment="Stretch"
+                                    Command="{Binding SwitchToAiSpeechCommand}"
+                                    Style="{StaticResource SecondaryButton}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ④ 播放中：角色区 + 控制条 + 语速 + 底注 -->
+                <StackPanel x:Name="SpeechPlayingPane"
+                            Visibility="{Binding IsSpeechPlayingView, Converter={StaticResource Bool2Vis}}">
+                    <!-- 角色面板：旁白 / 固定角色 / 临时角色（三张一体化卡片） -->
+                    <StackPanel x:Name="SpeechRolesHost" Margin="0,10,0,0"
+                                Visibility="{Binding Speech.HasRoles, Converter={StaticResource Bool2Vis}}">
+                        <!-- 旁白 -->
+                        <Border x:Name="SpeechNarratorPanel" CornerRadius="10" Margin="0,0,0,10"
+                                Background="{DynamicResource Ink.Surface}"
+                                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                            <StackPanel>
+                                <Border Height="36" Padding="10,0,6,0"
+                                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="旁白" FontSize="12" FontWeight="SemiBold"
                                                VerticalAlignment="Center"
                                                Foreground="{DynamicResource Ink.Text2}"/>
-                                    <Border Grid.Column="1" Height="18" MinWidth="18" Padding="5,0"
-                                            Margin="6,0,0,0" CornerRadius="9"
-                                            Background="{DynamicResource Ink.Surface2}"
-                                            VerticalAlignment="Center">
-                                        <TextBlock x:Name="SpeechFixedCountLabel" Text="{Binding Speech.FixedGroup.CountText}"
-                                                   FontSize="10.5" HorizontalAlignment="Center"
+                                </Border>
+                                <ContentControl Content="{Binding Speech.Narrator}"
+                                                ContentTemplate="{StaticResource RoleRowTemplate}"
+                                                Margin="4,4,4,2"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 固定角色 -->
+                        <Border x:Name="SpeechFixedPanel" CornerRadius="10" Margin="0,0,0,10"
+                                Background="{DynamicResource Ink.Surface}"
+                                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="36"/>
+                                    <RowDefinition Height="176"/>
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Padding="10,0,6,0"
+                                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="固定角色" FontSize="12" FontWeight="SemiBold"
                                                    VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Ink.Text2}"/>
-                                    </Border>
-                                    <!-- 组内搜索：124×26，默认 surface2 底无边框，悬停 border，聚焦 accent 边框 -->
-                                    <Border x:Name="SpeechFixedSearchBox" Grid.Column="3"
-                                            Width="124" Height="26" CornerRadius="7" Padding="7,0,6,0"
-                                            VerticalAlignment="Center"
-                                            Visibility="{Binding Speech.FixedGroup.HasMembers, Converter={StaticResource Bool2Vis}}">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
-                                                <Setter Property="BorderBrush" Value="Transparent"/>
-                                                <Setter Property="BorderThickness" Value="1"/>
-                                                <Style.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-                                                    </Trigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="13"/>
-                                                <ColumnDefinition Width="5"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Data="{StaticResource Ico.Search}"
-                                                  Width="13" Height="13" Stretch="Uniform" Fill="Transparent"
-                                                  Stroke="{DynamicResource Ink.Text2}" StrokeThickness="1.8"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  StrokeLineJoin="Round" VerticalAlignment="Center"/>
-                                            <TextBox x:Name="SpeechFixedSearchInput" Grid.Column="2"
-                                                     Style="{StaticResource BareTextBox}" FontSize="11.5"
-                                                     VerticalContentAlignment="Center"
-                                                     Foreground="{DynamicResource Ink.Text}"
-                                                     AutomationProperties.Name="搜索固定角色"
-                                                     Text="{Binding Speech.FixedGroup.Query, UpdateSourceTrigger=PropertyChanged}"/>
-                                            <TextBlock Grid.Column="2" Text="搜索角色" FontSize="11.5"
-                                                       VerticalAlignment="Center" IsHitTestVisible="False"
-                                                       Foreground="{DynamicResource Ink.Text2}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Text, ElementName=SpeechFixedSearchInput}" Value="">
-                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                            <Button x:Name="SpeechFixedClearButton" Grid.Column="3"
-                                                    Style="{StaticResource SearchClearButton}"
-                                                    Command="{Binding Speech.FixedGroup.ClearQueryCommand}"
-                                                    Click="FixedClear_Click"
-                                                    ToolTip="清空搜索" AutomationProperties.Name="清空搜索"
-                                                    Visibility="{Binding Speech.FixedGroup.HasQuery, Converter={StaticResource Bool2Vis}}">
-                                                <Path Data="{StaticResource Ico.Close}" Width="9" Height="9"
-                                                      Stretch="Uniform" Fill="Transparent"
-                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"
-                                                      StrokeThickness="2.2"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-                                </Grid>
-                            </Border>
-                            <Grid Grid.Row="1" Height="176">
-                                <ScrollViewer x:Name="SpeechFixedListScroller"
-                                              VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              PreviewMouseWheel="GroupList_PreviewMouseWheel"
-                                              ScrollChanged="FixedList_ScrollChanged">
-                                    <StackPanel Margin="4">
-                                        <ItemsControl x:Name="SpeechFixedPresentList"
-                                                      ItemsSource="{Binding Speech.FixedGroup.Present}"
-                                                      Tag="{Binding Speech.FixedGroup.Keyword}"
-                                                      ItemTemplate="{StaticResource RoleRowTemplate}"/>
-                                        <!-- 未出场分隔行：文字 + 1px 细线 -->
-                                        <Grid x:Name="SpeechFixedDivider" Height="24" Margin="4,0,4,0"
-                                              Visibility="{Binding Speech.FixedGroup.ShowDivider, Converter={StaticResource Bool2Vis}}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding Speech.FixedGroup.DividerText}"
-                                                       FontSize="10.5" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource Ink.Text2}"/>
-                                            <Rectangle Grid.Column="1" Height="1" Margin="6,4,0,0"
+                                        <Border Grid.Column="1" Height="18" MinWidth="18" Padding="5,0"
+                                                Margin="6,0,0,0" CornerRadius="9"
+                                                Background="{DynamicResource Ink.Surface2}"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="SpeechFixedCountLabel" Text="{Binding Speech.FixedGroup.CountText}"
+                                                       FontSize="10.5" HorizontalAlignment="Center"
                                                        VerticalAlignment="Center"
-                                                       Fill="{DynamicResource Ink.Border}"/>
-                                        </Grid>
-                                        <ItemsControl x:Name="SpeechFixedMissingList"
-                                                      ItemsSource="{Binding Speech.FixedGroup.Missing}"
-                                                      Tag="{Binding Speech.FixedGroup.Keyword}"
-                                                      ItemTemplate="{StaticResource RoleRowTemplate}"/>
-                                    </StackPanel>
-                                </ScrollViewer>
-                                <TextBlock x:Name="SpeechFixedEmpty" Text="{Binding Speech.FixedGroup.EmptyText}"
-                                           FontSize="11.5" LineHeight="19" Margin="14,0"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           TextAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource Ink.Text2}"
-                                           Visibility="{Binding Speech.FixedGroup.ShowEmpty, Converter={StaticResource Bool2Vis}}"/>
+                                                       Foreground="{DynamicResource Ink.Text2}"/>
+                                        </Border>
+                                        <!-- 组内搜索：124×26，默认 surface2 底无边框，悬停 border，聚焦 accent 边框 -->
+                                        <Border x:Name="SpeechFixedSearchBox" Grid.Column="3"
+                                                Width="124" Height="26" CornerRadius="7" Padding="7,0,6,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding Speech.FixedGroup.HasMembers, Converter={StaticResource Bool2Vis}}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="13"/>
+                                                    <ColumnDefinition Width="5"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="0" Data="{StaticResource Ico.Search}"
+                                                      Width="13" Height="13" Stretch="Uniform" Fill="Transparent"
+                                                      Stroke="{DynamicResource Ink.Text2}" StrokeThickness="1.8"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                                                <TextBox x:Name="SpeechFixedSearchInput" Grid.Column="2"
+                                                         Style="{StaticResource BareTextBox}" FontSize="11.5"
+                                                         VerticalContentAlignment="Center"
+                                                         Foreground="{DynamicResource Ink.Text}"
+                                                         AutomationProperties.Name="搜索固定角色"
+                                                         Text="{Binding Speech.FixedGroup.Query, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Grid.Column="2" Text="搜索角色" FontSize="11.5"
+                                                           VerticalAlignment="Center" IsHitTestVisible="False"
+                                                           Foreground="{DynamicResource Ink.Text2}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Text, ElementName=SpeechFixedSearchInput}" Value="">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <Button x:Name="SpeechFixedClearButton" Grid.Column="3"
+                                                        Style="{StaticResource SearchClearButton}"
+                                                        Command="{Binding Speech.FixedGroup.ClearQueryCommand}"
+                                                        Click="FixedClear_Click"
+                                                        ToolTip="清空搜索" AutomationProperties.Name="清空搜索"
+                                                        Visibility="{Binding Speech.FixedGroup.HasQuery, Converter={StaticResource Bool2Vis}}">
+                                                    <Path Data="{StaticResource Ico.Close}" Width="9" Height="9"
+                                                          Stretch="Uniform" Fill="Transparent"
+                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"
+                                                          StrokeThickness="2.2"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid Grid.Row="1" Height="176">
+                                    <ScrollViewer x:Name="SpeechFixedListScroller"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  PreviewMouseWheel="GroupList_PreviewMouseWheel"
+                                                  ScrollChanged="FixedList_ScrollChanged">
+                                        <StackPanel Margin="4">
+                                            <ItemsControl x:Name="SpeechFixedPresentList"
+                                                          ItemsSource="{Binding Speech.FixedGroup.Present}"
+                                                          Tag="{Binding Speech.FixedGroup.Keyword}"
+                                                          ItemTemplate="{StaticResource RoleRowTemplate}"/>
+                                            <!-- 未出场分隔行：文字 + 1px 细线 -->
+                                            <Grid x:Name="SpeechFixedDivider" Height="24" Margin="4,0,4,0"
+                                                  Visibility="{Binding Speech.FixedGroup.ShowDivider, Converter={StaticResource Bool2Vis}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Speech.FixedGroup.DividerText}"
+                                                           FontSize="10.5" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Ink.Text2}"/>
+                                                <Rectangle Grid.Column="1" Height="1" Margin="6,4,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Fill="{DynamicResource Ink.Border}"/>
+                                            </Grid>
+                                            <ItemsControl x:Name="SpeechFixedMissingList"
+                                                          ItemsSource="{Binding Speech.FixedGroup.Missing}"
+                                                          Tag="{Binding Speech.FixedGroup.Keyword}"
+                                                          ItemTemplate="{StaticResource RoleRowTemplate}"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="SpeechFixedEmpty" Text="{Binding Speech.FixedGroup.EmptyText}"
+                                               FontSize="11.5" LineHeight="19" Margin="14,0"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               TextAlignment="Center" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Ink.Text2}"
+                                               Visibility="{Binding Speech.FixedGroup.ShowEmpty, Converter={StaticResource Bool2Vis}}"/>
+                                </Grid>
                             </Grid>
-                        </Grid>
-                    </Border>
+                        </Border>
 
-                    <!-- 临时角色 -->
-                    <Border x:Name="SpeechTempPanel" CornerRadius="10"
-                            Background="{DynamicResource Ink.Surface}"
-                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="36"/>
-                                <RowDefinition Height="176"/>
-                            </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Padding="10,0,6,0"
-                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="临时角色" FontSize="12" FontWeight="SemiBold"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource Ink.Text2}"/>
-                                    <Border Grid.Column="1" Height="18" MinWidth="18" Padding="5,0"
-                                            Margin="6,0,0,0" CornerRadius="9"
-                                            Background="{DynamicResource Ink.Surface2}"
-                                            VerticalAlignment="Center">
-                                        <TextBlock x:Name="SpeechTempCountLabel" Text="{Binding Speech.TempGroup.CountText}"
-                                                   FontSize="10.5" HorizontalAlignment="Center"
+                        <!-- 临时角色 -->
+                        <Border x:Name="SpeechTempPanel" CornerRadius="10"
+                                Background="{DynamicResource Ink.Surface}"
+                                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="36"/>
+                                    <RowDefinition Height="176"/>
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Padding="10,0,6,0"
+                                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="临时角色" FontSize="12" FontWeight="SemiBold"
                                                    VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Ink.Text2}"/>
-                                    </Border>
-                                    <Border x:Name="SpeechTempSearchBox" Grid.Column="3"
-                                            Width="124" Height="26" CornerRadius="7" Padding="7,0,6,0"
-                                            VerticalAlignment="Center"
-                                            Visibility="{Binding Speech.TempGroup.HasMembers, Converter={StaticResource Bool2Vis}}">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
-                                                <Setter Property="BorderBrush" Value="Transparent"/>
-                                                <Setter Property="BorderThickness" Value="1"/>
+                                        <Border Grid.Column="1" Height="18" MinWidth="18" Padding="5,0"
+                                                Margin="6,0,0,0" CornerRadius="9"
+                                                Background="{DynamicResource Ink.Surface2}"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="SpeechTempCountLabel" Text="{Binding Speech.TempGroup.CountText}"
+                                                       FontSize="10.5" HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Ink.Text2}"/>
+                                        </Border>
+                                        <Border x:Name="SpeechTempSearchBox" Grid.Column="3"
+                                                Width="124" Height="26" CornerRadius="7" Padding="7,0,6,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding Speech.TempGroup.HasMembers, Converter={StaticResource Bool2Vis}}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Style.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="13"/>
+                                                    <ColumnDefinition Width="5"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="0" Data="{StaticResource Ico.Search}"
+                                                      Width="13" Height="13" Stretch="Uniform" Fill="Transparent"
+                                                      Stroke="{DynamicResource Ink.Text2}" StrokeThickness="1.8"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                                                <TextBox x:Name="SpeechTempSearchInput" Grid.Column="2"
+                                                         Style="{StaticResource BareTextBox}" FontSize="11.5"
+                                                         VerticalContentAlignment="Center"
+                                                         Foreground="{DynamicResource Ink.Text}"
+                                                         AutomationProperties.Name="搜索临时角色"
+                                                         Text="{Binding Speech.TempGroup.Query, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <TextBlock Grid.Column="2" Text="搜索角色" FontSize="11.5"
+                                                           VerticalAlignment="Center" IsHitTestVisible="False"
+                                                           Foreground="{DynamicResource Ink.Text2}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Text, ElementName=SpeechTempSearchInput}" Value="">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <Button x:Name="SpeechTempClearButton" Grid.Column="3"
+                                                        Style="{StaticResource SearchClearButton}"
+                                                        Command="{Binding Speech.TempGroup.ClearQueryCommand}"
+                                                        Click="TempClear_Click"
+                                                        ToolTip="清空搜索" AutomationProperties.Name="清空搜索"
+                                                        Visibility="{Binding Speech.TempGroup.HasQuery, Converter={StaticResource Bool2Vis}}">
+                                                    <Path Data="{StaticResource Ico.Close}" Width="9" Height="9"
+                                                          Stretch="Uniform" Fill="Transparent"
+                                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"
+                                                          StrokeThickness="2.2"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Grid Grid.Row="1" Height="176">
+                                    <ScrollViewer x:Name="SpeechTempListScroller"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  PreviewMouseWheel="GroupList_PreviewMouseWheel"
+                                                  ScrollChanged="TempList_ScrollChanged">
+                                        <ItemsControl x:Name="SpeechTempList" Margin="4"
+                                                      ItemsSource="{Binding Speech.TempGroup.Present}"
+                                                      Tag="{Binding Speech.TempGroup.Keyword}"
+                                                      ItemTemplate="{StaticResource RoleRowTemplate}"/>
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="SpeechTempEmpty" Text="{Binding Speech.TempGroup.EmptyText}"
+                                               FontSize="11.5" LineHeight="19" Margin="14,0"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               TextAlignment="Center" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Ink.Text2}"
+                                               Visibility="{Binding Speech.TempGroup.ShowEmpty, Converter={StaticResource Bool2Vis}}"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 控制条：上一句 / 暂停·继续（唯一 AccentSoft 主按钮）/ 下一句 + 分隔 + 结束 -->
+                    <Border x:Name="SpeechCtl" Margin="12,10,6,0" Padding="6,8" CornerRadius="12"
+                            Background="{DynamicResource Ink.Card}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" x:Name="SpeechPrevButton" Style="{StaticResource IconButton}"
+                                    Margin="0,0,4,0" ToolTip="上一句" Command="{Binding PreviousSpeechLineCommand}">
+                                <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.ChevL}"/>
+                            </Button>
+                            <Button Grid.Column="1" x:Name="SpeechPauseButton" Style="{StaticResource CtlMainButton}"
+                                    ToolTip="{Binding TtsPauseText}" Command="{Binding ToggleTtsPauseCommand}">
+                                <Grid>
+                                    <Path x:Name="SpeechPauseIcon" Data="{StaticResource Ico.Pause}">
+                                        <Path.Style>
+                                            <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
                                                 <Style.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsTtsPaused}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </Border.Style>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="13"/>
-                                                <ColumnDefinition Width="5"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Path Grid.Column="0" Data="{StaticResource Ico.Search}"
-                                                  Width="13" Height="13" Stretch="Uniform" Fill="Transparent"
-                                                  Stroke="{DynamicResource Ink.Text2}" StrokeThickness="1.8"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                  StrokeLineJoin="Round" VerticalAlignment="Center"/>
-                                            <TextBox x:Name="SpeechTempSearchInput" Grid.Column="2"
-                                                     Style="{StaticResource BareTextBox}" FontSize="11.5"
-                                                     VerticalContentAlignment="Center"
-                                                     Foreground="{DynamicResource Ink.Text}"
-                                                     AutomationProperties.Name="搜索临时角色"
-                                                     Text="{Binding Speech.TempGroup.Query, UpdateSourceTrigger=PropertyChanged}"/>
-                                            <TextBlock Grid.Column="2" Text="搜索角色" FontSize="11.5"
-                                                       VerticalAlignment="Center" IsHitTestVisible="False"
-                                                       Foreground="{DynamicResource Ink.Text2}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Text, ElementName=SpeechTempSearchInput}" Value="">
-                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                            <Button x:Name="SpeechTempClearButton" Grid.Column="3"
-                                                    Style="{StaticResource SearchClearButton}"
-                                                    Command="{Binding Speech.TempGroup.ClearQueryCommand}"
-                                                    Click="TempClear_Click"
-                                                    ToolTip="清空搜索" AutomationProperties.Name="清空搜索"
-                                                    Visibility="{Binding Speech.TempGroup.HasQuery, Converter={StaticResource Bool2Vis}}">
-                                                <Path Data="{StaticResource Ico.Close}" Width="9" Height="9"
-                                                      Stretch="Uniform" Fill="Transparent"
-                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"
-                                                      StrokeThickness="2.2"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
+                                        </Path.Style>
+                                    </Path>
+                                    <Path x:Name="SpeechPlayIcon" Data="{StaticResource Ico.Play}">
+                                        <Path.Style>
+                                            <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsTtsPaused}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
                                 </Grid>
-                            </Border>
-                            <Grid Grid.Row="1" Height="176">
-                                <ScrollViewer x:Name="SpeechTempListScroller"
-                                              VerticalScrollBarVisibility="Auto"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              PreviewMouseWheel="GroupList_PreviewMouseWheel"
-                                              ScrollChanged="TempList_ScrollChanged">
-                                    <ItemsControl x:Name="SpeechTempList" Margin="4"
-                                                  ItemsSource="{Binding Speech.TempGroup.Present}"
-                                                  Tag="{Binding Speech.TempGroup.Keyword}"
-                                                  ItemTemplate="{StaticResource RoleRowTemplate}"/>
-                                </ScrollViewer>
-                                <TextBlock x:Name="SpeechTempEmpty" Text="{Binding Speech.TempGroup.EmptyText}"
-                                           FontSize="11.5" LineHeight="19" Margin="14,0"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           TextAlignment="Center" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource Ink.Text2}"
-                                           Visibility="{Binding Speech.TempGroup.ShowEmpty, Converter={StaticResource Bool2Vis}}"/>
-                            </Grid>
+                            </Button>
+                            <Button Grid.Column="2" x:Name="SpeechNextButton" Style="{StaticResource IconButton}"
+                                    Margin="4,0,0,0" ToolTip="下一句" Command="{Binding NextSpeechLineCommand}">
+                                <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.ChevR}"/>
+                            </Button>
+                            <Border Grid.Column="3" Width="1" Height="20" Margin="6,0"
+                                    Background="{DynamicResource Ink.Border}" VerticalAlignment="Center"/>
+                            <Button Grid.Column="5" x:Name="SpeechStopButton" Height="34" Padding="10,0"
+                                    FontSize="11.5" Foreground="{DynamicResource Ink.Text2}"
+                                    ToolTip="结束朗读" Command="{Binding StopSpeechCommand}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Rectangle Width="11" Height="11" RadiusX="2" RadiusY="2"
+                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"
+                                               StrokeThickness="1.6" Fill="Transparent" VerticalAlignment="Center"/>
+                                    <TextBlock Text="结束" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </Grid>
                     </Border>
 
-                    <!-- 底注 -->
-                    <TextBlock FontSize="11" Margin="6,8,6,0" TextWrapping="Wrap" LineHeight="16"
-                               Foreground="{DynamicResource Ink.Text2}">
-                        <Run Text="点角色行（悬停时头像叠加铅笔修改图标）进入音色选择，选定后自动返回、下一句生效；音色可跨档位。"/>
-                        <LineBreak/>
-                        <Run Text="临时角色只在本章有效；点行右侧图钉设为固定角色，固定角色按本书保存。"/>
-                    </TextBlock>
+                    <!-- 语速：标签 30 + 滑块 + 数值 34 -->
+                    <Grid Margin="12,8,6,0" Height="32">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="30"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="34"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="语速" FontSize="11.5" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Ink.Text2}"/>
+                        <Slider Grid.Column="1" x:Name="SpeechRateSlider" Margin="8,0"
+                                Minimum="-10" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Settings.Voice.Rate, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="2" x:Name="SpeechRateValue" FontSize="11" TextAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   Text="{Binding Settings.Voice.RateText}"
+                                   Foreground="{DynamicResource Ink.Text}"/>
+                    </Grid>
+
+                    <!-- 底注：系统朗读不区分角色 / AI 分角色可换音色与固定 -->
+                    <TextBlock x:Name="SpeechPlayNote" Text="{Binding SpeechPlayNote}"
+                               FontSize="11" Margin="6,8,6,0" Padding="10,0,0,0"
+                               TextWrapping="Wrap" LineHeight="17.5"
+                               Foreground="{DynamicResource Ink.Text2}"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

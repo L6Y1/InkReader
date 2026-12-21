@@ -295,6 +295,61 @@ public sealed class VoicePickerTests
         Assert.Equal(4, picker.Options.Count);
     }
 
+    [Fact]
+    public void 槽内紧凑形态隐藏档位胶囊与说明且之后能恢复()
+    {
+        var picker = new VoicePickerViewModel(Catalog);
+
+        // 设置页默认音色槽内（chips:false）：VM 仍生成胶囊，供朗读页签选择子页复用，但紧凑形态不渲染
+        picker.Open("402002", _ => { }, _ => { }, showTierChips: false);
+
+        Assert.True(picker.IsOpen);
+        Assert.Equal(5, picker.TierChips.Count);
+        Assert.False(picker.HasTierFilter);
+        Assert.False(picker.ShowTierSummary);
+        Assert.Equal(Catalog.VoicesIn(TencentVoiceCatalog.TierSuper2).Count, picker.Options.Count);
+        Assert.Single(picker.Options, o => o.IsCurrent && o.Id == "402002");
+
+        // 朗读页签子页以默认形态打开：胶囊与说明恢复
+        picker.Open("402002", _ => { }, _ => { });
+        Assert.True(picker.HasTierFilter);
+        Assert.True(picker.ShowTierSummary);
+
+        // 紧凑打开 → 关闭 → 默认形态再打开：不残留紧凑标记
+        picker.Open("402002", _ => { }, _ => { }, showTierChips: false);
+        Assert.False(picker.HasTierFilter);
+        picker.Close();
+        picker.Open("402002", _ => { }, _ => { });
+        Assert.True(picker.HasTierFilter);
+        Assert.True(picker.ShowTierSummary);
+    }
+
+    [Fact]
+    public void 试听状态只标当前项并在结束消息到达后复位()
+    {
+        var messenger = new WeakReferenceMessenger();
+        var picker = new VoicePickerViewModel(() => Catalog, messenger);
+        picker.Open(Catalog.NarratorVoiceId, _ => { }, _ => { });
+        var target = picker.Options.First(o => !o.IsCurrent);
+
+        picker.TrialCommand.Execute(target);
+
+        Assert.True(target.IsTrialPlaying);
+        Assert.Single(picker.Options, o => o.IsTrialPlaying);
+
+        // 换一个试听：上一项复位，只留当前项
+        var other = picker.Options.First(o => !ReferenceEquals(o, target));
+        picker.TrialCommand.Execute(other);
+        Assert.False(target.IsTrialPlaying);
+        Assert.True(other.IsTrialPlaying);
+        Assert.Single(picker.Options, o => o.IsTrialPlaying);
+
+        // 试听结束（自然播完 / 被打断 / 失败都会发）：对应项复位
+        messenger.Send(new Messages.PreviewVoiceEnded(other.Id));
+        Assert.False(other.IsTrialPlaying);
+        Assert.DoesNotContain(picker.Options, o => o.IsTrialPlaying);
+    }
+
     private static async Task<(VoiceSettingsViewModel Panel, SpeechSettingsStore Speech)> CreatePanelAsync(TestHost host)
     {
         var store = host.CreateStore();

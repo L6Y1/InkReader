@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Threading;
@@ -88,6 +88,8 @@ public partial class ReaderViewModel : ObservableObject
 
         // 设置 · 朗读里的试听：播放器归阅读页，设置页只发消息，避免两个播放器抢声
         _messenger.Register<Messages.PreviewVoice>(this, (_, message) => _ = PreviewVoiceAsync(message.VoiceId));
+
+        InitSpeechHome();
     }
 
     public ReaderSession Session { get; }
@@ -155,6 +157,7 @@ public partial class ReaderViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(BookTitleLabel));
         RefreshRunningTexts(CurrentPage);
+        NotifySpeechHome();
     }
 
     partial void OnIsBookOpenChanged(bool value) => OnPropertyChanged(nameof(BookTitleLabel));
@@ -255,18 +258,21 @@ public partial class ReaderViewModel : ObservableObject
         OnPropertyChanged(nameof(TtsPauseText));
         OnPropertyChanged(nameof(IsSpeechPlaying));
         OnPropertyChanged(nameof(SpeechStageText));
+        NotifySpeechHome();
     }
 
     partial void OnIsTtsActiveChanged(bool value)
     {
         OnPropertyChanged(nameof(IsSpeechPlaying));
         OnPropertyChanged(nameof(SpeechStageText));
+        NotifySpeechHome();
     }
 
     partial void OnIsAnalyzingSpeechChanged(bool value)
     {
         OnPropertyChanged(nameof(IsSpeechPlaying));
         OnPropertyChanged(nameof(SpeechStageText));
+        NotifySpeechHome();
     }
 
     partial void OnIsCloudModeChanged(bool value)
@@ -274,6 +280,7 @@ public partial class ReaderViewModel : ObservableObject
         OnPropertyChanged(nameof(SpeechStageText));
         OnPropertyChanged(nameof(ShowCatalogMissing));
         Speech.OnModeChanged();
+        NotifySpeechHome();
     }
 
     /// <summary>
@@ -288,9 +295,17 @@ public partial class ReaderViewModel : ObservableObject
     public string CatalogMissingText { get; } =
         "音色列表未获取：请先到「设置 · 朗读 › 在线服务」填写火山引擎 AccessKey 与 SecretKey 并刷新音色列表。";
 
-    partial void OnTtsLineIndexChanged(int value) => OnPropertyChanged(nameof(SpeechStageText));
+    partial void OnTtsLineIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(SpeechStageText));
+        NotifySpeechHome();
+    }
 
-    partial void OnTtsLineCountChanged(int value) => OnPropertyChanged(nameof(SpeechStageText));
+    partial void OnTtsLineCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(SpeechStageText));
+        NotifySpeechHome();
+    }
 
     public SpeechPanelViewModel Speech { get; }
 
@@ -465,6 +480,7 @@ public partial class ReaderViewModel : ObservableObject
         CurrentPage = page;
         // ChapterTitle 由 CurrentPage 派生，通知必须排在赋值之后，否则顶栏读到的是上一章
         OnPropertyChanged(nameof(ChapterTitle));
+        NotifySpeechHome();
         ScheduleProgressSave();
     }
 
@@ -1235,6 +1251,7 @@ public partial class ReaderViewModel : ObservableObject
     {
         Speech.OnTierChanged();
         if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
+        NotifySpeechHome();
     }
 
     /// <summary>切换平台或豆包目录变化：刷新朗读页签的角标、角色音色名与常驻目录提示条。</summary>
@@ -1243,6 +1260,7 @@ public partial class ReaderViewModel : ObservableObject
         Speech.OnCatalogChanged();
         OnPropertyChanged(nameof(ShowCatalogMissing));
         if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
+        RebuildSpeechChecklist();
     }
 
     /// <summary>离开朗读页签或关闭抽屉：收起音色选择子页并清空组内搜索词（规范 v2.7 §3.12 E）。</summary>
@@ -1396,6 +1414,11 @@ public partial class ReaderViewModel : ObservableObject
         catch (Exception ex)
         {
             App.WriteCrashLog("SpeechTrial", ex);
+        }
+        finally
+        {
+            // 试听结束（播完 / 被下一次试听替换 / 失败）：通知音色选择器收起「试听中」状态
+            _messenger.Send(new Messages.PreviewVoiceEnded(voiceId));
         }
     }
 

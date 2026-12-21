@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -207,11 +207,13 @@ public partial class ShellViewModel : ObservableObject
             _tab = next;
             Settings.CloseSubPage();
         }
-        // 显式进入设置且未指定二级面板（如顶栏齿轮）一律回到设置首页；只有 settingsPage = voice 才直达朗读二级。
+        // 显式进入设置且未指定二级面板（如顶栏齿轮）一律回到设置首页；只有 settingsPage = voice / voices 才直达朗读设置。
         if (_tab == DrawerTab.Settings)
         {
             if (string.Equals(settingsPage, "voice", StringComparison.Ordinal))
-                Settings.OpenVoicePanel();
+                Settings.OpenVoicePanel(SettingsViewModel.VoiceTab.Service);
+            else if (string.Equals(settingsPage, "voices", StringComparison.Ordinal))
+                Settings.OpenVoicePanel(SettingsViewModel.VoiceTab.Voices);
             else
                 Settings.CloseSubPage();
         }

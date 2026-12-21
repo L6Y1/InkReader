@@ -22,6 +22,11 @@
   --bg:#F7F5EF; --surface:#FFFFFF; --surface2:#EFEBE0;
   --border:#E3DECF; --text:#23211C; --text2:#6E6A5E;
   --accent:#C24E32; --accent-soft:rgba(194,78,50,.13); --accent-sel:rgba(194,78,50,.24); --on-accent:#fff;
+  /* v2.9 令牌：主按钮 / 开关 / 滑块的实心填充与文字色拆开（夜间不再用刺眼的浅蓝实心） */
+  --accent-fill:#C24E32; --on-fill:#FFFFFF;
+  --card:#FAF8F2; --field:#F4F1E8; --track:#E6E0D1; --sb:rgba(110,106,94,.45);
+  --ok:#33794E; --ok-soft:rgba(51,121,78,.12); --warn:#9A6414; --warn-soft:rgba(154,100,20,.13);
+  --danger:#B23A2B; --danger-soft:rgba(178,58,43,.1);
   --shadow1:0 1px 3px rgba(30,25,15,.06);
   --shadow2:0 12px 40px -12px rgba(30,25,15,.25);
   --scrim:rgba(30,25,15,.32);
@@ -30,6 +35,10 @@
   --bg:#D9EBD6; --surface:#EAF4E6; --surface2:#DDEAD8;
   --border:#C9DCC4; --text:#25331F; --text2:#5B7052;
   --accent:#2F6B4F; --accent-soft:rgba(47,107,79,.14); --accent-sel:rgba(47,107,79,.24); --on-accent:#fff;
+  --accent-fill:#2F6B4F; --on-fill:#FFFFFF;
+  --card:#E1EEDD; --field:#DCEBD8; --track:#C8DBC3; --sb:rgba(91,112,82,.45);
+  --ok:#2F6B4F; --ok-soft:rgba(47,107,79,.13); --warn:#8A6418; --warn-soft:rgba(138,100,24,.14);
+  --danger:#A33B2A; --danger-soft:rgba(163,59,42,.11);
   --shadow1:0 1px 3px rgba(20,35,18,.07);
   --shadow2:0 12px 40px -12px rgba(20,35,18,.28);
   --scrim:rgba(20,35,18,.34);
@@ -38,6 +47,10 @@
   --bg:#F5EFDF; --surface:#FCF8EC; --surface2:#EBE3CC;
   --border:#E0D5B8; --text:#3F3527; --text2:#7C6F58;
   --accent:#9A7430; --accent-soft:rgba(154,116,48,.15); --accent-sel:rgba(154,116,48,.24); --on-accent:#fff;
+  --accent-fill:#9A7430; --on-fill:#FFFFFF;
+  --card:#F4EEDD; --field:#EFE7D3; --track:#DDD2B6; --sb:rgba(124,111,88,.45);
+  --ok:#55703A; --ok-soft:rgba(85,112,58,.13); --warn:#8E6A1E; --warn-soft:rgba(142,106,30,.14);
+  --danger:#A3402D; --danger-soft:rgba(163,64,45,.11);
   --shadow1:0 1px 3px rgba(50,40,20,.08);
   --shadow2:0 12px 40px -12px rgba(50,40,20,.28);
   --scrim:rgba(50,40,20,.34);
@@ -46,6 +59,11 @@
   --bg:#191B1E; --surface:#202329; --surface2:#262A31;
   --border:#2E323A; --text:#C0C4CB; --text2:#8A8F98;
   --accent:#7FA6D4; --accent-soft:rgba(127,166,212,.16); --accent-sel:rgba(127,166,212,.24); --on-accent:#14181F;
+  /* 夜间实心填充 #4A6FA4：对白字 5.12:1、对抽屉面 3.07:1（#3F5C80 对抽屉面仅 2.29:1，不达标） */
+  --accent-fill:#4A6FA4; --on-fill:#FFFFFF;
+  --card:#252931; --field:#1B1E23; --track:#343B46; --sb:rgba(160,170,184,.52);
+  --ok:#86C9A2; --ok-soft:rgba(134,201,162,.14); --warn:#E0B36A; --warn-soft:rgba(224,179,106,.14);
+  --danger:#E28C7D; --danger-soft:rgba(226,140,125,.12);
   --shadow1:0 1px 3px rgba(0,0,0,.4);
   --shadow2:0 14px 44px -12px rgba(0,0,0,.6);
   --scrim:rgba(0,0,0,.5);
@@ -61,21 +79,36 @@ body{
 }
 button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
 input{font-family:inherit}
-::-webkit-scrollbar{width:8px}
-::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
-::-webkit-scrollbar-thumb:hover{background:var(--text2)}
+::-webkit-scrollbar{width:10px}
+::-webkit-scrollbar-thumb{background:var(--sb);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--text2);border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+*{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
 
 #app{height:100vh;position:relative}
 
-/* ---------- 通用控件 ---------- */
+/* ---------- 通用控件 ----------
+   v2.9 按钮四级语义：主（实心 accent-fill）/ 次（描边）/ 弱（无底色文字）/ 危险（danger 文字）。
+   不再用浅红底胶囊承载「去填写」「试听」「清空」这类普通操作。 */
 .btn{
-  display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 16px;
-  border-radius:var(--r-s);font-size:14px;transition:all .15s var(--ease);white-space:nowrap;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;
+  border-radius:var(--r-s);font-size:13.5px;transition:background .15s var(--ease),border-color .15s var(--ease),color .15s var(--ease),filter .15s var(--ease);white-space:nowrap;
 }
-.btn.primary{background:var(--accent);color:#fff;box-shadow:var(--shadow1)}
-.btn.primary:hover{filter:brightness(1.08);transform:translateY(-1px)}
-.btn.ghost:hover{background:var(--surface2)}
+.btn.primary{background:var(--accent-fill);color:var(--on-fill);font-weight:600;box-shadow:var(--shadow1)}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.secondary{border:1px solid var(--border);color:var(--text);background:transparent}
+.btn.secondary:hover{background:var(--surface2)}
+.btn.ghost{color:var(--text2)}
+.btn.ghost:hover{background:var(--surface2);color:var(--text)}
 .btn.soft{background:var(--accent-soft);color:var(--accent)}
+.btn.danger{color:var(--danger);padding:0 9px}
+.btn.danger:hover{background:var(--danger-soft)}
+.btn.quiet{height:26px;padding:0 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font-size:11.5px}
+.btn.quiet:hover{border-color:var(--accent);color:var(--accent)}
+.btn.block{display:flex;width:100%}
+.btn.lg{height:40px;border-radius:10px;font-size:14px}
+.btn.sm{height:28px;padding:0 10px;font-size:12px;border-radius:7px}
+.btn.primary svg{width:14px;height:14px;fill:currentColor;stroke:none}
 .ibtn{
   width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;
   border-radius:var(--r-s);color:var(--text2);transition:all .15s var(--ease);flex:none;
@@ -334,6 +367,9 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .seg button svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .seg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow1)}
 .drawer-body{flex:1;overflow-y:auto;padding:8px 12px 16px}
+/* 展开音色槽时隐藏外层抽屉的滚动条（仍可滚轮滚动），画面中只保留音色列表一根滚动条（决策 3·A） */
+.drawer-body.slot-open{scrollbar-width:none}
+.drawer-body.slot-open::-webkit-scrollbar{width:0;height:0}
 .dpanel{display:none}
 .dpanel.on{display:block}
 
@@ -382,8 +418,9 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .sw.on span{color:var(--accent);font-weight:600}
 .set-row{display:flex;align-items:center;gap:12px;padding:0 6px;margin-bottom:10px;font-size:13px}
 .set-row label{flex:none;width:66px;color:var(--text2);font-size:12.5px}
-.set-row input[type=range]{flex:1}
-.set-row .val{font-size:12px;color:var(--accent);width:46px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.set-row input[type=range]{flex:1;min-width:0}
+/* 数值恢复正文色：强调色只留给选中态与主按钮（UI-15） */
+.set-row .val{font-size:12px;color:var(--text);width:46px;text-align:right;font-variant-numeric:tabular-nums;flex:none;white-space:nowrap}
 /* 分隔线分组的子标题 */
 .set-sub{font-size:11.5px;color:var(--text);font-weight:600;padding:0 6px;margin:12px 0 8px;letter-spacing:.5px}
 .set-sub:first-of-type{margin-top:4px}
@@ -393,20 +430,104 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 }
 .mini-input:focus{border-color:var(--accent)}
 .mini-input::placeholder{color:var(--text2)}
-.lh-seg{display:flex;gap:6px;flex:1}
+/* 分段控件（v2.9 统一为轨道式：surface2 底槽 + 选中项 surface 浮起 + accent 文字） */
+.lh-seg{display:flex;flex:1;min-width:0;gap:2px;padding:3px;border-radius:9px;background:var(--surface2)}
 .lh-seg button{
-  flex:1;height:30px;border:1px solid var(--border);border-radius:7px;font-size:12px;color:var(--text2);
+  flex:1;min-width:0;height:28px;padding:0 4px;border:0;border-radius:6.5px;font-size:12px;color:var(--text2);
+  display:flex;align-items:center;justify-content:center;white-space:nowrap;transition:background .15s var(--ease),color .15s var(--ease);
 }
-.lh-seg button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
+.lh-seg button:hover{color:var(--text)}
+.lh-seg button.on{background:var(--surface);color:var(--accent);font-weight:600;box-shadow:var(--shadow1),0 0 0 .5px var(--border)}
+.lh-seg.seg-full{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.lh-seg.seg-mini button{font-size:11px;padding:0 2px}
+.lh-seg.seg-tabs button{height:30px;font-size:12.5px}
+
+/* 开关（v2.9）：36×20，开启用 accent-fill */
 .toggle{
-  width:40px;height:22px;border-radius:11px;background:var(--surface2);position:relative;transition:background .15s;flex:none;
+  width:36px;height:20px;border-radius:10px;background:var(--border);position:relative;transition:background .18s;flex:none;padding:0;
 }
 .toggle::after{
-  content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;
-  background:var(--surface);box-shadow:var(--shadow1);transition:transform .15s var(--ease);
+  content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.28);transition:transform .18s var(--ease);
 }
-.toggle.on{background:var(--accent)}
-.toggle.on::after{transform:translateX(18px)}
+.toggle.on{background:var(--accent-fill)}
+.toggle.on::after{transform:translateX(16px)}
+
+/* 滑杆（v3.0）：标签 + 轨道（带进度）+ 带单位数值；去掉 −/+ 步进盒，轨道更宽、行更安静 */
+input[type=range].rng{
+  -webkit-appearance:none;appearance:none;height:18px;background:transparent;flex:1;min-width:0;cursor:pointer;
+  --p:50%;margin:0;padding:0;
+}
+input[type=range].rng::-webkit-slider-runnable-track{height:4px;border-radius:99px;background:linear-gradient(to right,var(--accent-fill) 0 var(--p),var(--track) var(--p) 100%)}
+input[type=range].rng::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;
+  background:var(--surface);border:2.5px solid var(--accent-fill);box-shadow:0 1px 2px rgba(0,0,0,.2);
+}
+input[type=range].rng::-moz-range-track{height:4px;border-radius:99px;background:var(--track)}
+input[type=range].rng::-moz-range-progress{height:4px;border-radius:99px;background:var(--accent-fill)}
+input[type=range].rng::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--surface);border:2.5px solid var(--accent-fill)}
+input[type=range].rng:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.slrow{display:flex;align-items:center;gap:8px;height:34px;padding:0 4px}
+.sll{width:50px;flex:0 0 50px;font-size:11.5px;color:var(--text2);white-space:nowrap}
+.slrow .val{width:46px;flex:0 0 46px;text-align:right;font-size:11px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 设置一级 / 朗读设置里的滑杆：左右与分组标题（内缩 6px）对齐 */
+.set-group > .slrow{padding:0 6px}
+
+/* ============================================================
+   排版二级面板（v3.0）：纸面预览 +「正文 / 页面」页签 + 分组卡
+   ============================================================ */
+.pv-meta{display:flex;align-items:center;justify-content:space-between;margin:0 12px 4px;font-size:10.5px;color:var(--text2);letter-spacing:.4px}
+.pv-card{margin:0 6px 8px;border-radius:12px;background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow1);overflow:hidden}
+.pv-band{width:100%}
+.pv-head,.pv-foot{display:flex;align-items:center;gap:10px;width:100%;color:var(--text2);font-family:var(--font-ui);letter-spacing:.4px;white-space:nowrap;overflow:hidden}
+.pv-gap{flex:none}
+.pv-div{flex:none;height:1px;background:var(--border);margin:0 auto}
+/* 纸面正文区固定高度：拖动字号 / 行距 / 段距时预览不跳动；文字放不下时在底部淡出，像真实书页被裁切 */
+.pv-body{height:80px;overflow:hidden;font-family:var(--read-ff,var(--font-read));font-weight:var(--read-w,400);line-height:var(--read-lh,1.7);letter-spacing:var(--read-ls,0);color:var(--text);text-align:justify;
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 12px),transparent)}
+.pv-body p{margin:0 0 var(--read-ps,.55em);text-indent:var(--read-ind,2em)}
+.pv-body p:last-child{margin-bottom:0}
+.typo-tabs{margin:0 6px 8px}
+.t-pane[hidden]{display:none}
+.tcard{margin:0 6px 8px;padding:10px 8px 8px;border-radius:12px;background:var(--card);border:1px solid var(--border)}
+.tcard .ghead{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px;padding:0 4px;margin-bottom:8px}
+.tcard .ghead h4{margin:0;font-size:12.5px;font-weight:600;color:var(--text);letter-spacing:.4px}
+.tcard .ghead .gmeta{font-size:11px;color:var(--text2)}
+.tcard .ghead .subsec{margin:0;padding:0;font-size:11.5px;font-weight:600;color:var(--text2);letter-spacing:.3px}
+.tcard .srow{margin-bottom:8px}
+.tcard .srow .lbl{margin:0 0 4px 4px;font-size:11px;color:var(--text2)}
+.tcard > .srow:last-child,.tcard .gbody > .srow:last-child{margin-bottom:0}
+.srow-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}
+.srow-duo .srow{margin-bottom:0}
+.subblk{border-top:1px solid var(--border);margin-top:6px;padding-top:9px}
+.subblk .ghead{margin-bottom:2px}
+.subblk .hint{font-size:11px;line-height:1.5;color:var(--text2);margin:0 0 2px 4px}
+.sw-wrap{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text2)}
+/* 关闭「显示」：组内控件折叠、标题降级；整张卡片退到透明底 */
+.tgroup.is-off > .gbody{display:none}
+.tcard.is-off{background:transparent}
+.tcard.is-off > .ghead h4{color:var(--text2)}
+.off-hint{display:none;font-size:11px;color:var(--text2);line-height:1.6;padding:2px 4px 0}
+.tgroup.is-off > .off-hint{display:block}
+/* 段首缩进等带说明的开关行 */
+.swrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;padding:0 4px;margin-bottom:6px}
+.swtxt{flex:1;min-width:0}
+.swtxt b{display:block;font-size:12px;font-weight:600;color:var(--text);line-height:1.35}
+.swtxt span{display:block;font-size:11px;color:var(--text2);line-height:1.35;margin-top:1px}
+.typo-note{font-size:11px;line-height:1.6;color:var(--text2);padding:0 12px 6px}
+/* 面板标题行右侧的弱操作：恢复默认（危险色文字按钮，走二次确认） */
+.sub-act{margin-left:auto;height:28px;padding:0 9px;border-radius:7px;font-size:11.5px;color:var(--danger);transition:background .15s}
+.sub-act:hover{background:var(--danger-soft)}
+
+/* ---- 正文字体：两列网格（选中 = 强调描边 + 浅强调底；5 项时末项通栏） ---- */
+.font-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.font-item{display:flex;align-items:center;justify-content:space-between;gap:6px;height:34px;padding:0 8px 0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:12px;color:var(--text);text-align:left;transition:background .15s,border-color .15s,color .15s}
+.font-item i{margin:0;font-style:normal;font-size:15px;line-height:1;color:var(--text2)}
+.font-item:hover{background:var(--surface2)}
+.font-item.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
+.font-item.on i{color:var(--accent)}
+.font-item:last-child:nth-child(odd){grid-column:1 / -1}
+
 
 /* ---- 设置一级/二级导航 ---- */
 .set-link{
@@ -419,20 +540,10 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .set-link .lt span{display:block;font-size:11px;color:var(--text2);margin-top:2px}
 .set-link .arrow{color:var(--text2);font-size:14px;flex:none}
 .sub-panel[hidden],#setHome[hidden]{display:none}
-.sub-head{display:flex;align-items:center;gap:4px;margin:0 6px 12px}
+.sub-head{display:flex;align-items:center;gap:4px;margin:0 6px 10px}
 .sub-head .ibtn{width:30px;height:30px;color:var(--text)}
 .sub-head b{font-size:15px;font-family:var(--font-disp);letter-spacing:1px}
 
-/* ---- 字体选择 ---- */
-.font-list{display:flex;flex-direction:column;gap:6px;min-width:0}
-.font-item{
-  display:flex;align-items:center;width:100%;height:36px;padding:0 12px;
-  border:1px solid var(--border);border-radius:8px;font-size:13px;transition:all .15s;background:var(--surface);
-}
-.font-item i{margin-left:auto;font-style:normal;font-size:17px;color:var(--text2)}
-.font-item:hover{background:var(--surface2)}
-.font-item.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
-.font-item.on i{color:var(--accent)}
 
 /* ---- 点击区九宫格 ---- */
 .tap-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 6px}
@@ -445,52 +556,69 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .tap-cell:hover{background:var(--surface2)}
 .tap-cell.bound{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
 
-/* ---- 朗读页签（规范 v2.4 §3.8） ---- */
+/* ---- 朗读页签（v2.9：配置清单 / 就绪未开始 / 系统朗读 / 播放中） ---- */
 #segBar button{gap:4px;font-size:12.5px}
 #segBar button svg{width:14px;height:14px}
-.tts-status{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2);padding:2px 8px 10px}
-.tts-status .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
-.tts-status .right{margin-left:auto}
-.tts-card{position:relative;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:10px;margin:0 6px 12px}
-.tts-card::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;border-radius:2px;background:var(--accent)}
-.tts-card .who{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.tts-card .who b{font-size:12.5px;font-weight:600;color:var(--accent)}
-.tts-card .who span{font-size:11.5px;color:var(--text2)}
-.tts-card .txt{font-size:12.5px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.tts-ctrl{display:flex;align-items:center;gap:6px;padding:0 6px 12px}
-.tts-ctrl .ibtn{width:34px;height:34px;border:1px solid var(--border);border-radius:8px}
-.tts-ctrl .ibtn.main{background:var(--accent-soft);color:var(--accent);border-color:transparent}
-.tts-ctrl .grow{flex:1}
-.tts-ctrl.disabled{opacity:.45;pointer-events:none}
-.tts-speed{display:flex;align-items:center;gap:12px;padding:0 6px 14px}
-.tts-speed label{flex:none;width:32px;font-size:12.5px;color:var(--text2)}
-.tts-speed input{flex:1}
-.tts-speed .val{flex:none;width:34px;text-align:right;font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums}
-.tts-div{height:1px;background:var(--border);margin:0 6px 10px}
-.tts-sec{font-size:12px;font-weight:600;color:var(--text2);margin:0 8px 6px;letter-spacing:.5px}
-.tts-role{position:relative;display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border-radius:7px;cursor:pointer}
-.tts-role:hover{background:var(--surface2)}
-.tts-role .av{position:relative;flex:none;width:26px;height:26px;border-radius:50%;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:11.5px;overflow:hidden}
-.tts-role .av .av-t{transition:opacity .12s}
-.tts-role .av .av-edit{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--surface);color:var(--accent);opacity:0;pointer-events:none;transition:opacity .12s}
-.tts-role .av .av-edit svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.tts-role .nm{flex:1;min-width:0;font-size:12.5px}
-.tts-role .nm i{display:block;font-style:normal;font-size:11.5px;color:var(--text2);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tts-role .tag{flex:none;font-size:11px;color:var(--text2)}
-.tts-role .act{flex:none;width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--text2)}
-.tts-role .act svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.tts-role .act:hover{background:var(--accent-soft);color:var(--accent)}
-.tts-role.missing .nm{color:var(--text2)}
-.tts-role.missing .av{opacity:.6}
-.tts-empty{font-size:11px;color:var(--text2);line-height:1.55;padding:4px 8px 7px}
-.tts-sec.next{margin-top:10px}
-/* 固定角色 / 临时角色面板（v2.7 §3.12 优化）：一体化卡片 + 固定高 176 的滚动列表（4 行）；展开选择器时该面板临时撑开 */
-.tts-panel{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden}
-.tts-panel + .tts-panel{margin-top:10px}
-.tts-panel-head{display:flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 10px;border-bottom:1px solid var(--border)}
-.tts-panel-title{font-size:12px;font-weight:600;color:var(--text2);letter-spacing:.5px;white-space:nowrap}
-.tts-panel-count{flex:none;height:18px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--surface2);color:var(--text2);font-size:10.5px;font-weight:500;letter-spacing:0;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
-.tts-gsearch{margin-left:auto;flex:none;width:124px;height:26px;padding:0 6px 0 7px;gap:5px;border-radius:7px;background:var(--surface2);border-color:transparent}
+#ttsHome[hidden],#ttsPick[hidden]{display:none}
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 6px 10px}
+.dtitle-lg{font-family:var(--font-disp);font-size:16px;font-weight:600;color:var(--text);margin:0;letter-spacing:1px}
+.status-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1;padding:4px 8px;border-radius:999px;white-space:nowrap;font-weight:600;background:var(--surface2);color:var(--text2)}
+.status-pill .dot{background:currentColor}
+.status-pill.ok{background:var(--ok-soft);color:var(--ok)}
+.status-pill.warn{background:var(--warn-soft);color:var(--warn)}
+
+.svc{display:flex;align-items:center;gap:10px;margin:0 6px;padding:10px 12px;background:var(--card);border:1px solid var(--border);border-radius:10px}
+.svc-ico{width:32px;height:32px;flex:0 0 32px;border-radius:9px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center}
+.svc-ico svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.svc-txt{flex:1;min-width:0}
+.svc-txt b{display:block;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.35}
+.svc-txt span{display:block;font-size:11px;color:var(--text2);margin-top:2px;line-height:1.35}
+
+/* 未配置 · 配置清单（决策 1A） */
+.card{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:12px}
+.mt8{margin-top:8px}.mt10{margin-top:10px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt20{margin-top:20px}
+.tts-setup{padding:0 6px}
+.cl-head{font-size:12px;color:var(--text2);margin-bottom:2px}
+.cl-head b{color:var(--text);font-weight:700}
+.cl-row{display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--border)}
+.cl-dot{width:7px;height:7px;border-radius:50%;flex:0 0 7px;background:var(--warn)}
+.cl-dot.mute{background:var(--text2);opacity:.5}
+.cl-dot.ok{background:var(--ok)}
+.cl-txt{flex:1;min-width:0}
+.cl-txt b{display:block;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.35}
+.cl-txt span{display:block;font-size:11px;color:var(--text2);margin-top:1px;line-height:1.4}
+.cl-wait{font-size:11px;color:var(--text2);white-space:nowrap}
+.cl-foot{font-size:11px;color:var(--text2);line-height:1.55;margin-top:6px;padding-top:9px;border-top:1px dashed var(--border)}
+.perks-t{font-size:11px;color:var(--text2);margin-bottom:6px;letter-spacing:.04em}
+.perk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text);padding:3px 0;line-height:1.4}
+.pk-ic{width:15px;height:15px;flex:0 0 15px;color:var(--ok);display:inline-flex}
+.pk-ic svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.center-link{display:flex;justify-content:center;margin-top:4px}
+.hint{font-size:11px;line-height:1.6;color:var(--text2)}
+.info-book{display:flex;gap:11px;align-items:flex-start}
+.info-cover{width:42px;height:56px;flex:0 0 42px;border-radius:5px;background:linear-gradient(160deg,#3D5A80,#26374F);color:#F3EEE2;font-family:var(--font-disp);display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;font-size:11px;letter-spacing:1px;padding-top:3px;white-space:nowrap;box-shadow:inset 3px 0 0 rgba(0,0,0,.22),0 1px 3px rgba(0,0,0,.2)}
+.info-meta{flex:1;min-width:0;padding-top:1px}
+.info-meta b{display:block;font-family:var(--font-disp);font-size:14px;font-weight:600;color:var(--text);line-height:1.35}
+.info-meta span{display:block;font-size:11.5px;color:var(--text2);margin-top:3px;line-height:1.4}
+.track{height:5px;border-radius:99px;background:var(--surface2);overflow:hidden;margin-top:10px}
+.track i{display:block;height:100%;border-radius:99px;background:var(--accent-fill)}
+.info-last{font-size:11px;color:var(--text2);margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+
+/* 播放中：错误提示（额度用尽等） */
+.tts-notice{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 6px 0;padding:9px 10px;border-radius:9px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12px;line-height:1.55}
+.tts-notice .nt{flex:1 1 100%}
+.tts-notice .btn{margin-left:auto}
+
+/* 播放中：角色卡片（按整组行数自适应高度，上限 176；搜索时不跳动） */
+#ttsRoles{margin:10px 6px 0}
+.tts-panel{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:8px 6px 6px;overflow:hidden}
+.tts-panel + .tts-panel{margin-top:8px}
+.tts-panel-head{display:flex;align-items:center;gap:6px;min-height:24px;padding:0 4px 4px}
+.tts-panel-title{font-size:11.5px;font-weight:600;color:var(--text2);letter-spacing:.2px;white-space:nowrap}
+.tts-panel-count{flex:none;height:18px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--surface2);color:var(--text2);font-size:10px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.tts-panel-note{font-size:11px;color:var(--text2);white-space:nowrap;margin-left:auto}
+.tts-gsearch{margin-left:auto;flex:none;width:112px;height:26px;padding:0 5px 0 7px;gap:5px;border-radius:7px;background:var(--surface2);border-color:transparent}
+.tts-panel-note + .tts-gsearch{margin-left:0}
 .tts-gsearch:hover{border-color:var(--border)}
 .tts-gsearch:focus-within{background:var(--surface);border-color:var(--accent)}
 .tts-gsearch svg{width:13px;height:13px}
@@ -498,81 +626,134 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .tts-gsearch .clr{flex:none;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text2)}
 .tts-gsearch .clr svg{width:9px;height:9px;stroke-width:2.2}
 .tts-gsearch .clr:hover{background:var(--accent-soft);color:var(--accent)}
-.tts-panel-body{height:176px;overflow-y:auto;padding:4px;box-sizing:border-box}
-.tts-panel-body.plain{height:auto;overflow:visible}
-.tts-panel-body .tts-role{padding:0 4px;margin-bottom:2px}
-.tts-panel-body .tts-role:last-child{margin-bottom:0}
-.tts-gempty{height:168px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 14px;font-size:11.5px;color:var(--text2);line-height:1.6}
-.tts-subdiv{display:flex;align-items:center;gap:6px;height:24px;padding:4px 4px 0;font-size:10.5px;color:var(--text2);letter-spacing:.3px;white-space:nowrap}
+.tts-panel-body{max-height:176px;overflow-y:auto;padding:2px 0}
+.tts-panel-body.plain{max-height:none;overflow:visible}
+.tts-gempty{display:flex;align-items:center;justify-content:center;text-align:center;min-height:52px;padding:10px 14px;font-size:11.5px;color:var(--text2);line-height:1.6}
+.tts-subdiv{display:flex;align-items:center;gap:6px;height:24px;padding:2px 4px 0;font-size:10.5px;color:var(--text2);letter-spacing:.3px;white-space:nowrap}
 .tts-subdiv::after{content:"";flex:1;height:1px;background:var(--border)}
-/* 行状态：悬停 / 聚焦时头像叠加「修改」铅笔图标（进入音色选择子页）、当前朗读、未出场 */
-.tts-role:hover .av .av-t,.tts-role:focus-visible .av .av-t{opacity:0}
-.tts-role:hover .av .av-edit,.tts-role:focus-visible .av .av-edit{opacity:1}
-.tts-role.missing:hover .av,.tts-role.missing:focus-visible .av{opacity:1}
+
+/* 角色行：头像 + 名称/音色 + 换音色 + 图钉（固定为实心，临时为空心） */
+.tts-role{position:relative;display:flex;align-items:center;gap:8px;height:44px;padding:0 4px 0 2px;border-radius:8px;cursor:pointer}
+.tts-role:hover{background:var(--surface2)}
 .tts-role:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tts-role .av{flex:none;width:28px;height:28px;border-radius:50%;background:var(--surface2);color:var(--text2);font-family:var(--font-disp);font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
+.tts-role .nm{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tts-role .nm b{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tts-role .nm i{display:block;font-style:normal;font-size:11px;color:var(--text2);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .tts-role .nm mark{background:var(--accent-soft);color:var(--accent);border-radius:3px;padding:0 1px;font-weight:600}
-.tts-role.reading{background:var(--accent-soft)}
-.tts-role.reading::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--accent)}
-.tts-role.reading .av{background:var(--surface);color:var(--accent)}
-.tts-role.reading .nm,.tts-role.reading .tag{color:var(--accent)}
-.tts-role.reading .nm{font-weight:600}
-.vp{border:1px solid var(--border);border-radius:8px;background:var(--surface);margin:4px 8px 8px;padding:8px}
-.vp .searchbox{width:100%;height:30px;margin-bottom:6px}
-/* 档位筛选（v2.6 §3.11）：24 高胶囊 + 单行档位说明；列表仍是固定高 240 */
-.vp-chips{display:flex;gap:5px;margin-bottom:6px}
-.vp-chip{flex:none;height:24px;padding:0 10px;border-radius:12px;font-size:11.5px;color:var(--text2);background:transparent;transition:background .15s,color .15s}
-.vp-chip:hover{background:var(--surface2)}
-.vp-chip.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
-.vp-desc{font-size:11px;color:var(--text2);padding:0 2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vp-list{height:240px;overflow-y:auto}   /* 固定高 240 = 6 项 × 40，筛选后不跳 */
-.vp-item{display:flex;align-items:center;gap:8px;height:40px;padding:0 4px;border-radius:6px}
-.vp-item:hover{background:var(--surface2)}
-.vp-item .vi{flex:1;min-width:0;font-size:12.5px}
-.vp-item .vi i{display:block;font-style:normal;font-size:11.5px;color:var(--text2);margin-top:1px}
-.vp-item .cur{flex:none;font-size:11px;color:var(--accent)}
-.vp-item .aud{flex:none;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--text2)}
-.vp-item .aud:hover{color:var(--accent);border-color:var(--accent)}
-.vp-empty{text-align:center;padding:12px 0;font-size:12px;color:var(--text2)}
-.vp-more{margin-top:8px;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--accent);background:var(--surface)}
-.vp-more:hover{border-color:var(--accent)}
-/* 默认音色行：与朗读页签的角色行同一副样子（头像 + 两行文字 + 右侧指示） */
-.def-slot{cursor:pointer;border-radius:7px;margin-bottom:4px}
-.def-slot:hover{background:var(--surface2)}
-.def-slot.on::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:var(--accent)}
-.def-slot.on .nm{color:var(--accent);font-weight:600}
-.def-slot .chev{width:12px;height:12px;flex:none;stroke:var(--text2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.def-slot .chev.dn{transform:rotate(90deg)}
-.tts-notice{display:flex;align-items:center;gap:8px;margin:0 6px 10px;padding:8px 10px;border-radius:8px;background:var(--accent-soft);font-size:12px;line-height:1.5}
-.tts-notice.err{background:var(--surface2);border:1px solid var(--border)}
-.tts-notice .nt{flex:1}
-.tts-notice .btn{flex:none;height:26px;padding:0 10px;font-size:11.5px;background:var(--surface);border:1px solid var(--border);color:var(--accent)}
-.tts-note{font-size:11px;color:var(--text2);line-height:1.6;padding:2px 8px 0}
-.tts-demo{padding:12px 8px 0;text-align:right}
-.tts-demo button{font-size:11px;color:var(--accent)}
-/* 语音平台与目录状态卡（规范 v2.8）：平台切换即时生效；目录状态卡六种状态 */
-.vp-chips:empty{display:none}
+.tts-role.reading .av{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.tts-role.reading .nm b{color:var(--accent)}
+.tts-role.missing .nm b{color:var(--text2)}
+.tts-role.missing .av{opacity:.6}
+.rswap{flex:0 0 auto;border:0;background:none;padding:4px 2px;font-size:11px;color:var(--text2);cursor:pointer;border-radius:5px}
+.rswap:hover{color:var(--accent)}
+.rpin{width:26px;height:26px;flex:0 0 26px;border-radius:7px;display:flex;align-items:center;justify-content:center;border:0;background:none;color:var(--text2);cursor:pointer;padding:0}
+.rpin:hover{background:var(--surface);color:var(--text)}
+.rpin svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rpin.on{color:var(--accent)}
+.rpin.on svg{fill:currentColor}
+.wave{display:inline-flex;align-items:flex-end;gap:2px;height:11px;flex:none}
+.wave i{width:2.5px;border-radius:1px;background:var(--accent);transform-origin:bottom;animation:wv .9s ease-in-out infinite}
+.wave i:nth-child(1){height:45%}
+.wave i:nth-child(2){height:100%;animation-delay:.15s}
+.wave i:nth-child(3){height:65%;animation-delay:.3s}
+@keyframes wv{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+#reader.tts-paused .wave i{animation-play-state:paused}
+
+/* 播放控制条：上一句 / 暂停 / 下一句靠左成组；暂停是唯一 AccentSoft 底的主按钮；结束独立靠右 */
+.ctl{display:flex;align-items:center;gap:4px;margin:12px 6px 0;padding:6px 8px;background:var(--card);border:1px solid var(--border);border-radius:12px}
+.cbtn{width:34px;height:34px;border-radius:9px;border:0;background:none;color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:background .15s}
+.cbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cbtn:hover{background:var(--surface2)}
+.cbtn.main{width:36px;height:36px;flex:0 0 36px;border-radius:10px;background:var(--accent-soft);color:var(--accent)}
+.cbtn.main svg{stroke-width:2.2}
+.csep{width:1px;height:20px;background:var(--border);margin:0 6px}
+.cstop{margin-left:auto;display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 10px;border:0;border-radius:9px;background:none;color:var(--text2);font-size:11.5px;cursor:pointer}
+.cstop:hover{background:var(--surface2);color:var(--text)}
+.cstop svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ctl.disabled{opacity:.45;pointer-events:none}
+.tts-speed{display:flex;align-items:center;gap:8px;margin:8px 6px 0;padding:0 6px;height:32px}
+.tts-speed label{flex:none;width:30px;font-size:11.5px;color:var(--text2)}
+.tts-speed .val{flex:none;width:34px;text-align:right;font-size:11px;color:var(--text);font-variant-numeric:tabular-nums}
+.tts-note{font-size:11px;color:var(--text2);line-height:1.6;padding:8px 10px 0}
+.tts-demo{padding:14px 8px 0;text-align:right}
+.tts-demo button{font-size:11px;color:var(--text2)}
+.tts-demo button:hover{color:var(--accent)}
+/* 豆包音色目录状态卡（决策 4·B）：圆点 + 文案 + 弱操作「刷新 / 重试」 */
 .cat-card{display:flex;align-items:center;gap:8px;margin:10px 6px 0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface2)}
 .cat-card[hidden]{display:none}
 .cat-card .ct{flex:1;min-width:0}
 .cat-card .ct b{display:block;font-size:11.5px;font-weight:500;color:var(--text);line-height:1.45}
-.cat-card .ct b.err{color:var(--seal)}
+.cat-card .ct b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--text2);margin-right:6px;vertical-align:1px}
+.cat-card .ct b.err{color:var(--danger)}
+.cat-card .ct b.err::before{background:var(--danger)}
 .cat-card .ct b.muted{color:var(--text2)}
 .cat-card .ct i{display:block;font-style:normal;font-size:11px;color:var(--text2);line-height:1.45;margin-top:2px}
-.cat-card .btn{flex:none;height:26px;padding:0 10px;font-size:11.5px;background:var(--surface);border:1px solid var(--border);color:var(--text)}
-.cat-card .btn:hover{color:var(--accent);border-color:var(--accent)}
+.cat-card .btn{flex:none;height:30px;padding:0 10px;font-size:11.5px}
 .cat-card .btn[disabled]{opacity:.45;pointer-events:none}
-.def-slot.disabled{cursor:default;opacity:.55}
-.def-slot.disabled:hover{background:transparent}
 
-/* 音色选择子页（v2.7 §3.12 E）：与角色列表互斥显示，选人不再在面板里嵌套展开音色列表 */
-#ttsHome[hidden],#ttsPick[hidden]{display:none}
-.tts-pick-who{display:flex;align-items:center;gap:10px;margin:0 6px 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
-.tts-pick-who .av{flex:none;width:30px;height:30px;border-radius:50%;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:12px}
+/* 音色选择器（决策 3A）：44px 行高；当前行整行浅强调底 + 左竖条 + 勾选；试听改中性描边 */
+.vp{padding:0}
+.vp .searchbox{width:100%;height:30px;margin-bottom:6px;background:var(--field)}
+.vp-chips{display:flex;gap:5px;margin-bottom:6px;flex-wrap:wrap}
+.vp-chip{flex:none;height:24px;padding:0 10px;border-radius:12px;font-size:11.5px;color:var(--text2);background:transparent;transition:background .15s,color .15s}
+.vp-chip:hover{background:var(--surface2)}
+.vp-chip.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.vp-desc{font-size:11px;color:var(--text2);padding:0 2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp-list{height:228px;overflow-y:auto;padding:4px 0;position:relative}
+.vp-item{display:flex;align-items:center;gap:8px;height:44px;padding:0 6px 0 8px;border-radius:8px;position:relative;cursor:pointer}
+.vp-item:hover{background:var(--surface2)}
+.vp-item.cur{background:var(--accent-soft)}
+.vp-item.cur::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--accent)}
+.vcheck{width:14px;height:14px;flex:0 0 14px;color:var(--accent);opacity:0;display:inline-flex}
+.vcheck svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.vp-item.cur .vcheck{opacity:1}
+.vp-item .vi{flex:1;min-width:0;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.25}
+.vp-item .vi i{display:block;font-style:normal;font-weight:400;font-size:11px;color:var(--text2);margin-top:2px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp-item .aud{flex:none;height:26px;min-width:40px;padding:0 9px;border:1px solid var(--border);border-radius:7px;background:transparent;color:var(--text2);font-size:11px;display:inline-flex;align-items:center;justify-content:center;transition:border-color .15s,color .15s,background .15s}
+.vp-item .aud:hover{border-color:var(--text2);color:var(--text);background:var(--surface2)}
+.vp-item .aud.playing{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.vp-empty{text-align:center;padding:12px 0;font-size:12px;color:var(--text2)}
+.vp-more{margin-top:8px;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;color:var(--accent);background:var(--surface)}
+.vp-more:hover{border-color:var(--accent)}
+
+/* 音色槽手风琴（设置 › 朗读设置 › 音色与缓存）：一次只展开一个槽位，整屏只保留列表一根滚动条 */
+.slot{border:1px solid var(--border);border-radius:10px;background:var(--card);overflow:hidden;transition:box-shadow .15s}
+.slot + .slot{margin-top:8px}
+.slot.is-open{box-shadow:var(--shadow1)}
+.slot-head{width:100%;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;background:none;border:0;color:inherit;cursor:pointer;font:inherit;text-align:left}
+.slot-name{font-size:12.5px;font-weight:600;color:var(--text);flex:0 0 auto}
+.slot.is-open .slot-name{color:var(--accent)}
+.slot-cur{flex:1;min-width:0;text-align:right;font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot-chev{width:14px;height:14px;flex:0 0 14px;color:var(--text2);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .18s var(--ease)}
+.slot.is-open .slot-chev{transform:rotate(180deg)}
+.slot-body{display:none;padding:0 10px 9px}
+.slot.is-open .slot-body{display:block}
+.slot-foot{font-size:11px;color:var(--text2);margin-top:4px;padding:0 2px;line-height:1.4}
+.slot-note{font-size:11px;line-height:1.6;color:var(--text2);padding:8px 2px 0}
+.slot[data-disabled="1"]{opacity:.6}
+.slot[data-disabled="1"] .slot-head{cursor:default}
+.folded-note{display:none;font-size:11px;color:var(--text2);text-align:center;margin:10px 6px 0;line-height:1.5}
+#defVoiceList[data-any-open="1"] + .folded-note{display:block}
+/* 展开任一音色槽时：「语音缓存」暂时收起、底部说明出现（缓存块与音色槽不在同一父级，用页签容器标记） */
+.vtab-pane[data-any-open="1"] .folded-note{display:block}
+.vtab-pane[data-any-open="1"] .cache-blk{display:none}
+.cache-blk{margin:10px 6px 0;background:var(--card)}
+.cache-row{display:flex;align-items:center;gap:10px}
+.cache-row > div{flex:1;min-width:0}
+.cache-row b{display:block;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.35}
+.cache-row span{display:block;font-size:11px;color:var(--text2);margin-top:2px;line-height:1.4}
+.vtab-pane[hidden]{display:none}
+.voice-tabs{margin:0 6px 2px}
+
+/* 音色选择子页（从播放中角色行进入，与角色列表互斥显示） */
+.tts-pick-who{display:flex;align-items:center;gap:10px;margin:0 6px 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.tts-pick-who .av{flex:none;width:30px;height:30px;border-radius:50%;background:var(--surface2);color:var(--text2);font-family:var(--font-disp);display:flex;align-items:center;justify-content:center;font-size:12px}
 .tts-pick-who .nm{flex:1;min-width:0}
 .tts-pick-who .nm b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tts-pick-who .nm i{display:block;font-style:normal;font-size:11.5px;color:var(--text2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ttsPick .vp{margin:0 6px 10px;padding:8px}
-#ttsPick .tts-note{padding:0 8px}
+#ttsPick .vp{margin:0 6px 10px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+#ttsPick .tts-note{padding:0 10px}
 
 /* ---- 二次确认对话框 ---- */
 .confirm-mask{
@@ -748,41 +929,42 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
           <div id="hitList"></div>
         </div>
 
-        <!-- 朗读页签（规范 v2.4 §3.8 / v2.7 §3.12）：角色列表页 + 音色选择子页（互斥显示） -->
+        <!-- 朗读页签（v2.9）：标题 + 状态徽标 → 未配置清单 / 就绪未开始 / 系统朗读三态，或播放中（角色卡片 + 控制条）；音色选择子页与主视图互斥 -->
         <div class="dpanel" data-panel="tts">
           <div id="ttsHome">
-          <div class="tts-status">
-            <span class="dot"></span><span id="ttsState">在线 · 第 2 / 4 段</span>
-            <span class="right" id="ttsBadge">腾讯云 · 24k</span>
-          </div>
-          <div class="tts-notice" id="ttsNotice" hidden>
-            <span class="nt" id="ttsNoticeText"></span>
-            <button class="btn soft focusable" id="ttsNoticeBtn">打开设置</button>
-            <button class="btn soft focusable" id="ttsNoticeBtnAlt" hidden>打开设置</button>
-          </div>
-          <div class="tts-card" id="ttsCard">
-            <div class="who"><b id="ttsWho">林晚</b><span id="ttsVoice">云小柚 · 俏皮女声</span></div>
-            <div class="txt" id="ttsText">你当真以为，那封信是我写的？那你把砚台底下压着的东西，当什么。</div>
-          </div>
-          <div class="tts-ctrl" id="ttsCtrl">
-            <button class="ibtn focusable" id="ttsPrev" title="上一句"><svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg></button>
-            <button class="ibtn main focusable" id="ttsPlay" title="暂停"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
-            <button class="ibtn focusable" id="ttsNext" title="下一句"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg></button>
-            <span class="grow"></span>
-            <button class="ibtn focusable" id="ttsStop" title="停止"><svg viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></svg></button>
-          </div>
-          <div class="tts-speed">
-            <label>语速</label>
-            <input type="range" id="ttsSpeed" min="-10" max="10" step="1" value="0">
-            <span class="val" id="ttsSpeedV">0</span>
-          </div>
-          <div class="tts-div"></div>
-          <div id="ttsRoles"></div>
-          <div class="tts-note">点角色行（悬停时头像叠加铅笔修改图标）进入音色选择，选定后自动返回、下一句生效；音色可跨档位。<br>临时角色只在本章有效；点行右侧图钉设为固定角色，固定角色按本书保存。</div>
-          <div class="tts-demo"><button id="ttsDemo">演示：未配置密钥 / 错误状态 →</button></div>
+            <div class="dhead">
+              <h3 class="dtitle-lg">朗读</h3>
+              <span class="status-pill" id="ttsPill"><i class="dot"></i><span id="ttsPillText">未开始</span></span>
+            </div>
+            <!-- 未开始三态：由 renderTts 按当前配置与朗读方式渲染 -->
+            <div id="ttsSetup"></div>
+            <!-- 播放中 -->
+            <div id="ttsPlayView" hidden>
+              <div id="ttsSvc"></div>
+              <div class="tts-notice" id="ttsErrorBox" hidden>
+                <span class="nt" id="ttsErrorText"></span>
+                <button class="btn quiet focusable" id="ttsRetryBtn">重试</button>
+                <button class="btn ghost sm focusable" id="ttsTierBtn">换一档</button>
+              </div>
+              <div id="ttsRoles"></div>
+              <div class="ctl" id="ttsCtrl">
+                <button class="cbtn focusable" id="ttsPrev" title="上一句" aria-label="上一句"><svg viewBox="0 0 24 24"><path d="M6 5.5v13"/><path d="M18.5 6.2L9.5 12l9 5.8z" fill="currentColor" stroke="none"/></svg></button>
+                <button class="cbtn main focusable" id="ttsPlay" title="暂停" aria-label="暂停"><svg viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.4"/></svg></button>
+                <button class="cbtn focusable" id="ttsNext" title="下一句" aria-label="下一句"><svg viewBox="0 0 24 24"><path d="M18 5.5v13"/><path d="M5.5 6.2l9 5.8-9 5.8z" fill="currentColor" stroke="none"/></svg></button>
+                <span class="csep"></span>
+                <button class="cstop focusable" id="ttsStop" title="结束朗读"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>结束</button>
+              </div>
+              <div class="tts-speed">
+                <label for="ttsSpeed">语速</label>
+                <input class="rng" type="range" id="ttsSpeed" min="-10" max="10" step="1" value="0">
+                <span class="val" id="ttsSpeedV">0</span>
+              </div>
+              <div class="tts-note" id="ttsPlayNote">点按角色行或「换音色」可更换音色；图钉用于固定或取消固定，最多固定 8 个角色。</div>
+            </div>
+            <div class="tts-demo"><button id="ttsDemo">演示：切换状态 →</button></div>
           </div>
 
-          <!-- 音色选择子页：从角色列表进入，不在固定角色 / 临时角色面板内嵌套展开音色列表 -->
+          <!-- 音色选择子页：从播放中的角色行进入 -->
           <div id="ttsPick" hidden>
             <div class="sub-head"><button class="ibtn focusable" id="ttsPickBack" title="返回角色列表 (Esc)" aria-label="返回角色列表"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>选择音色</b></div>
             <div class="tts-pick-who">
@@ -802,295 +984,322 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
             </div>
             <div class="set-group">
               <h4>常用</h4>
-              <div class="set-row"><label>字号</label>
-                <input type="range" id="setFont" min="14" max="26" step="1" value="19">
-                <span class="val" id="setFontVal">19</span>
-              </div>
+              <div class="slrow"><span class="sll">字号</span><input class="rng" type="range" id="setFont" min="14" max="26" step="1" value="19"><span class="val" id="setFontVal">19 px</span></div>
+              <div class="slrow"><span class="sll">行距</span><input class="rng" type="range" id="setLh" min="12" max="26" step="1" value="17"><span class="val" id="setLhVal">1.7 倍</span></div>
+              <div class="tts-note" style="padding:6px 0 0">修改即时作用于当前书籍，无需保存。</div>
             </div>
             <div class="set-group">
               <h4>更多设置</h4>
               <button class="set-link focusable" data-sub="typo"><span class="lt"><b>排版</b><span>页眉页脚 · 正文边距 · 字体与间距</span></span><span class="arrow">›</span></button>
-              <button class="set-link focusable" data-sub="voice"><span class="lt"><b>朗读</b><span>朗读方式 · 语速 · 音色</span></span><span class="arrow">›</span></button>
+              <button class="set-link focusable" data-sub="voice"><span class="lt"><b>朗读设置</b><span>语音平台 · 默认音色 · 缓存</span></span><span class="arrow">›</span></button>
               <button class="set-link focusable" data-sub="tap"><span class="lt"><b>点击区</b><span>九宫格动作映射</span></span><span class="arrow">›</span></button>
             </div>
           </div>
 
+          <!-- 排版二级面板（v3.0）：纸面预览 +「正文 / 页面」两个页签；页眉 / 页脚各为一张卡，分隔线并入各自卡片 -->
           <div class="sub-panel" id="sub-typo" hidden>
-            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>排版</b></div>
+            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>排版</b><button class="sub-act focusable" id="resetTypoBtn">恢复默认</button></div>
 
-          <div class="set-group">
-            <h4>页眉</h4>
-            <div class="set-row"><label>内容</label>
-              <div class="lh-seg seg-mini" id="thContent">
-                <button data-v="chapter" class="on">章节名</button>
-                <button data-v="bookchapter">书名·章节</button>
-                <button data-v="custom">自定义</button>
-                <button data-v="none">隐藏</button>
+            <!-- 纸面预览：把当前排版按比例缩到一张小纸面上，任何改动即时反映 -->
+            <div class="pv-meta"><span>纸面预览</span><span>即时生效</span></div>
+            <div class="pv-card" id="typoPreview" aria-hidden="true">
+              <div class="pv-band" id="pvHeadBand">
+                <div class="pv-head" id="pvHead"></div>
+                <div class="pv-gap" id="pvHeadGap"></div>
+                <div class="pv-div" id="pvHeadDiv"></div>
+              </div>
+              <div class="pv-body" id="pvBody">
+                <p>山雨欲来时，薄雾漫过渡口，把整条江都藏了起来。</p>
+                <p>他抽着烟，没说话。</p>
+              </div>
+              <div class="pv-band" id="pvFootBand">
+                <div class="pv-div" id="pvFootDiv"></div>
+                <div class="pv-gap" id="pvFootGap"></div>
+                <div class="pv-foot" id="pvFoot"></div>
               </div>
             </div>
-            <div class="set-row" id="thCustomRow" hidden><label>自定义</label>
-              <input class="mini-input" id="thCustom" type="text" placeholder="支持 {书名} {章节} 占位">
+
+            <div class="lh-seg seg-full seg-tabs typo-tabs" id="typoTabs">
+              <button data-ttab="text" class="on">正文</button>
+              <button data-ttab="page">页面</button>
             </div>
-            <div class="set-row"><label>对齐</label>
-              <div class="lh-seg seg-mini" id="thAlign">
-                <button data-v="flex-start" class="on">居左</button>
-                <button data-v="center">居中</button>
-                <button data-v="flex-end">居右</button>
-              </div>
+
+            <!-- 页签 1：正文（文字 + 段落） -->
+            <div class="t-pane" data-tpane="text">
+              <section class="tcard">
+                <div class="ghead"><h4>文字</h4></div>
+                <div class="slrow"><span class="sll">字号</span><input class="rng" type="range" id="tySize" min="14" max="26" step="1" value="19"><span class="val" id="tySizeV">19 px</span></div>
+                <div class="srow">
+                  <div class="lbl">行距</div>
+                  <div class="lh-seg seg-full" id="lhSeg2">
+                    <button data-v="1.4">紧凑</button>
+                    <button data-v="1.7" class="on">标准</button>
+                    <button data-v="2.0">宽松</button>
+                  </div>
+                </div>
+                <div class="srow">
+                  <div class="lbl">正文字体</div>
+                  <div class="font-grid" id="fontList"></div>
+                </div>
+                <div class="srow">
+                  <div class="lbl">字重</div>
+                  <div class="lh-seg seg-full" id="wSeg">
+                    <button data-v="300">细</button>
+                    <button data-v="400" class="on">常规</button>
+                    <button data-v="500">中等</button>
+                    <button data-v="600">半粗</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="tcard">
+                <div class="ghead"><h4>段落</h4></div>
+                <div class="swrow"><div class="swtxt"><b>段首缩进</b><span>每段首行缩进 2 个字符</span></div><button class="toggle on" id="indToggle" aria-pressed="true" aria-label="段首缩进"></button></div>
+                <div class="slrow"><span class="sll">字间距</span><input class="rng" type="range" id="lsRange" min="0" max="30" step="1" value="0"><span class="val" id="lsRangeV">0.00 em</span></div>
+                <div class="slrow"><span class="sll">段落间距</span><input class="rng" type="range" id="psRange" min="0" max="200" step="5" value="55"><span class="val" id="psRangeV">0.55 em</span></div>
+              </section>
+
+              <div class="typo-note">所有修改即时生效，并随书籍阅读位置记忆。</div>
             </div>
-            <div class="set-row"><label>上边距</label>
-              <input type="range" id="thMt" min="0" max="160" step="1" value="58"><span class="val" id="thMtV">58</span>
+
+            <!-- 页签 2：页面（页眉 / 页脚 / 正文边距） -->
+            <div class="t-pane" data-tpane="page" hidden>
+              <section class="tcard tgroup" id="thGroup">
+                <div class="ghead">
+                  <h4>页眉</h4>
+                  <div class="sw-wrap"><span>显示</span><button class="toggle on" id="thShow" aria-pressed="true" aria-label="显示页眉"></button></div>
+                </div>
+                <div class="gbody">
+                  <div class="srow">
+                    <div class="lbl">内容</div>
+                    <div class="lh-seg seg-full seg-mini" id="thContent">
+                      <button data-v="chapter" class="on">章节名</button>
+                      <button data-v="bookchapter">书名·章节</button>
+                      <button data-v="custom">自定义</button>
+                    </div>
+                  </div>
+                  <div class="srow" id="thCustomRow" hidden>
+                    <div class="lbl">自定义</div>
+                    <input class="mini-input" id="thCustom" type="text" placeholder="支持 {书名} {章节} 占位" style="width:100%">
+                  </div>
+                  <div class="srow-duo">
+                    <div class="srow">
+                      <div class="lbl">对齐</div>
+                      <div class="lh-seg seg-full seg-mini" id="thAlign">
+                        <button data-v="flex-start" class="on">居左</button>
+                        <button data-v="center">居中</button>
+                        <button data-v="flex-end">居右</button>
+                      </div>
+                    </div>
+                    <div class="srow">
+                      <div class="lbl">字号</div>
+                      <div class="lh-seg seg-full seg-mini" id="phSizeSeg">
+                        <button data-v="10">10</button>
+                        <button data-v="11" class="on">11</button>
+                        <button data-v="12">12</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="slrow"><span class="sll">上边距</span><input class="rng" type="range" id="thMt" min="0" max="160" step="1" value="58"><span class="val" id="thMtV">58 px</span></div>
+                  <div class="slrow"><span class="sll">下边距</span><input class="rng" type="range" id="thMb" min="0" max="64" step="1" value="12"><span class="val" id="thMbV">12 px</span></div>
+                  <div class="subblk tgroup" id="hdGroup">
+                    <div class="ghead">
+                      <h5 class="subsec">分隔线</h5>
+                      <div class="sw-wrap"><span>显示</span><button class="toggle on" id="hdToggle" aria-pressed="true" aria-label="显示页眉分隔线"></button></div>
+                    </div>
+                    <div class="gbody">
+                      <div class="hint">线恒居中；左右间距为两侧最小留白</div>
+                      <div class="slrow"><span class="sll">长度</span><input class="rng" type="range" id="hdLen" min="0" max="100" step="1" value="100"><span class="val" id="hdLenV">100 %</span></div>
+                      <div class="slrow"><span class="sll">左间距</span><input class="rng" type="range" id="hdMl" min="0" max="400" step="1" value="202"><span class="val" id="hdMlV">202 px</span></div>
+                      <div class="slrow"><span class="sll">右间距</span><input class="rng" type="range" id="hdMr" min="0" max="400" step="1" value="202"><span class="val" id="hdMrV">202 px</span></div>
+                    </div>
+                    <div class="off-hint">分隔线已隐藏，打开开关后可设置长度与间距。</div>
+                  </div>
+                </div>
+                <div class="off-hint">页眉已关闭：不再渲染页眉内容与分隔线。</div>
+              </section>
+
+              <section class="tcard tgroup" id="tfGroup">
+                <div class="ghead">
+                  <h4>页脚</h4>
+                  <div class="sw-wrap"><span>显示</span><button class="toggle on" id="tfShow" aria-pressed="true" aria-label="显示页脚"></button></div>
+                </div>
+                <div class="gbody">
+                  <div class="srow">
+                    <div class="lbl">内容</div>
+                    <div class="lh-seg seg-full seg-mini" id="tfContent">
+                      <button data-v="full" class="on">页码·进度</button>
+                      <button data-v="page">页码</button>
+                      <button data-v="progress">进度</button>
+                      <button data-v="custom">自定义</button>
+                    </div>
+                  </div>
+                  <div class="srow" id="tfCustomRow" hidden>
+                    <div class="lbl">自定义</div>
+                    <input class="mini-input" id="tfCustom" type="text" placeholder="{本章页码}/{本章页数} · 全书 {进度}" style="width:100%">
+                  </div>
+                  <div class="srow">
+                    <div class="lbl">对齐</div>
+                    <div class="lh-seg seg-full seg-mini" id="tfAlign">
+                      <button data-v="space-between" class="on">两侧分列</button>
+                      <button data-v="flex-start">居左</button>
+                      <button data-v="center">居中</button>
+                      <button data-v="flex-end">居右</button>
+                    </div>
+                  </div>
+                  <div class="slrow"><span class="sll">上边距</span><input class="rng" type="range" id="tfMt" min="0" max="64" step="1" value="12"><span class="val" id="tfMtV">12 px</span></div>
+                  <div class="slrow"><span class="sll">下边距</span><input class="rng" type="range" id="tfMb" min="0" max="160" step="1" value="86"><span class="val" id="tfMbV">86 px</span></div>
+                  <div class="subblk tgroup" id="fdGroup">
+                    <div class="ghead">
+                      <h5 class="subsec">分隔线</h5>
+                      <div class="sw-wrap"><span>显示</span><button class="toggle on" id="fdToggle" aria-pressed="true" aria-label="显示页脚分隔线"></button></div>
+                    </div>
+                    <div class="gbody">
+                      <div class="hint">线恒居中；左右间距为两侧最小留白</div>
+                      <div class="slrow"><span class="sll">长度</span><input class="rng" type="range" id="fdLen" min="0" max="100" step="1" value="100"><span class="val" id="fdLenV">100 %</span></div>
+                      <div class="slrow"><span class="sll">左间距</span><input class="rng" type="range" id="fdMl" min="0" max="400" step="1" value="202"><span class="val" id="fdMlV">202 px</span></div>
+                      <div class="slrow"><span class="sll">右间距</span><input class="rng" type="range" id="fdMr" min="0" max="400" step="1" value="202"><span class="val" id="fdMrV">202 px</span></div>
+                    </div>
+                    <div class="off-hint">分隔线已隐藏，打开开关后可设置长度与间距。</div>
+                  </div>
+                </div>
+                <div class="off-hint">页脚已关闭：不再渲染页码、进度与分隔线。</div>
+              </section>
+
+              <section class="tcard">
+                <div class="ghead"><h4>正文边距</h4><span class="gmeta">文字距窗口边缘</span></div>
+                <div class="slrow"><span class="sll">上边距</span><input class="rng" type="range" id="bodyMt" min="0" max="64" step="1" value="10"><span class="val" id="bodyMtV">10 px</span></div>
+                <div class="slrow"><span class="sll">下边距</span><input class="rng" type="range" id="bodyMb" min="0" max="64" step="1" value="10"><span class="val" id="bodyMbV">10 px</span></div>
+                <div class="slrow"><span class="sll">左边距</span><input class="rng" type="range" id="bodyMl" min="0" max="400" step="1" value="202"><span class="val" id="bodyMlV">202 px</span></div>
+                <div class="slrow"><span class="sll">右边距</span><input class="rng" type="range" id="bodyMr" min="0" max="400" step="1" value="202"><span class="val" id="bodyMrV">202 px</span></div>
+              </section>
             </div>
-            <div class="set-row"><label>下边距</label>
-              <input type="range" id="thMb" min="0" max="64" step="1" value="12"><span class="val" id="thMbV">12</span>
-            </div>
-            <div class="set-row"><label>页眉脚字号</label>
-              <div class="lh-seg seg-mini" id="phSizeSeg">
-                <button data-v="10">10</button>
-                <button data-v="11" class="on">11</button>
-                <button data-v="12">12</button>
-              </div>
-            </div>
+
           </div>
 
-          <div class="set-group">
-            <h4>页脚</h4>
-            <div class="set-row"><label>内容</label>
-              <div class="lh-seg seg-mini" id="tfContent">
-                <button data-v="full" class="on">页码·进度</button>
-                <button data-v="page">页码</button>
-                <button data-v="progress">进度</button>
-                <button data-v="custom">自定义</button>
-                <button data-v="none">隐藏</button>
-              </div>
-            </div>
-            <div class="set-row" id="tfCustomRow" hidden><label>自定义</label>
-              <input class="mini-input" id="tfCustom" type="text" placeholder="{本章页码}/{本章页数} · 全书 {进度}">
-            </div>
-            <div class="set-row"><label>对齐</label>
-              <div class="lh-seg seg-mini" id="tfAlign">
-                <button data-v="space-between" class="on">两侧分列</button>
-                <button data-v="flex-start">居左</button>
-                <button data-v="center">居中</button>
-                <button data-v="flex-end">居右</button>
-              </div>
-            </div>
-            <div class="set-row"><label>上边距</label>
-              <input type="range" id="tfMt" min="0" max="64" step="1" value="12"><span class="val" id="tfMtV">12</span>
-            </div>
-            <div class="set-row"><label>下边距</label>
-              <input type="range" id="tfMb" min="0" max="160" step="1" value="86"><span class="val" id="tfMbV">86</span>
-            </div>
-          </div>
-
-          <div class="set-group">
-            <h4>分隔线</h4>
-
-            <div class="set-sub">页眉分隔线</div>
-            <div class="set-row"><label>显示</label>
-              <button class="toggle on" id="hdToggle" aria-label="页眉分隔线"></button>
-            </div>
-            <div class="set-row"><label>长度</label>
-              <input type="range" id="hdLen" min="0" max="100" step="1" value="100"><span class="val" id="hdLenV">100%</span>
-            </div>
-            <div class="set-row"><label>左间距</label>
-              <input type="range" id="hdMl" min="0" max="400" step="1" value="202"><span class="val" id="hdMlV">202</span>
-            </div>
-            <div class="set-row"><label>右间距</label>
-              <input type="range" id="hdMr" min="0" max="400" step="1" value="202"><span class="val" id="hdMrV">202</span>
-            </div>
-
-            <div class="set-sub">页脚分隔线</div>
-            <div class="set-row"><label>显示</label>
-              <button class="toggle on" id="fdToggle" aria-label="页脚分隔线"></button>
-            </div>
-            <div class="set-row"><label>长度</label>
-              <input type="range" id="fdLen" min="0" max="100" step="1" value="100"><span class="val" id="fdLenV">100%</span>
-            </div>
-            <div class="set-row"><label>左间距</label>
-              <input type="range" id="fdMl" min="0" max="400" step="1" value="202"><span class="val" id="fdMlV">202</span>
-            </div>
-            <div class="set-row"><label>右间距</label>
-              <input type="range" id="fdMr" min="0" max="400" step="1" value="202"><span class="val" id="fdMrV">202</span>
-            </div>
-          </div>
-
-          <div class="set-group">
-            <h4>正文</h4>
-            <div class="set-row"><label>上边距</label>
-              <input type="range" id="bodyMt" min="0" max="64" step="1" value="10"><span class="val" id="bodyMtV">10</span>
-            </div>
-            <div class="set-row"><label>下边距</label>
-              <input type="range" id="bodyMb" min="0" max="64" step="1" value="10"><span class="val" id="bodyMbV">10</span>
-            </div>
-            <div class="set-row"><label>左边距</label>
-              <input type="range" id="bodyMl" min="0" max="400" step="1" value="202"><span class="val" id="bodyMlV">202</span>
-            </div>
-            <div class="set-row"><label>右边距</label>
-              <input type="range" id="bodyMr" min="0" max="400" step="1" value="202"><span class="val" id="bodyMrV">202</span>
-            </div>
-          </div>
-
-          <div class="set-group">
-            <h4>字体</h4>
-            <div class="set-row"><label>行距</label>
-              <div class="lh-seg" id="lhSeg2">
-                <button data-v="1.4">紧凑</button>
-                <button data-v="1.7" class="on">适中</button>
-                <button data-v="2.0">宽松</button>
-              </div>
-            </div>
-            <div class="set-row" style="align-items:flex-start"><label style="padding-top:7px">正文字体</label>
-              <div class="font-list" id="fontList" style="flex:1"></div>
-            </div>
-            <div class="set-row"><label>段首缩进</label>
-              <button class="toggle on" id="indToggle" aria-label="段首缩进"></button>
-              <span style="font-size:11.5px;color:var(--text2)">首行缩进 2 字符</span>
-            </div>
-            <div class="set-row"><label>字间距</label>
-              <input type="range" id="lsRange" min="0" max="30" step="1" value="0"><span class="val" id="lsRangeV">0.00</span>
-            </div>
-            <div class="set-row"><label>段落间距</label>
-              <input type="range" id="psRange" min="0" max="200" step="5" value="55"><span class="val" id="psRangeV">0.55</span>
-            </div>
-            <div class="set-row"><label>字重</label>
-              <div class="lh-seg seg-mini" id="wSeg">
-                <button data-v="300">细</button>
-                <button data-v="400" class="on">常规</button>
-                <button data-v="500">适中</button>
-                <button data-v="600">半粗</button>
-              </div>
-            </div>
-            <div style="font-size:11px;color:var(--text2);padding:0 6px;line-height:1.6">所有修改即时作用于右侧阅读版面，并随书籍阅读位置记忆。</div>
-          </div>
-
-          <div style="padding:0 6px 6px">
-            <button class="btn focusable" id="resetTypoBtn" style="width:100%;justify-content:center;border:1px solid var(--border);color:var(--seal)">恢复默认排版</button>
-          </div>
-          </div>
-
+          <!-- 朗读设置二级面板（v2.9，决策 4·B）：拆成「语音服务 / 音色与缓存」两个二级页签；音色槽为手风琴（决策 3·A） -->
           <div class="sub-panel" id="sub-voice" hidden>
-            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>朗读</b></div>
-
-            <div class="set-group">
-              <h4>朗读方式</h4>
-              <div class="lh-seg" id="ttsMode">
-                <button data-v="system">系统朗读</button>
-                <button data-v="cloud" class="on">AI 分角色</button>
-              </div>
-              <div class="tts-note" style="padding:8px 6px 0">系统朗读离线可用、整页单一音色；AI 分角色需要联网与密钥。</div>
+            <div class="sub-head"><button class="ibtn focusable" data-back title="返回设置"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><b>朗读设置</b></div>
+            <div class="lh-seg seg-full seg-tabs voice-tabs" id="voiceTabs">
+              <button data-vtab="service" class="on">语音服务</button>
+              <button data-vtab="voices">音色与缓存</button>
             </div>
 
-            <!-- v2.8 分隔线：朗读方式 | 在线服务 -->
-            <div class="set-div" aria-hidden="true"></div>
-
-            <div class="set-group">
-              <h4>在线服务</h4>
-              <div class="set-row" style="align-items:flex-start">
-                <label style="padding-top:7px">分析服务</label>
-                <div class="lh-seg seg-mini" id="aiPreset" style="flex:1">
-                  <button data-v="hunyuan" class="on">混元</button>
-                  <button data-v="deepseek">DeepSeek</button>
-                  <button data-v="kimi">Kimi</button>
-                  <button data-v="custom">自定义</button>
+            <!-- 页签 1：语音服务 -->
+            <div class="vtab-pane" data-vpane="service">
+              <div class="set-group" style="margin-top:12px">
+                <h4>朗读方式</h4>
+                <div class="lh-seg" id="ttsMode">
+                  <button data-v="system">系统朗读</button>
+                  <button data-v="cloud" class="on">AI 分角色</button>
                 </div>
-              </div>
-              <div class="set-row"><label>接口地址</label><input class="mini-input" id="aiBase" type="text" value="https://api.hunyuan.cloud.tencent.com/v1"></div>
-              <div class="set-row"><label>模型</label><input class="mini-input" id="aiModel" type="text" value="hunyuan-lite"></div>
-              <div class="set-row"><label>AI 密钥</label>
-                <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****8f21</div>
-                <button class="btn ghost focusable" style="height:30px;font-size:12px;padding:0 10px;flex:none">更换</button>
+                <div class="tts-note" style="padding:8px 6px 0">系统朗读离线可用、整页单一音色；AI 分角色需要联网与密钥。</div>
               </div>
 
-              <!-- v2.8 分隔线：在线服务内部，AI 分析服务 | 语音合成（语音平台与凭据） -->
-              <div class="set-div in-group" aria-hidden="true"></div>
+              <div class="set-div" aria-hidden="true"></div>
 
-              <!-- v2.8 语音平台：切换即时生效；凭据区 / 目录状态卡 / 档位说明 / 默认音色随平台切换 -->
-              <div style="font-size:11px;color:var(--text2);padding:0 6px;margin:2px 0 6px">语音平台</div>
-              <div class="lh-seg" id="ttsPlatform" style="margin:0 6px 6px">
-                <button data-v="tencent" class="on">腾讯云</button>
-                <button data-v="doubao">火山引擎 · 豆包 3.0</button>
+              <div class="set-group">
+                <h4>在线服务</h4>
+                <div class="srow">
+                  <div class="lbl">分析服务</div>
+                  <div class="lh-seg seg-full seg-mini" id="aiPreset">
+                    <button data-v="hunyuan" class="on">混元</button>
+                    <button data-v="deepseek">DeepSeek</button>
+                    <button data-v="kimi">Kimi</button>
+                    <button data-v="custom">自定义</button>
+                  </div>
+                </div>
+                <div class="set-row" style="padding:0"><label>接口地址</label><input class="mini-input" id="aiBase" type="text" value="https://api.hunyuan.cloud.tencent.com/v1"></div>
+                <div class="set-row" style="padding:0"><label>模型</label><input class="mini-input" id="aiModel" type="text" value="hunyuan-lite"></div>
+                <div class="set-row" style="padding:0"><label>AI 密钥</label>
+                  <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****8f21</div>
+                  <button class="btn ghost sm focusable" style="height:30px;flex:none">更换</button>
+                </div>
+
+                <div class="set-div in-group" aria-hidden="true"></div>
+
+                <div class="srow">
+                  <div class="lbl">语音平台</div>
+                  <div class="lh-seg seg-full seg-mini" id="ttsPlatform">
+                    <button data-v="tencent" class="on">腾讯云</button>
+                    <button data-v="doubao">火山引擎 · 豆包 3.0</button>
+                  </div>
+                </div>
+                <div class="tts-note" id="platformDesc" style="padding:0 6px 8px">四档音色，按档位计价；需要腾讯云语音合成密钥。</div>
+
+                <div id="credTencent">
+                  <div class="set-row" style="padding:0"><label>SecretId</label>
+                    <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****2d07</div>
+                    <button class="btn ghost sm focusable" style="height:30px;flex:none">更换</button>
+                  </div>
+                  <div class="set-row" style="padding:0"><label>SecretKey</label>
+                    <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****9aB4</div>
+                    <button class="btn ghost sm focusable" style="height:30px;flex:none">更换</button>
+                  </div>
+                  <div class="tts-note" style="padding:6px 6px 0">密钥经 Windows DPAPI 按当前用户加密后存本地，界面只回显末 4 位。</div>
+                </div>
+
+                <div id="credDoubao" hidden>
+                  <div class="set-row" style="padding:0"><label>API Key</label>
+                    <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)" id="dbApiVal">未填写</div>
+                    <button class="btn ghost sm focusable" style="height:30px;flex:none">填写</button>
+                  </div>
+                  <div class="set-row" style="padding:0"><label>AccessKey</label>
+                    <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)" id="dbAkVal">未填写</div>
+                    <button class="btn ghost sm focusable" style="height:30px;flex:none">填写</button>
+                  </div>
+                  <div class="set-row" style="padding:0"><label>SecretKey</label>
+                    <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)" id="dbSkVal">未填写</div>
+                    <button class="btn ghost sm focusable" style="height:30px;flex:none">填写</button>
+                  </div>
+                  <div class="tts-note" style="padding:6px 6px 0">API Key 用于语音合成；AccessKey 与 SecretKey 用于拉取音色列表。密钥按当前用户用 DPAPI 加密后存本地，界面只回显末 4 位。</div>
+                </div>
+
+                <button class="btn primary block focusable" id="saveOnline" style="margin:12px 6px 0;width:calc(100% - 12px)">保存在线服务</button>
+
+                <div class="cat-card" id="catCard" hidden>
+                  <div class="ct"><b id="catMain"></b><i id="catSub"></i></div>
+                  <button class="btn ghost focusable" id="catAction">刷新</button>
+                </div>
+                <div class="tts-demo" id="catDemoRow" hidden><button id="catDemo">演示状态 →</button></div>
               </div>
-              <div class="tts-note" id="platformDesc" style="padding:0 6px 8px">四档音色，按档位计价；需要腾讯云语音合成密钥。</div>
-
-              <!-- 腾讯云凭据（现状不变） -->
-              <div id="credTencent">
-                <div class="set-row"><label>SecretId</label>
-                  <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****2d07</div>
-                  <button class="btn ghost focusable" style="height:30px;font-size:12px;padding:0 10px;flex:none">更换</button>
-                </div>
-                <div class="set-row"><label>SecretKey</label>
-                  <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****9aB4</div>
-                  <button class="btn ghost focusable" style="height:30px;font-size:12px;padding:0 10px;flex:none">更换</button>
-                </div>
-                <div class="tts-note" style="padding:8px 6px 0">密钥经 Windows DPAPI 按当前用户加密后存本地，界面只回显末 4 位。</div>
-              </div>
-
-              <!-- 火山引擎 · 豆包 3.0 凭据（v2.8）：API Key 合成，AccessKey / SecretKey 拉取音色列表 -->
-              <div id="credDoubao" hidden>
-                <div class="set-row"><label>API Key</label>
-                  <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****7c3e</div>
-                  <button class="btn ghost focusable" style="height:30px;font-size:12px;padding:0 10px;flex:none">更换</button>
-                </div>
-                <div class="set-row"><label>AccessKey</label>
-                  <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****4kQa</div>
-                  <button class="btn ghost focusable" style="height:30px;font-size:12px;padding:0 10px;flex:none">更换</button>
-                </div>
-                <div class="set-row"><label>SecretKey</label>
-                  <div class="mini-input" style="display:flex;align-items:center;color:var(--text2)">已保存 · ****9xT2</div>
-                  <button class="btn ghost focusable" style="height:30px;font-size:12px;padding:0 10px;flex:none">更换</button>
-                </div>
-                <div class="tts-note" style="padding:8px 6px 0">API Key 用于语音合成；AccessKey 与 SecretKey 用于拉取音色列表。三者都按当前用户用 DPAPI 加密后存本地，界面只回显末 4 位。</div>
-              </div>
-
-              <button class="btn primary focusable" id="saveOnline" style="width:calc(100% - 12px);margin:12px 6px 0;height:32px;justify-content:center">保存在线服务</button>
-
-              <!-- 目录状态卡（仅豆包，v2.8）：未填 / 拉取中 / 已获取 / 失败 / 失败保留旧缓存 / 空结果 -->
-              <div class="cat-card" id="catCard" hidden>
-                <div class="ct"><b id="catMain"></b><i id="catSub"></i></div>
-                <button class="btn ghost focusable" id="catAction">刷新</button>
-              </div>
-              <div class="tts-demo" id="catDemoRow" hidden><button id="catDemo">演示状态 →</button></div>
             </div>
 
-            <!-- v2.8 分隔线：在线服务 | 音色档位 -->
-            <div class="set-div" aria-hidden="true"></div>
-
-            <div class="set-group">
-              <h4>音色档位</h4>
-              <!-- v2.6 §3.11 A：四档全局单选；只决定默认音色与角色自动分配的来源，手动仍可跨档。
-                   v2.8：豆包 3.0 只有一档 → 不显示分段控件，只留一行说明 -->
-              <div class="lh-seg" id="ttsTier">
-                <button data-v="super2" class="on">超自然 2.0</button>
-                <button data-v="super1">超自然 1.0</button>
-                <button data-v="large">大模型</button>
-                <button data-v="jp">精品</button>
+            <!-- 页签 2：音色与缓存 -->
+            <div class="vtab-pane" data-vpane="voices" hidden>
+              <div class="set-group" style="margin-top:12px">
+                <h4>音色档位</h4>
+                <div class="lh-seg seg-full" id="ttsTier">
+                  <button data-v="super2" class="on">2.0</button>
+                  <button data-v="super1">1.0</button>
+                  <button data-v="large">大模型</button>
+                  <button data-v="jp">精品</button>
+                </div>
+                <div class="tts-note" id="tierDesc" style="padding:8px 6px 0"></div>
               </div>
-              <div class="tts-note" id="tierDesc" style="padding:8px 6px 0"></div>
-            </div>
 
-            <div class="set-group">
-              <h4>播放</h4>
-              <div class="set-row"><label>语速</label>
-                <input type="range" id="ttsRate" min="-10" max="10" step="1" value="0"><span class="val" id="ttsRateV">0</span>
+              <div class="set-group">
+                <h4>播放</h4>
+                <div class="slrow"><span class="sll">语速</span><input class="rng" type="range" id="ttsRate" min="-10" max="10" step="1" value="0"><span class="val" id="ttsRateV">0</span></div>
+                <div class="tts-note" style="padding:4px 6px 0">-10 最慢 · 0 常速 · +10 最快，即时生效并记忆。暂停 / 继续在「朗读」页签与顶栏。</div>
               </div>
-              <div class="tts-note" style="padding:0 6px 0">-10 最慢 · 0 常速 · +10 最快，即时生效并记忆。暂停 / 继续在「朗读」页签与顶栏，设置里不放播放控制。</div>
-            </div>
 
-            <div class="set-group">
-              <h4>默认音色</h4>
-              <!-- 三行「当前音色」，点行就地展开与朗读页签同一个音色选择器（搜索 + 固定高 240 的列表 + 试听） -->
-              <div id="defVoiceList"></div>
-              <div class="tts-note" id="defVoiceNote" style="padding:8px 6px 0">当前档位的默认音色；没有单独指定音色的角色按性别与年龄套用。点一行展开，可搜索、试听，也可以选用其他档位的音色。</div>
-            </div>
-
-            <div class="set-group">
-              <h4>缓存</h4>
-              <div class="set-row"><label>已用</label>
-                <span style="flex:1;font-size:12px;color:var(--text2)">128.4 MB · 42 章</span>
-                <button class="btn ghost focusable" id="cacheClear" style="height:30px;font-size:12px;padding:0 10px;flex:none">清理</button>
+              <div class="set-group">
+                <h4>默认音色</h4>
+                <div class="slots" id="defVoiceList" data-any-open="0"></div>
+                <div class="folded-note">缓存设置已暂时收起，完成选择后恢复</div>
+                <div class="tts-note" id="defVoiceNote" style="padding:8px 6px 0"></div>
               </div>
-              <div class="tts-note" style="padding:8px 6px 0">分析结果与合成音频按内容缓存，同一章再次朗读不再调用接口。</div>
+
+              <div class="set-group">
+                <div class="cache-blk card">
+                  <div class="cache-row">
+                    <div><b>语音缓存</b><span>已用 128.4 MB · 42 章 · 清空后需重新合成</span></div>
+                    <button class="btn danger sm focusable" id="cacheClear">清空缓存</button>
+                  </div>
+                </div>
+                <div class="tts-note" style="padding:8px 6px 0">分析结果与合成音频按内容缓存，同一章再次朗读不再调用接口。</div>
+              </div>
             </div>
           </div>
 
@@ -1231,6 +1440,7 @@ $('importBtn').onclick = ()=>toast('原型演示：此处唤起系统文件选�
 
 /* ================= 排版模型 TYPO（全部项即时作用于阅读页） ================= */
 const TYPO = {
+  headShow:true, footShow:true,
   headContent:'chapter', headCustom:'{book} · {chapter}', headAlign:'flex-start', headMt:58, headMb:12,
   footContent:'full',    footCustom:'{本章页码} / {本章页数} · 全书 {进度}', footAlign:'space-between', footMt:12, footMb:86,
   hfSize:11,
@@ -1271,25 +1481,22 @@ function applyPhfStyle(){
   pf.style.marginBottom = TYPO.footMb + 'px';
   /* 分隔线：独立元素，显隐 + 窗口基准长度 + 恒居中 */
   const hd=$('pheadDiv'), fd=$('pfootDiv');
-  hd.hidden = !TYPO.headDiv;
-  fd.hidden = !TYPO.footDiv;
+  hd.hidden = !(TYPO.headShow && TYPO.headDiv);
+  fd.hidden = !(TYPO.footShow && TYPO.footDiv);
   hd.style.width = dividerWidth(TYPO.headLen, TYPO.headMl, TYPO.headMr) + 'px';
   fd.style.width = dividerWidth(TYPO.footLen, TYPO.footMl, TYPO.footMr) + 'px';
+  renderTypoPreview();
 }
-function renderPhf(){
+/* 页眉 / 页脚文字内容（阅读页与纸面预览共用） */
+function phfContent(){
   const chap = CHAPTERS[CUR_CHAP];
-  /* 页眉 */
-  const ph = $('phead');
-  let ht = '';
-  if(TYPO.headContent==='chapter') ht = chap;
-  else if(TYPO.headContent==='bookchapter') ht = `长夜行舟 · ${chap}`;
-  else if(TYPO.headContent==='custom') ht = fillTokens(TYPO.headCustom);
-  ph.textContent = ht;
-  /* 隐藏页眉 = 整块收起（含分隔线），正文顶上来（规范 v2.2 §3.7） */
-  $('pheadBand').hidden = TYPO.headContent==='none';
-  /* 页脚 */
+  let head = '';
+  if(TYPO.headShow){
+    if(TYPO.headContent==='chapter') head = chap;
+    else if(TYPO.headContent==='bookchapter') head = `长夜行舟 · ${chap}`;
+    else if(TYPO.headContent==='custom') head = fillTokens(TYPO.headCustom);
+  }
   const pg = `${PAGE_START + S.page} / ${PAGE_TOTAL}`;
-  const pf = $('pfoot');
   const foots = {
     full:`<span>本章 ${pg} 页</span><span>全书 62%</span>`,
     page:`<span>本章 ${pg} 页</span>`,
@@ -1297,9 +1504,46 @@ function renderPhf(){
     custom:`<span>${fillTokens(TYPO.footCustom)}</span>`,
     none:''
   };
-  pf.innerHTML = foots[TYPO.footContent] || '';
-  $('pfootBand').hidden = TYPO.footContent==='none';
+  return { head, foot: TYPO.footShow ? (foots[TYPO.footContent] || '') : '' };
+}
+function renderPhf(){
+  const c = phfContent();
+  $('phead').textContent = c.head;
+  /* 关闭「显示」= 整块收起（含分隔线），正文顶上来（决策 2·B） */
+  $('pheadBand').hidden = !TYPO.headShow;
+  $('pfoot').innerHTML = c.foot;
+  $('pfootBand').hidden = !TYPO.footShow;
   applyPhfStyle();
+}
+/* 排版 · 纸面预览（v3.0）：把当前排版按比例缩到抽屉里的 286px 小纸面上，任何改动即时反映。
+   正文的文字样式（字体 / 字重 / 行距 / 字距 / 段距 / 缩进）直接吃 --read-* 变量，随 applyTypo 自动变；
+   这里负责页眉页脚文字、对齐、字号与全部几何量（边距 / 分隔线宽）。 */
+const PV_SCALE = 0.2;   /* 左右边距 / 正文上下边距的缩放比 */
+function renderTypoPreview(){
+  const card = $('typoPreview'); if(!card) return;
+  const W = card.clientWidth; if(!W) return;      /* 面板隐藏时宽度为 0，等打开再画 */
+  const c = phfContent();
+  const ml = Math.round(TYPO.bodyMl * PV_SCALE), mr = Math.round(TYPO.bodyMr * PV_SCALE);
+  const hfPx = (TYPO.hfSize * 0.9).toFixed(1) + 'px';
+  /* 页眉 */
+  $('pvHeadBand').hidden = !TYPO.headShow;
+  $('pvHead').textContent = c.head;
+  $('pvHead').style.cssText = `padding:0 ${mr}px 0 ${ml}px;justify-content:${TYPO.headAlign};font-size:${hfPx}`;
+  $('pvHeadBand').style.paddingTop = Math.round(TYPO.headMt * 0.18) + 'px';
+  $('pvHeadGap').style.height = Math.max(2, Math.round(TYPO.headMb * 0.25)) + 'px';
+  const hd = $('pvHeadDiv');
+  hd.hidden = !TYPO.headDiv;
+  hd.style.width = Math.max(0, Math.min(W * TYPO.headLen / 100, W - 2 * Math.max(TYPO.headMl, TYPO.headMr) * PV_SCALE)) + 'px';
+  /* 正文（只定字号与内缩；字形样式走 CSS 变量） */
+  $('pvBody').style.cssText = `font-size:${(S.fontSize * 0.68).toFixed(1)}px;padding:${Math.round(TYPO.bodyMt * PV_SCALE)}px ${mr}px ${Math.round(TYPO.bodyMb * PV_SCALE)}px ${ml}px`;
+  /* 页脚 */
+  $('pvFootBand').hidden = !TYPO.footShow;
+  $('pvFoot').innerHTML = c.foot;
+  $('pvFoot').style.cssText = `padding:0 ${mr}px ${Math.max(5, Math.round(TYPO.footMb * 0.16))}px ${ml}px;justify-content:${TYPO.footAlign};font-size:${hfPx}`;
+  const fd = $('pvFootDiv');
+  fd.hidden = !TYPO.footDiv;
+  fd.style.width = Math.max(0, Math.min(W * TYPO.footLen / 100, W - 2 * Math.max(TYPO.footMl, TYPO.footMr) * PV_SCALE)) + 'px';
+  $('pvFootGap').style.height = Math.max(2, Math.round(TYPO.footMt * 0.25)) + 'px';
 }
 function applyTypo(){
   const r = document.documentElement.style;
@@ -1325,51 +1569,91 @@ function segSet(id, cb){
     cb(b.dataset.v);
   });
 }
+/* 滑杆：轨道进度 --p 由值实时换算；数值文本带单位（px / % / em / 倍） */
+const FMT_PX = v => v + ' px', FMT_PCT = v => v + ' %', FMT_EM = v => (v/100).toFixed(2) + ' em';
+function paintRange(el){
+  if(!el) return;
+  const min = +el.min, max = +el.max, v = +el.value;
+  el.style.setProperty('--p', ((max > min ? (v - min) / (max - min) * 100 : 0)).toFixed(2) + '%');
+}
 function bindRange(id, cb, fmt){
   const el = $(id);
-  const show = ()=>{ $(id+'V').textContent = fmt ? fmt(+el.value) : el.value; };
+  const show = ()=>{ $(id+'V').textContent = fmt ? fmt(+el.value) : el.value; paintRange(el); };
   el.addEventListener('input', ()=>{ cb(+el.value); show(); });
   show();
 }
-segSet('thContent', v=>{ TYPO.headContent=v; $('thCustomRow').hidden = v!=='custom'; renderPhf(); });
+segSet('thContent', v=>{ TYPO.headContent=v; $('thCustomRow').hidden = v!=='custom' || !TYPO.headShow; renderPhf(); });
 segSet('thAlign',   v=>{ TYPO.headAlign=v; applyPhfStyle(); });
-bindRange('thMt', v=>{ TYPO.headMt=v; applyPhfStyle(); });
-bindRange('thMb', v=>{ TYPO.headMb=v; applyPhfStyle(); });
-segSet('tfContent', v=>{ TYPO.footContent=v; $('tfCustomRow').hidden = v!=='custom'; renderPhf(); });
+bindRange('thMt', v=>{ TYPO.headMt=v; applyPhfStyle(); }, FMT_PX);
+bindRange('thMb', v=>{ TYPO.headMb=v; applyPhfStyle(); }, FMT_PX);
+segSet('tfContent', v=>{ TYPO.footContent=v; $('tfCustomRow').hidden = v!=='custom' || !TYPO.footShow; renderPhf(); });
 segSet('tfAlign',   v=>{ TYPO.footAlign=v; applyPhfStyle(); });
-bindRange('tfMt', v=>{ TYPO.footMt=v; applyPhfStyle(); });
-bindRange('tfMb', v=>{ TYPO.footMb=v; applyPhfStyle(); });
+bindRange('tfMt', v=>{ TYPO.footMt=v; applyPhfStyle(); }, FMT_PX);
+bindRange('tfMb', v=>{ TYPO.footMb=v; applyPhfStyle(); }, FMT_PX);
 $('thCustom').addEventListener('input', e=>{ TYPO.headCustom=e.target.value; renderPhf(); });
 $('tfCustom').addEventListener('input', e=>{ TYPO.footCustom=e.target.value; renderPhf(); });
+/* 页眉 / 页脚「显示」开关（决策 2·B）：关闭后整组折叠为一行说明，原值保留 */
+function setHeadShow(on){
+  TYPO.headShow = on;
+  $('thGroup').classList.toggle('is-off', !on);
+  $('thShow').classList.toggle('on', on); $('thShow').setAttribute('aria-pressed', String(on));
+  $('thCustomRow').hidden = TYPO.headContent !== 'custom' || !on;
+  renderPhf();
+}
+function setFootShow(on){
+  TYPO.footShow = on;
+  $('tfGroup').classList.toggle('is-off', !on);
+  $('tfShow').classList.toggle('on', on); $('tfShow').setAttribute('aria-pressed', String(on));
+  $('tfCustomRow').hidden = TYPO.footContent !== 'custom' || !on;
+  renderPhf();
+}
+$('thShow').onclick = ()=>{ setHeadShow(!TYPO.headShow); toast(TYPO.headShow ? '已显示页眉' : '已隐藏页眉'); };
+$('tfShow').onclick = ()=>{ setFootShow(!TYPO.footShow); toast(TYPO.footShow ? '已显示页脚' : '已隐藏页脚'); };
 /* 分隔线：上下各自独立（规范 v2.2） */
-$('hdToggle').onclick = function(){
-  TYPO.headDiv = !TYPO.headDiv; this.classList.toggle('on', TYPO.headDiv); applyPhfStyle();
-};
-$('fdToggle').onclick = function(){
-  TYPO.footDiv = !TYPO.footDiv; this.classList.toggle('on', TYPO.footDiv); applyPhfStyle();
-};
-bindRange('hdLen', v=>{ TYPO.headLen=v; applyPhfStyle(); }, v=>v+'%');
-bindRange('hdMl',  v=>{ TYPO.headMl=v;  applyPhfStyle(); });
-bindRange('hdMr',  v=>{ TYPO.headMr=v;  applyPhfStyle(); });
-bindRange('fdLen', v=>{ TYPO.footLen=v; applyPhfStyle(); }, v=>v+'%');
-bindRange('fdMl',  v=>{ TYPO.footMl=v;  applyPhfStyle(); });
-bindRange('fdMr',  v=>{ TYPO.footMr=v;  applyPhfStyle(); });
+function setDiv(kind, on){
+  const head = kind === 'head';
+  if(head) TYPO.headDiv = on; else TYPO.footDiv = on;
+  const el = $(head ? 'hdToggle' : 'fdToggle'), grp = $(head ? 'hdGroup' : 'fdGroup');
+  el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on));
+  if(grp) grp.classList.toggle('is-off', !on);
+  applyPhfStyle();
+}
+$('hdToggle').onclick = ()=>setDiv('head', !TYPO.headDiv);
+$('fdToggle').onclick = ()=>setDiv('foot', !TYPO.footDiv);
+bindRange('hdLen', v=>{ TYPO.headLen=v; applyPhfStyle(); }, FMT_PCT);
+bindRange('hdMl',  v=>{ TYPO.headMl=v;  applyPhfStyle(); }, FMT_PX);
+bindRange('hdMr',  v=>{ TYPO.headMr=v;  applyPhfStyle(); }, FMT_PX);
+bindRange('fdLen', v=>{ TYPO.footLen=v; applyPhfStyle(); }, FMT_PCT);
+bindRange('fdMl',  v=>{ TYPO.footMl=v;  applyPhfStyle(); }, FMT_PX);
+bindRange('fdMr',  v=>{ TYPO.footMr=v;  applyPhfStyle(); }, FMT_PX);
 /* 窗口宽度变化时线长按窗口重算（线长是窗口基准，不是固定 px） */
 window.addEventListener('resize', applyPhfStyle);
-bindRange('bodyMt', v=>{ TYPO.bodyMt=v; applyTypo(); });
-bindRange('bodyMb', v=>{ TYPO.bodyMb=v; applyTypo(); });
-bindRange('bodyMl', v=>{ TYPO.bodyMl=v; applyTypo(); });
-bindRange('bodyMr', v=>{ TYPO.bodyMr=v; applyTypo(); });
+bindRange('bodyMt', v=>{ TYPO.bodyMt=v; applyTypo(); }, FMT_PX);
+bindRange('bodyMb', v=>{ TYPO.bodyMb=v; applyTypo(); }, FMT_PX);
+bindRange('bodyMl', v=>{ TYPO.bodyMl=v; applyTypo(); }, FMT_PX);
+bindRange('bodyMr', v=>{ TYPO.bodyMr=v; applyTypo(); }, FMT_PX);
 segSet('wSeg',  v=>{ TYPO.weight=+v; applyTypo(); });
 $('indToggle').onclick = function(){
   TYPO.indent = TYPO.indent > 0 ? 0 : 2;
   this.classList.toggle('on', TYPO.indent > 0);
+  this.setAttribute('aria-pressed', String(TYPO.indent > 0));
   applyTypo(); renderPage(S.page);
 };
-segSet('lhSeg2', v=>{ TYPO.lh=+v; applyTypo(); });
+/* 行距：设置首页滑杆（12–26 → 1.2–2.6 倍）与排版「正文」页签的「紧凑 / 标准 / 宽松」同源 */
+function setLh(lhRaw){
+  TYPO.lh = Math.round(lhRaw * 10) / 10;
+  const v = Math.round(TYPO.lh * 10);
+  $('setLh').value = v; paintRange($('setLh'));
+  $('setLhVal').textContent = TYPO.lh.toFixed(1) + ' 倍';
+  syncSeg('lhSeg2', TYPO.lh.toFixed(1));
+  applyTypo();
+}
+segSet('lhSeg2', v=>setLh(+v));
 segSet('phSizeSeg', v=>{ TYPO.hfSize=+v; applyTypo(); });
-bindRange('lsRange', v=>{ TYPO.ls=v/100; applyTypo(); },  v=>(v/100).toFixed(2));
-bindRange('psRange', v=>{ TYPO.ps=v/100; applyTypo(); },  v=>(v/100).toFixed(2));
+bindRange('lsRange', v=>{ TYPO.ls=v/100; applyTypo(); },  FMT_EM);
+bindRange('psRange', v=>{ TYPO.ps=v/100; applyTypo(); },  FMT_EM);
+/* 设置首页 · 常用：行距滑杆 */
+$('setLh').addEventListener('input', e=>{ setLh((+e.target.value) / 10); });
 /* 排版入口收敛到设置页二级面板，顶栏不再单列排版按钮 */
 
 /* ---- 正文字体（reader.font_family） ---- */
@@ -1541,7 +1825,9 @@ let CAT_STATE = 'unfetched', CAT_TIMER = null;
 const DB_CAT_SUB = '12-16 23:05 更新 · 中文 · 有声阅读 / 通用场景 / 角色扮演';
 const DB_STALE_SUB = '仍可用 12-15 20:10 的 291 个音色';
 const dbCatalogUsable = () => !isDoubao() || ['ok','failstale','updating'].includes(CAT_STATE);
-let segIdx = 1, openRole = -1, voiceFilter = '', voiceTier = 'super2', ttsPlaying = true, ttsStopped = false, ttsDemo = 'normal', TTS_MODE = 'cloud';
+let segIdx = 1, openRole = -1, voiceFilter = '', voiceTier = 'super2', TTS_MODE = 'cloud';
+/* v2.9 朗读页签状态机：未开始（ready / system / unconfigured）↔ 播放中（playing / 暂停 / 额度用尽） */
+let ttsStarted = false, ttsPlaying = false, ttsError = null;
 let fixedQuery = '', tempQuery = '';   /* 固定组 / 临时组各自的角色搜索词（不持久化） */
 let groupScroll = {fixed:0, temp:0};   /* 两个角色面板列表区的滚动位置（进子页再返回时保持） */
 let ttsHomeScroll = 0;                 /* 进入子页前抽屉的滚动位置（返回时恢复） */
@@ -1555,12 +1841,14 @@ const hlName = (name, k) => {
   return `${escHtml(name.slice(0,at))}<mark>${escHtml(name.slice(at, at+k.length))}</mark>${escHtml(name.slice(at+k.length))}`;
 };
 
-function pickerHtml(prefix, extraStyle){
-  return `<div class="vp"${extraStyle ? ` style="${extraStyle}"` : ''}>
+function pickerHtml(prefix, opts){
+  opts = opts || {};
+  const withChips = opts.chips !== false;
+  return `<div class="vp${opts.cls ? ' ' + opts.cls : ''}"${opts.style ? ` style="${opts.style}"` : ''}>
     <div class="searchbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="${prefix}Search" type="text" placeholder="搜索音色，如「俏皮」「男声」"></div>
-    <div class="vp-chips" id="${prefix}Chips"></div>
-    <div class="vp-desc" id="${prefix}Desc"></div>
+    ${withChips ? `<div class="vp-chips" id="${prefix}Chips"></div>
+    <div class="vp-desc" id="${prefix}Desc"></div>` : ''}
     <div class="vp-list" id="${prefix}List"></div>
   </div>`;
 }
@@ -1583,10 +1871,10 @@ function pickerBody(curVid, tier, kw){
   let html;
   if(list.length){
     html = list.map(v=>`
-    <div class="vp-item" data-vi="${v.id}">
+    <div class="vp-item ${v.id===curVid ? 'cur' : ''}" data-vi="${v.id}" role="button" tabindex="0">
+      <span class="vcheck" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.6l4.5 4.4L19 7.4"/></svg></span>
       <span class="vi">${v.n}<i>${multi && tier==='all' ? tierOf(v.t).short + ' · ' : ''}${v.d}</i></span>
-      ${v.id===curVid?'<span class="cur">当前</span>':''}
-      <button class="aud" data-aud="${v.id}">试听</button>
+      <button class="aud" type="button" data-aud="${v.id}">试听</button>
     </div>`).join('');
   } else if(!multi || tier === 'all'){
     html = '<div class="vp-empty">没有匹配的音色</div>';
@@ -1607,60 +1895,179 @@ function voicesInPicker(tier, k, multi, voices){
 function paintPicker(prefix, curVid, tier, kw){
   const box = $(prefix+'List'); if(!box) return;
   const body = pickerBody(curVid, tier, kw);
-  $(prefix+'Chips').innerHTML = body.chips;
-  $(prefix+'Desc').textContent = body.desc;
+  const chipsEl = $(prefix+'Chips'), descEl = $(prefix+'Desc');
+  if(chipsEl) chipsEl.innerHTML = body.chips;
+  if(descEl) descEl.textContent = body.desc;
   box.innerHTML = body.html;
   /* 当前音色滚到列表中部（只滚列表，不带动抽屉） */
-  const curEl = box.querySelector('.cur');
-  if(curEl){
-    const item = curEl.closest('.vp-item');
-    box.scrollTop = Math.max(0, item.offsetTop - box.offsetTop - 88);
-  }
+  const curEl = box.querySelector('.vp-item.cur');
+  if(curEl) box.scrollTop = Math.max(0, curEl.offsetTop - 88);
 }
 function renderVoiceList(){
   if(openRole < 0) return;
   paintPicker('vp', ROLES[openRole].vid, voiceTier, voiceFilter);
 }
-function renderTts(){
-  const seg = SEGS[segIdx], role = ROLES[seg.r], v = voiceOf(role.vid), n = SEGS.length;
-  $('ttsWho').textContent = role.n;
-  $('ttsVoice').textContent = `${voiceLabel(v)} · ${v.d.split(' · ')[0]}`;
-  $('ttsText').textContent = seg.t;
-  if(ttsDemo === 'normal'){
-    $('ttsState').textContent = ttsStopped ? '已停止 · 点顶栏喇叭重新开始'
-      : ttsPlaying ? `在线 · 第 ${segIdx+1} / ${n} 段`
-      : `已暂停 · 第 ${segIdx+1} / ${n} 段`;
+/* ================= 朗读页签（v2.9，决策 1A / UI-01 / UI-04） =================
+   四态：未配置（配置清单）/ 就绪未开始 / 系统朗读未开始 / 播放中（含额度用尽）。
+   未配置态不再出现可点击的「开始朗读」；三态共用「标题+状态徽标 → 服务行 → 主按钮 → 说明」骨架。 */
+const TTS_ICON = '<svg viewBox="0 0 24 24"><path d="M11 5L6.5 9H3v6h3.5L11 19z"/><path d="M15 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>';
+const CHECK_ICON = '<span class="pk-ic"><svg viewBox="0 0 24 24"><path d="M5 12.6l4.5 4.4L19 7.4"/></svg></span>';
+const aiConfigured = () => dbCatalogUsable();
+function ttsPhase(){
+  if(TTS_MODE === 'system') return 'system';
+  if(!aiConfigured()) return 'unconfigured';
+  return ttsStarted ? 'playing' : 'ready';
+}
+function playlistRemain(){
+  return Math.max(1, Math.round((SEGS.length - segIdx) * 2.6));
+}
+/* 配置清单：缺什么列什么（未配置态） */
+function configChecklist(){
+  const items = [];
+  if(isDoubao()){
+    const keysSaved = CAT_STATE !== 'unfetched';
+    items.push({ k:'API Key', ok:keysSaved, sub:keysSaved ? '已保存 · ****7c3e' : '尚未填写', btn:keysSaved ? '' : '去填写' });
+    let sub = '保存 API Key 后自动获取', btn = '', wait = '待获取', ok = false;
+    if(CAT_STATE === 'ok'){ ok = true; sub = `已获取 ${DOUBAO_TIER.total} 个音色`; wait = ''; }
+    else if(CAT_STATE === 'updating'){ ok = true; sub = '正在更新音色列表…'; wait = ''; }
+    else if(CAT_STATE === 'failstale'){ ok = true; sub = DB_STALE_SUB; wait = ''; }
+    else if(CAT_STATE === 'loading'){ sub = '正在获取音色列表…'; wait = '获取中'; }
+    else if(CAT_STATE === 'fail'){ sub = '获取失败：AccessKey 或 SecretKey 无效'; btn = '重试'; wait = ''; }
+    else if(CAT_STATE === 'empty'){ sub = '没有符合条件的音色'; btn = '重试'; wait = ''; }
+    items.push({ k:'音色目录', ok, sub, btn, wait });
+  } else {
+    items.push({ k:'SecretId / SecretKey', ok:true, sub:'已保存 · ****2d07 / ****9aB4' });
   }
-  $('ttsPlay').innerHTML = ttsPlaying
-    ? '<svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg>'
-    : '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>';
-  $('ttsPlay').title = ttsPlaying ? '暂停' : '继续';
+  return items;
+}
+function ttsSetupUnconfigured(){
+  const items = configChecklist();
+  const left = items.filter(x => !x.ok).length;
+  const rows = items.map(it => {
+    const dot = it.ok ? 'ok' : (it.wait ? 'mute' : '');
+    const right = it.btn
+      ? `<button class="btn quiet focusable" data-go-service>${it.btn}</button>`
+      : (it.wait ? `<span class="cl-wait">${it.wait}</span>` : '');
+    return `<div class="cl-row"><span class="cl-dot ${dot}"></span><div class="cl-txt"><b>${it.k}</b><span>${escHtml(it.sub)}</span></div>${right}</div>`;
+  }).join('');
+  const svcName = `AI 分角色 · ${isDoubao() ? '豆包 3.0' : '腾讯云'}`;
+  return `<div class="svc"><span class="svc-ico">${TTS_ICON}</span><div class="svc-txt"><b>${svcName}</b><span>还需要 ${left} 项配置才能开始</span></div></div>
+    <div class="card" style="margin:12px 6px 0">
+      <div class="cl-head">开始前还差 <b>${left}</b> 项</div>
+      ${rows}
+      <div class="cl-foot">在「朗读设置 › 语音服务」完成配置后即可开始朗读。</div>
+    </div>
+    <button class="btn primary block lg focusable" data-go-service style="width:calc(100% - 12px);margin:12px 6px 0">去完成设置</button>
+    <div class="card" style="margin:20px 6px 0">
+      <div class="perks-t">配置完成后</div>
+      <div class="perk">${CHECK_ICON}旁白、固定角色、临时角色分别指定音色</div>
+      <div class="perk">${CHECK_ICON}多角色对话自动切换对应音色</div>
+      <div class="perk">${CHECK_ICON}每个音色都可先试听再选择</div>
+    </div>`;
+}
+function ttsSetupReady(){
+  const svcName = `AI 分角色 · ${isDoubao() ? '豆包 3.0' : '腾讯云'}`;
+  const sum = isDoubao()
+    ? `${DOUBAO_TIER.total} 个音色可用 · 默认音色已设置`
+    : `${tierOf(CUR_TIER).name} · ${voicesIn(CUR_TIER).length} 个音色可用 · 默认音色已设置`;
+  return `<div class="svc"><span class="svc-ico">${TTS_ICON}</span><div class="svc-txt"><b>${svcName}</b><span>${escHtml(sum)}</span></div></div>
+    <button class="btn primary block lg focusable" data-tts-start style="width:calc(100% - 12px);margin:12px 6px 0"><svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12z"/></svg>开始朗读</button>
+    <div class="center-link"><button class="btn ghost sm focusable" data-tts-system>切换为系统朗读</button></div>
+    <div class="card" style="margin:12px 6px 0">
+      <div class="info-book">
+        <div class="info-cover">长夜行舟</div>
+        <div class="info-meta"><b>长夜行舟</b><span>${CHAPTERS[CUR_CHAP]}</span><span>第 ${PAGE_START + S.page} / ${PAGE_TOTAL} 页 · 全书 ${BOOK_PCT}%</span></div>
+      </div>
+      <div class="track"><i style="width:${BOOK_PCT}%"></i></div>
+      <div class="info-last">上次读到：第 ${PAGE_START + S.page} 页第 2 段 · 2 小时前</div>
+    </div>
+    <div class="hint" style="margin:12px 10px 0">开始后会从上次读到的位置继续，并按角色自动切换音色。</div>`;
+}
+function ttsSetupSystem(){
+  return `<div class="svc"><span class="svc-ico">${TTS_ICON}</span><div class="svc-txt"><b>系统朗读</b><span>使用系统自带语音，无需配置</span></div></div>
+    <button class="btn primary block lg focusable" data-tts-start style="width:calc(100% - 12px);margin:12px 6px 0"><svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12z"/></svg>开始朗读</button>
+    <div class="card" style="margin:20px 6px 0">
+      <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px">想要按角色分音色？</div>
+      <div class="hint">AI 分角色可以为旁白、固定角色和临时角色分别指定音色，多角色对话时自动切换。</div>
+      <div class="mt12"><button class="btn secondary block focusable" data-tts-ai>切换到 AI 分角色</button></div>
+    </div>`;
+}
+function renderTts(){
+  const phase = ttsPhase();
+  $('ttsPlayView').hidden = phase !== 'playing';
+  $('ttsSetup').hidden = phase === 'playing';
+  const pill = $('ttsPill'), pt = $('ttsPillText');
+  if(phase === 'unconfigured'){
+    pt.textContent = '待配置'; pill.className = 'status-pill warn';
+    $('ttsSetup').innerHTML = ttsSetupUnconfigured();
+  } else if(phase === 'system'){
+    pt.textContent = '未开始'; pill.className = 'status-pill';
+    $('ttsSetup').innerHTML = ttsSetupSystem();
+  } else if(phase === 'ready'){
+    pt.textContent = '已就绪'; pill.className = 'status-pill ok';
+    $('ttsSetup').innerHTML = ttsSetupReady();
+  } else {
+    renderTtsPlaying();
+  }
+  syncTtsViews();
+}
+function renderTtsPlaying(){
+  const sys = TTS_MODE === 'system', n = SEGS.length;
+  const pill = $('ttsPill'), pt = $('ttsPillText');
+  if(ttsError){ pt.textContent = '合成失败'; pill.className = 'status-pill warn'; }
+  else if(ttsPlaying){ pt.textContent = sys ? '系统朗读中' : '正在朗读'; pill.className = 'status-pill ok'; }
+  else { pt.textContent = '已暂停'; pill.className = 'status-pill'; }
+  const svcName = sys ? '系统朗读' : `AI 分角色 · ${isDoubao() ? '豆包 3.0' : '腾讯云'}`;
+  const svcSub = sys
+    ? `第 ${PAGE_START + S.page} 页 · 第 ${segIdx + 1} / ${n} 段 · 整页单一音色`
+    : `第 ${PAGE_START + S.page} 页 · 第 ${segIdx + 1} / ${n} 段 · 约剩 ${playlistRemain()} 分钟`;
+  $('ttsSvc').innerHTML = `<div class="svc"><span class="svc-ico">${TTS_ICON}</span><div class="svc-txt"><b>${svcName}</b><span>${svcSub}</span></div></div>`;
+  $('ttsErrorBox').hidden = !ttsError;
+  if(ttsError === 'quota'){
+    $('ttsErrorText').textContent = `「${tierOf(CUR_TIER).name}」档的额度用完了（免费额度或资源包）。可在「朗读设置 › 音色与缓存」换一档，或到腾讯云控制台续购。`;
+  }
+  $('ttsCtrl').classList.toggle('disabled', !!ttsError);
+  const playBtn = $('ttsPlay');
+  playBtn.title = ttsPlaying ? '暂停' : '继续';
+  playBtn.setAttribute('aria-label', playBtn.title);
+  playBtn.innerHTML = ttsPlaying
+    ? '<svg viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.4"/></svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M8 5.4v13.2L19 12z" fill="currentColor" stroke="none"/></svg>';
+  renderTtsRoles();
+  $('reader').classList.toggle('tts-paused', !ttsPlaying || !!ttsError);
+  $('ttsPlayNote').textContent = sys
+    ? '系统朗读使用整页单一音色，不区分角色；切换到 AI 分角色后可按角色指定音色。'
+    : '点按角色行或「换音色」可更换音色；图钉用于固定或取消固定，最多固定 8 个角色。';
+}
+function renderTtsRoles(){
+  const host = $('ttsRoles');
+  if(TTS_MODE === 'system'){ host.innerHTML = ''; return; }
+  const curR = SEGS[segIdx].r;
   const row = (i, isNarrator, k) => {
     const r = ROLES[i], rv = voiceOf(r.vid);
     const missing = !isNarrator && r.fixed && r.present === false;
-    const reading = !missing && i === seg.r && !ttsStopped;
-    const sub = isNarrator ? voiceLabel(rv) : `${voiceLabel(rv)} · ${r.gender}`;
-    const act = isNarrator ? ''
-      : r.fixed
-        ? `<button class="act focusable" data-act="unpin" data-i="${i}" title="删除固定角色" aria-label="删除固定角色"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3l1 6-3 3h8l-3-3 1-6M12 12v8M4 4l16 16"/></svg></button>`
-        : `<button class="act focusable" data-act="pin" data-i="${i}" title="设为固定角色" aria-label="设为固定角色"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3l1 6-3 3h8l-3-3 1-6M12 12v8"/></svg></button>`;
-    return `<div class="tts-role ${reading?'reading':''} ${missing?'missing':''}" data-i="${i}" tabindex="0">
-      <span class="av"><span class="av-t">${escHtml(r.av)}</span><span class="av-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span></span>
-      <span class="nm">${hlName(r.n, k || '')}<i>${sub}</i></span>
-      ${reading ? `<span class="tag">${ttsPlaying?'正在读':'已暂停'}</span>` : ''}
-      ${act}
+    const reading = !missing && i === curR && ttsStarted;
+    const sub = isNarrator ? `${voiceLabel(rv)} · ${rv.d.split(' · ')[0]}` : `${voiceLabel(rv)} · ${r.gender}`;
+    const wave = reading ? '<span class="wave" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
+    const swap = `<button class="rswap focusable" data-act="swap" data-i="${i}" tabindex="-1">换音色</button>`;
+    const pin = isNarrator ? '' :
+      `<button class="rpin focusable ${r.fixed ? 'on' : ''}" data-act="${r.fixed ? 'unpin' : 'pin'}" data-i="${i}" title="${r.fixed ? '取消固定' : '设为固定'}" aria-label="${r.fixed ? '取消固定' : '设为固定'}" aria-pressed="${r.fixed}"><svg viewBox="0 0 24 24"><path d="M9 3.5h6l-.8 5.2 2.8 3.3H7l2.8-3.3L9 3.5z"/><path d="M12 12v8"/></svg></button>`;
+    return `<div class="tts-role ${reading ? 'reading' : ''} ${missing ? 'missing' : ''}" data-i="${i}" tabindex="0">
+      <span class="av">${escHtml(r.av)}</span>
+      <span class="nm"><b>${hlName(r.n, k || '')}${wave}</b><i>${escHtml(sub)}</i></span>
+      ${swap}${pin}
     </div>`;
   };
-  /* 固定组：本章出场的排最前（顺序同分析角色表），未出场的排最后并加小节分隔；临时组：顺序同分析角色表 */
   const fixed = ROLES.map((r,i)=>({r,i})).filter(x=>x.i>0 && x.r.fixed)
     .sort((a,b)=>(a.r.present===false)-(b.r.present===false) || a.i-b.i);
   const temp = ROLES.map((r,i)=>({r,i})).filter(x=>x.i>0 && !x.r.fixed && x.r.present !== false);
-  /* 一体化面板：组头（标题 + 计数胶囊 + 组内搜索）+ 固定高 176 的列表容器；搜索只筛本组、旁白不参与 */
-  const group = (kind, label, items, q) => {
+  const isMissing = x => x.r.present === false;
+  const group = (kind, label, note, items, q) => {
     const k = q.trim().toLowerCase();
     const matched = k ? items.filter(x => x.r.n.toLowerCase().includes(k)) : items;
     const count = k ? `${matched.length} / ${items.length}` : `${items.length}`;
-    const search = items.length
+    /* 角色少于 5 条时不显示组内搜索框 */
+    const search = items.length >= 5
       ? `<label class="searchbox tts-gsearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-rq="${kind}" type="text" placeholder="搜索角色" aria-label="搜索${label}" value="${escAttr(q)}">${q ? `<button class="clr focusable" data-rclear="${kind}" title="清空搜索" aria-label="清空搜索"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ''}</label>`
       : '';
     const emptyText = items.length
@@ -1672,33 +2079,37 @@ function renderTts(){
     if(!matched.length){
       body = `<div class="tts-gempty">${emptyText}</div>`;
     } else {
-      const isMissing = x => kind === 'fixed' && x.r.present === false;
-      const shown = matched.filter(x => !isMissing(x));
-      const hidden = matched.filter(isMissing);
+      const shown = kind === 'fixed' ? matched.filter(x => !isMissing(x)) : matched;
+      const hidden = kind === 'fixed' ? matched.filter(isMissing) : [];
       body = shown.map(x => row(x.i, false, k)).join('');
       if(hidden.length){
         body += `<div class="tts-subdiv">本章未出场 · ${hidden.length}</div>` + hidden.map(x => row(x.i, false, k)).join('');
       }
     }
+    /* 列表高度按未筛选前的整组行数自适应，上限 176（搜索时不跳动；空组只留一行说明） */
+    let h = 0;
+    if(items.length){
+      const missN = kind === 'fixed' ? items.filter(isMissing).length : 0;
+      h = Math.min(176, items.length * 44 + ((missN && missN < items.length) ? 24 : 0) + 8);
+    }
     return `<div class="tts-panel">
-      <div class="tts-panel-head"><span class="tts-panel-title">${label}</span><span class="tts-panel-count">${count}</span>${search}</div>
-      <div class="tts-panel-body" data-g="${kind}">${body}</div>
+      <div class="tts-panel-head"><span class="tts-panel-title">${label}</span><span class="tts-panel-count">${count}</span><span class="tts-panel-note">${note}</span>${search}</div>
+      <div class="tts-panel-body" data-g="${kind}"${h ? ` style="height:${h}px"` : ''}>${body}</div>
     </div>`;
   };
   if(!$('ttsHome').hidden){
-    $('ttsRoles').querySelectorAll('.tts-panel-body[data-g]').forEach(b => groupScroll[b.dataset.g] = b.scrollTop);
+    host.querySelectorAll('.tts-panel-body[data-g]').forEach(b => groupScroll[b.dataset.g] = b.scrollTop);
   }
-  let html = `<div class="tts-panel plain"><div class="tts-panel-head"><span class="tts-panel-title">旁白</span></div><div class="tts-panel-body plain">${row(0, true)}</div></div>`;
-  html += group('fixed', '固定角色', fixed, fixedQuery);
-  html += group('temp', '临时角色', temp, tempQuery);
-  $('ttsRoles').innerHTML = html;
-  /* 同一面板重画（暂停 / 下一句 / 固定操作 / 从子页返回）时恢复组内滚动位置 */
-  $('ttsRoles').querySelectorAll('.tts-panel-body[data-g]').forEach(b => {
-    b.scrollTop = groupScroll[b.dataset.g] || 0;
-  });
-  syncTtsViews();
+  let html = `<div class="tts-panel">
+    <div class="tts-panel-head"><span class="tts-panel-title">旁白</span><span class="tts-panel-note">主音色 · 跟随默认设置</span></div>
+    <div class="tts-panel-body plain">${row(0, true)}</div>
+  </div>`;
+  html += group('fixed', '固定角色', '最多 8 个', fixed, fixedQuery);
+  html += group('temp', '临时角色', '本页出场', temp, tempQuery);
+  host.innerHTML = html;
+  host.querySelectorAll('.tts-panel-body[data-g]').forEach(b => { b.scrollTop = groupScroll[b.dataset.g] || 0; });
 }
-/* 角色列表页 ↔ 音色选择子页互斥显示：选音色不再在固定 / 临时角色面板内就地展开，避免两层列表嵌套 */
+/* 角色列表页 ↔ 音色选择子页互斥显示 */
 function syncTtsViews(){
   const picking = openRole >= 0 && !!ROLES[openRole];
   $('ttsHome').hidden = picking;
@@ -1721,17 +2132,16 @@ function syncTtsViews(){
   paintPicker('vp', r.vid, voiceTier, voiceFilter);
   $('ttsPickNote').textContent = missing
     ? '该角色本章未出场：选定后只保存音色，下次出场时使用；Esc 返回角色列表。'
-    : '选定音色后自动返回角色列表，下一句起生效；试听会先停下正在进行的朗读；Esc 返回角色列表。';
+    : '选定音色后自动返回角色列表，下一句起生效；试听会先暂停正在进行的朗读；Esc 返回角色列表。';
 }
 function openRolePicker(i){
   if(!ROLES[i]) return;
   const body = document.querySelector('.drawer-body');
   ttsHomeScroll = body ? body.scrollTop : 0;
   openRole = i; voiceFilter = '';
-  /* 打开时默认停在当前音色所在档；没有当前音色时取设置里的当前档位 */
   voiceTier = tierOfVoice(voiceOf(ROLES[i].vid)).id;
   renderTts();
-  if(body) body.scrollTop = 0;   /* 子页从顶栏开始完整显示 */
+  if(body) body.scrollTop = 0;
   $('ttsPickBack').focus();
 }
 function closeRolePicker(){
@@ -1740,16 +2150,54 @@ function closeRolePicker(){
   openRole = -1; voiceFilter = '';
   renderTts();
   const body = document.querySelector('.drawer-body');
-  if(body) body.scrollTop = ttsHomeScroll;   /* 返回角色列表时恢复之前的抽屉位置 */
+  if(body) body.scrollTop = ttsHomeScroll;
   const row = $('ttsRoles').querySelector(`.tts-role[data-i="${prev}"]`);
   if(row) row.focus();
 }
 $('ttsPickBack').onclick = closeRolePicker;
+/* 试听独占播放器：正在朗读时先暂停（保留播放中面板），返回是否发生了暂停 */
+function pauseForAudition(){
+  if(ttsStarted && ttsPlaying){ ttsPlaying = false; renderTts(); return true; }
+  return false;
+}
 function ttsTogglePlay(){
-  ttsStopped = false; ttsPlaying = !ttsPlaying; renderTts();
+  if(ttsError || !ttsStarted) return;
+  ttsPlaying = !ttsPlaying;
+  renderTts();
   toast(ttsPlaying ? '朗读已继续' : '朗读已暂停');
 }
+function setTtsMode(v){
+  if(TTS_MODE === v){ syncSeg('ttsMode', v); return; }
+  TTS_MODE = v;
+  ttsStarted = false; ttsPlaying = false; ttsError = null;
+  $('ttsBtn').classList.remove('active');
+  syncSeg('ttsMode', v);
+  renderTts();
+  toast(v === 'cloud' ? '朗读方式：AI 分角色' : '朗读方式：系统朗读（离线）');
+}
+function startTts(){
+  if(TTS_MODE === 'cloud' && !aiConfigured()){
+    openDrawer('tts'); renderTts();
+    toast('请先完成朗读设置'); return;
+  }
+  ttsStarted = true; ttsPlaying = true; ttsError = null;
+  $('ttsBtn').classList.add('active');
+  renderTts();
+  openDrawer('tts');
+  toast(TTS_MODE === 'cloud' ? '朗读开始：AI 分角色 · 从当前页第一句' : '朗读开始：系统朗读（离线）· 从当前页第一句');
+}
+function stopTts(){
+  ttsStarted = false; ttsPlaying = false; ttsError = null;
+  $('ttsBtn').classList.remove('active');
+  renderTts();
+  toast('朗读已停止');
+}
 document.querySelector('.dpanel[data-panel="tts"]').addEventListener('click', e=>{
+  /* 未开始三态：去设置 / 开始朗读 / 切换朗读方式 */
+  if(e.target.closest('[data-go-service]')){ openVoiceSettings('service'); return; }
+  if(e.target.closest('[data-tts-start]')){ startTts(); return; }
+  if(e.target.closest('[data-tts-system]')){ setTtsMode('system'); return; }
+  if(e.target.closest('[data-tts-ai]')){ setTtsMode('cloud'); return; }
   const clr = e.target.closest('[data-rclear]');
   if(clr){
     const kind = clr.dataset.rclear;
@@ -1762,15 +2210,17 @@ document.querySelector('.dpanel[data-panel="tts"]').addEventListener('click', e=
   }
   const aud = e.target.closest('[data-aud]');
   if(aud){
-    const v = voiceOf(aud.dataset.aud);
-    // 试听独占播放器：正在朗读就先停下，别和正文叠在一起
+    const vid = aud.dataset.aud, v = voiceOf(vid);
+    const was = aud.classList.contains('playing');
     let note = '';
-    if(ttsPlaying && !ttsStopped){
-      ttsPlaying = false; ttsStopped = true; note = ' · 已停止朗读';
-      /* 子页内试听只改状态、不重画：返回或选定后 renderTts 统一刷新，避免音色列表跳回当前音色 */
-      if(!$('ttsHome').hidden) renderTts();
+    /* 试听独占播放器：正在朗读就先暂停（会重画列表，下面按 id 重新取按钮） */
+    if(!was && pauseForAudition()) note = ' · 已暂停朗读';
+    const btn = document.querySelector(`#ttsPick .vp-item[data-vi="${vid}"] .aud`);
+    if(btn){
+      btn.closest('.vp-list').querySelectorAll('[data-aud]').forEach(b=>{ b.classList.remove('playing'); b.textContent = '试听'; });
+      if(!was){ btn.classList.add('playing'); btn.textContent = '停止'; }
     }
-    toast(`试听：${v.n} · ${v.d}${note}`);
+    toast(was ? '已停止试听' : `试听：${v.n} · ${v.d}${note}`);
     return;
   }
   /* 档位筛选与「在全部档位里搜」只重画选择器，不动搜索框焦点 */
@@ -1800,6 +2250,7 @@ document.querySelector('.dpanel[data-panel="tts"]').addEventListener('click', e=
   const act = e.target.closest('[data-act]');
   if(act){
     const i = +act.dataset.i, r = ROLES[i];
+    if(act.dataset.act === 'swap'){ openRolePicker(i); return; }
     openRole = -1; voiceFilter = '';
     if(act.dataset.act === 'pin'){
       r.fixed = true; fixedQuery = ''; groupScroll.fixed = 0;   /* 清空固定组搜索词，保证刚固定的角色可见 */
@@ -1810,7 +2261,7 @@ document.querySelector('.dpanel[data-panel="tts"]').addEventListener('click', e=
       if(r.present === false) ROLES.splice(i, 1);
       else { tempQuery = ''; groupScroll.temp = 0; }   /* 落入临时组：清空临时组搜索词，保证可见 */
       renderTts();
-      toast(`已删除固定角色：${r.n}`);
+      toast(`已取消固定：${r.n}`);
     }
     return;
   }
@@ -1851,7 +2302,7 @@ $('ttsRoles').addEventListener('keydown', e=>{
   renderTts();
   document.querySelector(`[data-rq="${kind}"]`)?.focus();
 });
-/* ---- 设置 · 朗读的默认音色：三行「当前音色」，点行展开同一个音色选择器（规范 v2.6 §3.9 / §3.11） ---- */
+/* ---- 设置 · 朗读设置 › 默认音色：手风琴音色槽（决策 3·A；规范 v2.6 §3.9 / §3.11） ---- */
 /* 每平台一套默认三项（旁白 / 男声 / 女声），互不覆盖；豆包默认 擎苍 / 悬疑解说 / 温柔淑女（v2.8） */
 const DEF_SLOTS_BY_PLATFORM = {
   tencent: ['旁白','男声','女声'].map((label,i)=>({label, vid: TIERS[0].presets[i]})),
@@ -1861,23 +2312,33 @@ const curSlots = () => DEF_SLOTS_BY_PLATFORM[TTS_PLATFORM];
 let openSlot = -1, slotFilter = '', slotTier = 'super2';
 
 function slotPickerHtml(){
-  return pickerHtml('sd', 'margin:2px 0 6px 8px');
+  return pickerHtml('sd', {chips:false});
 }
 function renderSlotList(){
   if(openSlot < 0) return;
   paintPicker('sd', curSlots()[openSlot].vid, slotTier, slotFilter);
 }
+/* 手风琴槽：一次只展开一个；展开时抽屉外层由 CSS 隐藏缓存块并显示折叠说明，画面只留列表内一根滚动条 */
 function renderDefVoices(){
   const host = $('defVoiceList'); if(!host) return;
   const slots = curSlots(), usable = dbCatalogUsable();   /* 豆包目录为空 / 未获取：三行「未选择」且不可展开 */
+  if(!usable) openSlot = -1;
+  host.dataset.anyOpen = openSlot >= 0 ? '1' : '0';
+  const pane = host.closest('.vtab-pane');
+  if(pane) pane.dataset.anyOpen = host.dataset.anyOpen;   /* 联动隐藏缓存块与折叠说明 */
+  const dbody = document.querySelector('.drawer-body');
+  if(dbody) dbody.classList.toggle('slot-open', openSlot >= 0);
   host.innerHTML = slots.map((s,i)=>{
     const v = voiceOf(s.vid), dis = !usable;
-    const open = !dis && i===openSlot;
-    return `<div class="tts-role def-slot ${open?'on':''} ${dis?'disabled':''}" data-slot="${i}">
-      <span class="av">${s.label[0]}</span>
-      <span class="nm">${s.label}<i>${dis ? '未选择' : voiceLabel(v)}</i></span>
-      ${dis ? '' : `<svg class="chev ${open?'dn':''}" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg>`}
-    </div>` + (open ? slotPickerHtml() : '');
+    const open = !dis && i === openSlot;
+    return `<div class="slot ${open?'is-open':''}" data-slot="${i}"${dis?' data-disabled="1"':''}>
+      <button class="slot-head" type="button" data-slot-head="${i}" aria-expanded="${open}"${dis?' aria-disabled="true"':''}>
+        <span class="slot-name">${s.label}</span>
+        <span class="slot-cur">${dis ? '未选择' : voiceLabel(v)}</span>
+        <svg class="slot-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+      </button>
+      <div class="slot-body">${open ? slotPickerHtml() + `<div class="slot-foot">已选 ${escHtml(dis ? '未选择' : voiceLabel(v))} · 点击任意一行即可切换</div>` : ''}</div>
+    </div>`;
   }).join('');
   const si = $('sdSearch');
   if(si){
@@ -1886,120 +2347,128 @@ function renderDefVoices(){
     renderSlotList();
   }
 }
+/* 音色选择器（朗读页签子页与设置里的手风琴槽共用）：Esc 清空搜索 / 关闭槽位 */
+$('defVoiceList').addEventListener('keydown', e=>{
+  if(e.key !== 'Escape') return;
+  const si = e.target.closest('#sdSearch');
+  if(!si) return;
+  e.preventDefault(); e.stopPropagation();
+  if(si.value){ slotFilter = ''; renderDefVoices(); const again = $('sdSearch'); if(again) again.focus(); }
+  else { openSlot = -1; renderDefVoices(); }
+});
 $('defVoiceList').addEventListener('click', e=>{
   const aud = e.target.closest('[data-aud]');
   if(aud){
-    const v = voiceOf(aud.dataset.aud);
-    // 试听独占播放器：正在朗读就先停下（与朗读页签同一条规则）
+    const vid = aud.dataset.aud, v = voiceOf(vid);
+    const was = aud.classList.contains('playing');
     let note = '';
-    if(ttsPlaying && !ttsStopped){ ttsPlaying = false; ttsStopped = true; renderTts(); note = ' · 已停止朗读'; }
-    toast(`试听：${v.n} · ${v.d}${note}`);
-    return;
-  }
-  const chip = e.target.closest('[data-vt]');
-  if(chip){
-    slotTier = chip.dataset.vt;
-    paintPicker('sd', curSlots()[openSlot].vid, slotTier, slotFilter);
-    return;
-  }
-  if(e.target.closest('[data-vall]')){
-    slotTier = 'all';
-    paintPicker('sd', curSlots()[openSlot].vid, slotTier, slotFilter);
+    /* 试听独占播放器：正在朗读就先暂停（与朗读页签同一条规则） */
+    if(!was && pauseForAudition()) note = ' · 已暂停朗读';
+    const btn = document.querySelector(`#defVoiceList .vp-item[data-vi="${vid}"] .aud`);
+    if(btn){
+      btn.closest('.vp-list').querySelectorAll('[data-aud]').forEach(b=>{ b.classList.remove('playing'); b.textContent = '试听'; });
+      if(!was){ btn.classList.add('playing'); btn.textContent = '停止'; }
+    }
+    toast(was ? '已停止试听' : `试听：${v.n} · ${v.d}${note}`);
     return;
   }
   const item = e.target.closest('.vp-item');
-  if(item){
+  if(item && openSlot >= 0){
     const slot = curSlots()[openSlot], label = slot.label;
-    slot.vid = item.dataset.vi; openSlot = -1; slotFilter = '';
-    renderDefVoices(); toast(`${label}默认音色：${voiceLabel(voiceOf(slot.vid))}`);
+    if(item.dataset.vi === slot.vid) return;
+    slot.vid = item.dataset.vi;
+    renderDefVoices();
+    toast(`${label}默认音色：${voiceLabel(voiceOf(slot.vid))}`);
     return;
   }
-  const row = e.target.closest('[data-slot]');
-  if(row){
-    if(row.classList.contains('disabled')) return;   /* 目录为空 / 未获取：不可展开 */
-    const i = +row.dataset.slot;
-    openSlot = openSlot===i ? -1 : i; slotFilter = '';
+  const head = e.target.closest('[data-slot-head]');
+  if(head){
+    const slotEl = head.closest('.slot');
+    if(slotEl && slotEl.dataset.disabled === '1') return;   /* 目录为空 / 未获取：不可展开 */
+    const i = +head.dataset.slotHead;
+    openSlot = openSlot === i ? -1 : i; slotFilter = '';
     /* 打开时默认停在当前音色所在档（豆包单档固定 d30） */
     if(openSlot >= 0) slotTier = tierOfVoice(voiceOf(curSlots()[i].vid)).id;
     renderDefVoices();
+    /* 展开后把该槽位滚进视口（只滚外层抽屉，列表保持当前滚动） */
+    const opened = $('defVoiceList').querySelector('.slot.is-open');
+    if(opened) requestAnimationFrame(()=>opened.scrollIntoView({ block:'nearest' }));
   }
 });
 
-$('ttsPlay').onclick = ()=>{ if(ttsDemo==='normal') ttsTogglePlay(); };
+$('ttsPlay').onclick = ttsTogglePlay;
 $('ttsPrev').onclick = ()=>{
-  if(segIdx>0){ segIdx--; ttsStopped=false; ttsPlaying=true; renderTts(); }
+  if(segIdx>0){ segIdx--; ttsError = null; ttsPlaying = true; renderTts(); }
   else toast('已是本段第一句');
 };
 $('ttsNext').onclick = ()=>{
-  if(segIdx<SEGS.length-1){ segIdx++; ttsStopped=false; ttsPlaying=true; renderTts(); }
+  if(segIdx<SEGS.length-1){ segIdx++; ttsError = null; ttsPlaying = true; renderTts(); }
   else toast('已读到本章末尾（原型仅演示 4 段）');
 };
-$('ttsStop').onclick = ()=>{ ttsStopped=true; ttsPlaying=false; renderTts(); toast('朗读已停止，角色与音色保留'); };
+$('ttsStop').onclick = stopTts;
 
-/* 语速：朗读页签与设置 · 朗读两处同源 */
+/* 语速：朗读页签与设置 · 朗读两处同源；范围为 -10 ~ +10，正数带 + 号 */
+const fmtSpeed = v => v > 0 ? '+' + v : String(v);
 function syncSpeed(v){
-  $('ttsSpeed').value = v; $('ttsSpeedV').textContent = v;
-  $('ttsRate').value = v;  $('ttsRateV').textContent = v;
+  $('ttsSpeed').value = v; $('ttsSpeedV').textContent = fmtSpeed(v); paintRange($('ttsSpeed'));
+  $('ttsRate').value = v;  $('ttsRateV').textContent = fmtSpeed(v);  paintRange($('ttsRate'));
 }
 $('ttsSpeed').addEventListener('input', e=>syncSpeed(+e.target.value));
 $('ttsRate').addEventListener('input', e=>syncSpeed(+e.target.value));
 
-/* 状态演示：播放中 / 未配置密钥 / 豆包音色列表未获取（v2.8）/ 错误（规范 §3.8 状态表） */
-const TTS_STATES = ['normal','nokey','nocat','error'];
+/* 状态演示（规范 §3.8 状态表）：就绪 / 系统朗读 / 未配置（配置清单）/ 播放中 / 已暂停 / 额度用尽 */
+const TTS_STATES = ['ready','system','unconfigured','playing','paused','quota'];
+const TTS_STATE_NAME = {
+  ready:'就绪 · 未开始', system:'系统朗读 · 未开始', unconfigured:'未配置 · 配置清单',
+  playing:'播放中', paused:'已暂停', quota:'额度用尽',
+};
 function setTtsDemo(mode){
-  ttsDemo = mode;
-  const notice = $('ttsNotice'), ctrl = $('ttsCtrl');
-  notice.hidden = true; ctrl.classList.remove('disabled'); $('ttsCard').hidden = false;
-  $('ttsNoticeBtnAlt').hidden = true;
-  if(mode==='nokey'){
-    notice.className = 'tts-notice'; notice.hidden = false;
-    $('ttsNoticeText').textContent = 'AI 分角色朗读需要先填写密钥';
-    $('ttsNoticeBtn').textContent = '打开设置';
-    ctrl.classList.add('disabled'); $('ttsCard').hidden = true;
-    $('ttsState').textContent = '未配置密钥';
-  }else if(mode==='nocat'){
-    /* v2.8：豆包目录为空 / 未获取时提示条常驻，点开始朗读不发出任何请求 */
-    notice.className = 'tts-notice'; notice.hidden = false;
-    $('ttsNoticeText').textContent = '音色列表未获取：请先到「设置 · 朗读 › 在线服务」填写火山引擎 AccessKey 与 SecretKey 并刷新音色列表。';
-    $('ttsNoticeBtn').textContent = '打开设置';
-    ctrl.classList.add('disabled'); $('ttsCard').hidden = true;
-    $('ttsState').textContent = '未获取音色列表';
-  }else if(mode==='error'){
-    notice.className = 'tts-notice err'; notice.hidden = false;
-    /* 额度类错误点名档位，引导去设置换一档（v2.6 §3.11 C） */
-    $('ttsNoticeText').textContent = `「${tierOf(CUR_TIER).name}」档的额度用完了（免费额度或资源包）。可在「设置 · 朗读 › 音色档位」换一档，或到腾讯云控制台续购。`;
-    $('ttsNoticeBtn').textContent = '重试';
-    $('ttsNoticeBtnAlt').hidden = false;
-    ctrl.classList.add('disabled');
-    $('ttsState').textContent = '合成失败';
-  }else{
-    renderTts();
+  /* 未配置态用「豆包 · 音色目录未获取」演示；其余状态回到腾讯云（已配置） */
+  const platform = mode === 'unconfigured' ? 'doubao' : 'tencent';
+  if(TTS_PLATFORM !== platform || mode === 'unconfigured'){
+    TTS_PLATFORM = platform;
+    if(mode === 'unconfigured') CAT_STATE = 'unfetched';
+    syncSeg('ttsPlatform', platform);
+    openSlot = -1; slotFilter = ''; openRole = -1; voiceFilter = ''; fixedQuery = ''; tempQuery = '';
+    applyPlatformUI();
   }
+  TTS_MODE = mode === 'system' ? 'system' : 'cloud';
+  syncSeg('ttsMode', TTS_MODE);
+  ttsStarted = ['playing','paused','quota'].includes(mode);
+  ttsPlaying = mode === 'playing';
+  ttsError = mode === 'quota' ? 'quota' : null;
+  $('ttsBtn').classList.toggle('active', ttsStarted);
+  if(mode === 'playing') openDrawer('tts');
+  renderTts();
 }
 $('ttsDemo').onclick = ()=>{
-  const next = TTS_STATES[(TTS_STATES.indexOf(ttsDemo)+1) % TTS_STATES.length];
+  const cur = ttsStarted
+    ? (ttsError ? 'quota' : (ttsPlaying ? 'playing' : 'paused'))
+    : (TTS_MODE === 'system' ? 'system' : (ttsPhase() === 'unconfigured' ? 'unconfigured' : 'ready'));
+  const next = TTS_STATES[(TTS_STATES.indexOf(cur) + 1) % TTS_STATES.length];
   setTtsDemo(next);
-  toast({normal:'已切回播放中', nokey:'演示：未配置密钥', nocat:'演示：豆包音色列表未获取', error:'演示：额度用尽'}[next]);
+  toast('演示：' + TTS_STATE_NAME[next]);
 };
-$('ttsNoticeBtn').onclick = ()=>{
-  if(ttsDemo==='nokey'){ openDrawer('set'); openSub('voice'); toast('请在「在线服务」填写密钥'); }
-  else if(ttsDemo==='nocat'){ openDrawer('set'); openSub('voice'); toast('请在「在线服务」刷新音色列表'); }
-  else if(ttsDemo==='error'){ setTtsDemo('normal'); toast('已重试 · 继续朗读第 ' + (segIdx+1) + ' 段'); }
+/* 合成失败条：重试 / 换一档 */
+$('ttsRetryBtn').onclick = ()=>{
+  ttsError = null; ttsPlaying = true; renderTts();
+  toast('已重试 · 继续朗读第 ' + (segIdx+1) + ' 段');
 };
-$('ttsNoticeBtnAlt').onclick = ()=>{
-  if(ttsDemo==='error'){ openDrawer('set'); openSub('voice'); toast('在「音色档位」换一档，下一次朗读按新档计费'); }
+$('ttsTierBtn').onclick = ()=>{
+  openVoiceSettings('voices');
+  toast('在「音色与缓存」换一档，下一次朗读按新档计费');
 };
 
 /* ---- 设置 · 朗读 › 音色档位（规范 v2.6 §3.11 A；v2.8 豆包单档只留说明行） ---- */
 function refreshTierDesc(){
   if(isDoubao()){
     $('tierDesc').textContent = dbCatalogUsable()
-      ? `${DOUBAO_TIER.total} 个音色 · ${DOUBAO_TIER.price}（30 万字的书约 ${DOUBAO_TIER.book} 元）· ${DOUBAO_TIER.desc}`
+      ? `${DOUBAO_TIER.name} · ${DOUBAO_TIER.total} 个音色 · ${DOUBAO_TIER.price}（30 万字的书约 ${DOUBAO_TIER.book} 元）· ${DOUBAO_TIER.desc}`
       : `未获取音色列表 · ${DOUBAO_TIER.price}（30 万字的书约 ${DOUBAO_TIER.book} 元）· ${DOUBAO_TIER.desc}`;
     return;
   }
   const t = tierOf(CUR_TIER);
-  $('tierDesc').textContent = `${voicesIn(t.id).length} 个音色 · ${t.price}（30 万字的书约 ${t.book} 元）· ${t.desc}`;
+  $('tierDesc').textContent = `腾讯云 · ${t.name} · ${voicesIn(t.id).length} 个音色 · ${t.price}（30 万字的书约 ${t.book} 元）· ${t.desc}`;
 }
 segSet('ttsTier', v=>{
   if(v === CUR_TIER) return;
@@ -2016,7 +2485,7 @@ segSet('ttsTier', v=>{
   openSlot = -1; slotFilter = ''; openRole = -1; voiceFilter = ''; fixedQuery = ''; tempQuery = '';
   groupScroll = {fixed:0, temp:0};
   renderDefVoices(); renderTts();
-  /* 不打断正在进行的朗读（不动 ttsPlaying / ttsStopped） */
+  /* 不打断正在进行的朗读（不动 ttsStarted / ttsPlaying） */
   toast(kept === 0
     ? `音色档位：${newT.name} · 默认音色换成 ${newT.presets.map(id=>voiceOf(id).n).join(' / ')}`
     : `音色档位：${newT.name} · 已手动改过的默认音色保留`);
@@ -2037,9 +2506,9 @@ const CAT_NAME = {unfetched:'未填 AccessKey / SecretKey', loading:'拉取中�
 
 function refreshDefNote(){
   $('defVoiceNote').textContent = !isDoubao()
-    ? '当前档位的默认音色；没有单独指定音色的角色按性别与年龄套用。点一行展开，可搜索、试听，也可以选用其他档位的音色。'
+    ? '当前档位的默认音色；没有单独指定音色的角色按性别与年龄套用。点标题展开，可搜索、试听，也可以选用其他档位的音色。'
     : dbCatalogUsable()
-      ? '当前平台的默认音色；没有单独指定音色的角色按性别与年龄套用。点一行展开，可搜索、试听。'
+      ? '当前平台的默认音色；没有单独指定音色的角色按性别与年龄套用。点标题展开，可搜索、试听。'
       : CAT_STATE === 'empty'
         ? '音色列表为空：没有符合筛选条件的音色，可在「在线服务」点「刷新」重试。'
         : '音色列表未获取：填写 AccessKey 与 SecretKey 并保存后会自动拉取。';
@@ -2064,8 +2533,10 @@ function applyPlatformUI(){
     ? '单档 3.0 音色，运行时从官方接口拉取音色目录；按输入字符计费。'
     : '四档音色，按档位计价；需要腾讯云语音合成密钥。';
   $('credTencent').hidden = db; $('credDoubao').hidden = !db;
-  $('ttsTier').style.display = db ? 'none' : '';
-  $('ttsBadge').textContent = `${PLATFORMS[TTS_PLATFORM].badge} · 24k`;
+  const tierSeg = $('ttsTier');
+  if(tierSeg) tierSeg.style.display = db ? 'none' : '';
+  const badge = $('ttsBadge');
+  if(badge) badge.textContent = `${PLATFORMS[TTS_PLATFORM].badge} · 24k`;
   applyRolePlatform();
   renderCatalog();
   renderTts();
@@ -2081,6 +2552,12 @@ segSet('ttsPlatform', v=>{
 /* 保存在线服务：豆包首次保存（未填 AK/SK → 已填）后自动拉取目录，演示 loading → 已获取 */
 $('saveOnline').onclick = ()=>{
   toast('在线朗读设置已保存');
+  /* 空值只写「未填写」，保存后回显末 4 位掩码（决策 4·B 文案修正） */
+  if(isDoubao()){
+    [['dbApiVal','已保存 · ****7c3e'],['dbAkVal','已保存 · ****4b21'],['dbSkVal','已保存 · ****9f0d']].forEach(([id, txt])=>{
+      const el = $(id); if(el && el.textContent.trim() === '未填写') el.textContent = txt;
+    });
+  }
   if(isDoubao() && CAT_STATE === 'unfetched'){
     CAT_STATE = 'loading'; renderCatalog();
     clearTimeout(CAT_TIMER);
@@ -2103,7 +2580,7 @@ $('catDemo').onclick = ()=>{
 };
 
 /* ---- 设置 · 朗读（规范 v2.4 §3.9） ---- */
-segSet('ttsMode', v=>{ TTS_MODE = v; toast(v==='cloud' ? '朗读方式：AI 分角色' : '朗读方式：系统朗读（离线）'); });
+segSet('ttsMode', v=>setTtsMode(v));
 const AI_PRESETS = {
   hunyuan:  {name:'混元',     base:'https://api.hunyuan.cloud.tencent.com/v1', model:'hunyuan-lite'},
   deepseek: {name:'DeepSeek', base:'https://api.deepseek.com/v1',               model:'deepseek-chat'},
@@ -2143,18 +2620,59 @@ $('tapReset').onclick = ()=>{ TAPZ = [...TAP_DEFAULT]; renderTapGrid(); toast('�
 
 /* ---- 二级面板导航 ---- */
 let curSub = null;
-function openSub(id){
+/* 朗读设置二级页签（决策 4·B）：语音服务 / 音色与缓存；页头固定，切换不改位置 */
+function setVoiceTab(tab){
+  tab = tab === 'voices' ? 'voices' : 'service';
+  /* 切离「音色与缓存」时收起已展开的音色槽 */
+  if(tab !== 'voices' && openSlot >= 0){ openSlot = -1; slotFilter = ''; renderDefVoices(); }
+  $('voiceTabs').querySelectorAll('[data-vtab]').forEach(b=>b.classList.toggle('on', b.dataset.vtab === tab));
+  document.querySelectorAll('#sub-voice .vtab-pane').forEach(p=>{ p.hidden = p.dataset.vpane !== tab; });
+}
+/* 排版二级页签（v3.0）：正文（文字 / 段落）· 页面（页眉 / 页脚 / 正文边距）；纸面预览固定在页签上方 */
+function setTypoTab(tab){
+  tab = tab === 'page' ? 'page' : 'text';
+  $('typoTabs').querySelectorAll('[data-ttab]').forEach(b=>b.classList.toggle('on', b.dataset.ttab === tab));
+  document.querySelectorAll('#sub-typo .t-pane').forEach(p=>{ p.hidden = p.dataset.tpane !== tab; });
+  renderTypoPreview();
+}
+function openSub(id, opt){
+  if(curSub === 'voice' && id !== 'voice' && openSlot >= 0){ openSlot = -1; slotFilter = ''; renderDefVoices(); }
+  if(curSub && curSub !== id) $('sub-'+curSub).hidden = true;
   curSub = id;
   $('setHome').hidden = true;
   $('sub-'+id).hidden = false;
-  document.querySelector('.drawer-body').scrollTop = 0;
+  if(id === 'voice') setVoiceTab(opt && opt.tab);
+  if(id === 'typo'){ setTypoTab(opt && opt.tab); renderTypoPreview(); }
+  const body = document.querySelector('.drawer-body');
+  if(body) body.scrollTop = 0;
 }
 function closeSub(){
   if(!curSub) return;
+  if(curSub === 'voice' && openSlot >= 0){ openSlot = -1; slotFilter = ''; renderDefVoices(); }
   $('sub-'+curSub).hidden = true;
   $('setHome').hidden = false;
   curSub = null;
+  const dbody = document.querySelector('.drawer-body');
+  if(dbody){ dbody.classList.remove('slot-open'); dbody.scrollTop = 0; }
 }
+/* 从朗读页签「去完成设置 / 换一档」直达：打开设置抽屉并进入对应二级页签 */
+function openVoiceSettings(tab){
+  openDrawer('set');
+  openSub('voice', { tab: tab === 'voices' ? 'voices' : 'service' });
+}
+$('voiceTabs').addEventListener('click', e=>{
+  const b = e.target.closest('[data-vtab]'); if(!b) return;
+  setVoiceTab(b.dataset.vtab);
+  const body = document.querySelector('.drawer-body');
+  if(body) body.scrollTop = 0;
+});
+$('typoTabs').addEventListener('click', e=>{
+  const b = e.target.closest('[data-ttab]'); if(!b) return;
+  if(b.classList.contains('on')) return;
+  setTypoTab(b.dataset.ttab);
+  const body = document.querySelector('.drawer-body');
+  if(body) body.scrollTop = 0;
+});
 document.querySelectorAll('.set-link').forEach(b=>b.onclick=()=>openSub(b.dataset.sub));
 document.querySelectorAll('[data-back]').forEach(b=>b.onclick=closeSub);
 
@@ -2173,38 +2691,54 @@ $('confirmCancel').onclick = closeConfirm;
 $('confirmMask').addEventListener('click', e=>{ if(e.target === $('confirmMask')) closeConfirm(); });
 
 /* ---- 排版重置（二次确认后恢复初始状态） ---- */
-function syncRange(id, v, fmt){ $(id).value = v; $(id+'V').textContent = fmt ? fmt(v) : v; }
+function syncRange(id, v, fmt){ if(!$(id)) return; $(id).value = v; $(id+'V').textContent = fmt ? fmt(v) : v; paintRange($(id)); }
 function syncSeg(id, v){ $(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v === String(v))); }
 function syncTypoUI(){
-  syncSeg('thContent', TYPO.headContent); $('thCustomRow').hidden = TYPO.headContent!=='custom'; $('thCustom').value = TYPO.headCustom;
+  /* 页眉 */
+  $('thGroup').classList.toggle('is-off', !TYPO.headShow);
+  $('thShow').classList.toggle('on', TYPO.headShow); $('thShow').setAttribute('aria-pressed', String(TYPO.headShow));
+  syncSeg('thContent', TYPO.headContent); $('thCustomRow').hidden = TYPO.headContent!=='custom' || !TYPO.headShow; $('thCustom').value = TYPO.headCustom;
   syncSeg('thAlign', TYPO.headAlign);
-  syncRange('thMt', TYPO.headMt); syncRange('thMb', TYPO.headMb);
-  syncSeg('tfContent', TYPO.footContent); $('tfCustomRow').hidden = TYPO.footContent!=='custom'; $('tfCustom').value = TYPO.footCustom;
-  syncSeg('tfAlign', TYPO.footAlign);
-  syncRange('tfMt', TYPO.footMt); syncRange('tfMb', TYPO.footMb);
+  syncRange('thMt', TYPO.headMt, FMT_PX); syncRange('thMb', TYPO.headMb, FMT_PX);
   syncSeg('phSizeSeg', TYPO.hfSize);
-  $('hdToggle').classList.toggle('on', TYPO.headDiv);
-  $('fdToggle').classList.toggle('on', TYPO.footDiv);
-  syncRange('hdLen', TYPO.headLen, v=>v+'%');
-  syncRange('hdMl', TYPO.headMl); syncRange('hdMr', TYPO.headMr);
-  syncRange('fdLen', TYPO.footLen, v=>v+'%');
-  syncRange('fdMl', TYPO.footMl); syncRange('fdMr', TYPO.footMr);
-  syncRange('bodyMt', TYPO.bodyMt); syncRange('bodyMb', TYPO.bodyMb);
-  syncRange('bodyMl', TYPO.bodyMl); syncRange('bodyMr', TYPO.bodyMr);
-  syncSeg('lhSeg2', TYPO.lh);
-  $('indToggle').classList.toggle('on', TYPO.indent > 0);
-  syncRange('lsRange', Math.round(TYPO.ls*100), v=>(v/100).toFixed(2));
-  syncRange('psRange', Math.round(TYPO.ps*100), v=>(v/100).toFixed(2));
+  /* 页脚 */
+  $('tfGroup').classList.toggle('is-off', !TYPO.footShow);
+  $('tfShow').classList.toggle('on', TYPO.footShow); $('tfShow').setAttribute('aria-pressed', String(TYPO.footShow));
+  syncSeg('tfContent', TYPO.footContent); $('tfCustomRow').hidden = TYPO.footContent!=='custom' || !TYPO.footShow; $('tfCustom').value = TYPO.footCustom;
+  syncSeg('tfAlign', TYPO.footAlign);
+  syncRange('tfMt', TYPO.footMt, FMT_PX); syncRange('tfMb', TYPO.footMb, FMT_PX);
+  /* 分隔线 */
+  $('hdGroup').classList.toggle('is-off', !TYPO.headDiv);
+  $('hdToggle').classList.toggle('on', TYPO.headDiv); $('hdToggle').setAttribute('aria-pressed', String(TYPO.headDiv));
+  $('fdGroup').classList.toggle('is-off', !TYPO.footDiv);
+  $('fdToggle').classList.toggle('on', TYPO.footDiv); $('fdToggle').setAttribute('aria-pressed', String(TYPO.footDiv));
+  syncRange('hdLen', TYPO.headLen, FMT_PCT);
+  syncRange('hdMl', TYPO.headMl, FMT_PX); syncRange('hdMr', TYPO.headMr, FMT_PX);
+  syncRange('fdLen', TYPO.footLen, FMT_PCT);
+  syncRange('fdMl', TYPO.footMl, FMT_PX); syncRange('fdMr', TYPO.footMr, FMT_PX);
+  /* 正文 */
+  syncRange('bodyMt', TYPO.bodyMt, FMT_PX); syncRange('bodyMb', TYPO.bodyMb, FMT_PX);
+  syncRange('bodyMl', TYPO.bodyMl, FMT_PX); syncRange('bodyMr', TYPO.bodyMr, FMT_PX);
+  syncSeg('lhSeg2', TYPO.lh.toFixed(1));
+  $('indToggle').classList.toggle('on', TYPO.indent > 0); $('indToggle').setAttribute('aria-pressed', String(TYPO.indent > 0));
+  syncRange('lsRange', Math.round(TYPO.ls*100), FMT_EM);
+  syncRange('psRange', Math.round(TYPO.ps*100), FMT_EM);
   syncSeg('wSeg', TYPO.weight);
+  /* 设置首页 · 常用 + 排版 · 正文（字号同源） */
+  $('setFont').value = S.fontSize; paintRange($('setFont')); $('setFontVal').textContent = S.fontSize + ' px';
+  $('tySize').value = S.fontSize; paintRange($('tySize')); $('tySizeV').textContent = S.fontSize + ' px';
+  $('setLh').value = Math.round(TYPO.lh * 10); paintRange($('setLh')); $('setLhVal').textContent = TYPO.lh.toFixed(1) + ' 倍';
 }
 function resetTypo(){
   Object.assign(TYPO, JSON.parse(JSON.stringify(TYPO_DEFAULT)));
+  S.fontSize = 19;   /* 字号滑杆在「正文」页签里，与设置首页「常用」同源，一并回默认 */
   fontIdx = 0;
   document.documentElement.style.setProperty('--read-ff', FONTS[0].v);
+  document.documentElement.style.setProperty('--read-size', S.fontSize + 'px');
   renderFonts(); syncTypoUI(); applyTypo(); renderPage(S.page);
 }
 $('resetTypoBtn').onclick = ()=>askConfirm('恢复默认排版？',
-  '页眉页脚、分隔线、正文边距、字体与间距的全部排版设置将恢复初始状态。',
+  '字号、行距、正文字体、段落间距，以及页眉页脚、分隔线与正文边距将恢复初始状态。',
   '恢复默认', ()=>{ resetTypo(); toast('排版已恢复默认'); });
 
 /* ================= 翻页 ================= */
@@ -2382,24 +2916,23 @@ $('themeBtn2').onclick = ()=>setTheme((S.theme+1)%THEMES.length);
 function setFont(px){
   S.fontSize = Math.max(14, Math.min(26, px));
   document.documentElement.style.setProperty('--read-size', S.fontSize+'px');
-  $('setFont').value = S.fontSize; $('setFontVal').textContent = S.fontSize;
-  applyTypo(); /* 72em 上限随字号换算，需重算 --col-cap */
+  $('setFont').value = S.fontSize; paintRange($('setFont'));
+  $('setFontVal').textContent = S.fontSize + ' px';
+  /* 排版 · 正文页签里的字号滑杆与「常用」同源 */
+  const ts = $('tySize');
+  if(ts){ ts.value = S.fontSize; paintRange(ts); $('tySizeV').textContent = S.fontSize + ' px'; }
+  applyTypo(); /* 72em 上限随字号换算，需重算 --col-cap；纸面预览同步 */
 }
 $('fontPlus').onclick = ()=>setFont(S.fontSize+1);
 $('fontMinus').onclick = ()=>setFont(S.fontSize-1);
 $('setFont').addEventListener('input', e=>setFont(+e.target.value));
+$('tySize').addEventListener('input', e=>setFont(+e.target.value));
 
 /* ================= TTS / 其余 ================= */
-let tts = false;
+/* 顶栏朗读按钮：已开始则停止；未开始则走与朗读页签相同的开始流程（未配置时先引导去设置） */
 $('ttsBtn').onclick = function(){
-  tts = !tts; this.classList.toggle('active', tts);
-  if(TTS_MODE === 'cloud'){
-    openDrawer('tts');
-    ttsStopped = false; ttsPlaying = tts; renderTts();
-    toast(tts ? '朗读开始：AI 分角色 · 从当前页第一句' : '朗读已停止');
-  } else {
-    toast(tts ? '朗读开始：系统朗读（离线）· 从当前页第一句' : '朗读已停止');
-  }
+  if(ttsStarted) stopTts();
+  else startTts();
 };
 
 /* 选中文字 → 右键「从这里开始听」（规范 v2.5 §3.10）。
@@ -2426,7 +2959,10 @@ $('selSpeak').onclick = function(){
   window.getSelection()?.removeAllRanges();
   if(!text) return;
   const head = text.length > 12 ? text.slice(0,12) + '…' : text;
-  tts = true; $('ttsBtn').classList.add('active');
+  if(TTS_MODE === 'cloud' && !aiConfigured()){ openDrawer('tts'); renderTts(); toast('请先完成朗读设置'); return; }
+  ttsStarted = true; ttsPlaying = true; ttsError = null;
+  $('ttsBtn').classList.add('active');
+  renderTts();
   toast(`从选中处开始朗读：「${head}」`);
 };
 document.addEventListener('mousedown', e=>{
@@ -2451,7 +2987,7 @@ document.addEventListener('keydown', e=>{
     const typing = /INPUT|TEXTAREA/.test((document.activeElement||{}).tagName || '');
     if(e.key===' ' && !typing){
       e.preventDefault();
-      if(activeTab==='tts' && ttsDemo==='normal') ttsTogglePlay();
+      if(activeTab==='tts' && ttsPhase()==='playing'){ if(openRole >= 0) closeRolePicker(); else ttsTogglePlay(); }
     }
     return;
   }
@@ -2463,6 +2999,7 @@ document.addEventListener('keydown', e=>{
   else if(e.key==='Escape'){
     if($('confirmMask').classList.contains('on')) closeConfirm();
     else if(openRole>=0){ closeRolePicker(); }
+    else if(curSub === 'voice' && openSlot >= 0){ openSlot = -1; slotFilter = ''; renderDefVoices(); }
     else if(curSub) closeSub();
     else if(drawerOpen) closeDrawer();
     else backToShelf();
@@ -2474,8 +3011,9 @@ document.addEventListener('keydown', e=>{
 /* ================= 初始化 ================= */
 renderShelf(); renderSwatches(); setTheme(0, true);
 document.documentElement.style.setProperty('--read-size','19px');
-applyTypo();
+applyTypo(); syncTypoUI();
 renderFonts(); renderTapGrid(); renderTts(); renderDefVoices(); refreshTierDesc(); syncSpeed(0);
+document.querySelectorAll('input.rng').forEach(paintRange);
 </script>
 </body>
 </html>
