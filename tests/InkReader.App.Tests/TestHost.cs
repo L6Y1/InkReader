@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
+using InkReader.Core.Settings;
 using InkReader.Data.Services;
 
 namespace InkReader.App.Tests;
@@ -77,7 +78,8 @@ internal sealed class TestHost : IDisposable
     }
 
     public static PagerSpec Spec(double width = 700, double height = 600, double fontSize = 18)
-        => new(width, height, 1.0, "Microsoft YaHei UI", fontSize, 1.45, 2, 400, 0, 0, 0);
+        => new(width, height, 1.0, "Microsoft YaHei UI", fontSize, 1.45,
+            ParagraphIndentMode.UniformTwoChars, 400, 0, 0, 0);
 
     /// <summary>等待后台保存写入（保存是分离的异步任务，不等待完成）。</summary>
     public async Task<bool> WaitUntilAsync(Func<Task<bool>> condition, int timeoutMs = 3000)

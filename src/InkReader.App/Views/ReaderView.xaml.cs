@@ -212,7 +212,7 @@ public partial class ReaderView : UserControl
 
         Page.FontSize = settings.FontSize;
         Page.LineSpacing = settings.LineSpacing;
-        Page.ParagraphIndentChars = settings.IndentChars;
+        Page.ParagraphIndentMode = settings.IndentMode;
         Page.FontFamily = new FontFamily(settings.SelectedFont.Stack);
         Page.LetterSpacingEms = typo.LetterSpacing;
         Page.ParagraphGapEms = typo.ParaSpacing;
@@ -306,7 +306,7 @@ public partial class ReaderView : UserControl
             _vm.Settings.SelectedFont.Stack,
             Page.FontSize,
             Page.LineSpacing,
-            Page.ParagraphIndentChars,
+            Page.ParagraphIndentMode,
             Page.FontWeight.ToOpenTypeWeight(),
             Page.FontSize * Page.ParagraphGapEms,
             Page.FontSize * Page.LetterSpacingEms,

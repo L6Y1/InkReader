@@ -19,7 +19,7 @@ public sealed class WpfChapterPager : IChapterPager
             spec.Width,
             spec.Height,
             spec.Dpi,
-            spec.IndentChars,
+            spec.IndentMode,
             spec.ParagraphGapPx,
             spec.FirstPageReserve,
             spec.LetterSpacingPx,

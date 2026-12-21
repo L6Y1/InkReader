@@ -1,6 +1,7 @@
 using InkReader.Core.Chaptering;
 using InkReader.Core.IO;
 using InkReader.Core.Paging;
+using InkReader.Core.Settings;
 
 namespace InkReader.App.ViewModels;
 
@@ -12,7 +13,7 @@ public sealed record PagerSpec(
     string FontStack,
     double FontSize,
     double LineSpacing,
-    int IndentChars,
+    ParagraphIndentMode IndentMode,
     int Weight,
     double ParagraphGapPx,
     double LetterSpacingPx,

@@ -58,7 +58,7 @@
             </Grid>
 
             <controls:PageView x:Name="Page" Grid.Row="1" FontSize="19" LineSpacing="1.7"
-                               ParagraphIndentChars="2" ParagraphGapEms="0.55"
+                               ParagraphIndentMode="UniformTwoChars" ParagraphGapEms="0.55"
                                MaxContentEms="72" PagePadding="0"
                                Background="{Binding DataContext.Settings.Theme.BackgroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                Foreground="{Binding DataContext.Settings.Theme.ForegroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"

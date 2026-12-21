@@ -2,6 +2,7 @@
 using System.Windows.Controls;
 using System.Windows.Media;
 using InkReader.App.Text;
+using InkReader.Core.Settings;
 
 namespace InkReader.App.Controls;
 
@@ -86,14 +87,15 @@ public sealed class PageView : Control
         set => SetValue(LineSpacingProperty, value);
     }
 
-    public static readonly DependencyProperty ParagraphIndentCharsProperty = DependencyProperty.Register(
-        nameof(ParagraphIndentChars), typeof(int), typeof(PageView),
-        new FrameworkPropertyMetadata(2, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ParagraphIndentModeProperty = DependencyProperty.Register(
+        nameof(ParagraphIndentMode), typeof(ParagraphIndentMode), typeof(PageView),
+        new FrameworkPropertyMetadata(ParagraphIndentMode.UniformTwoChars, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public int ParagraphIndentChars
+    /// <summary>段首缩进方式：统一 2 字（默认）或保持原文缩进。</summary>
+    public ParagraphIndentMode ParagraphIndentMode
     {
-        get => (int)GetValue(ParagraphIndentCharsProperty);
-        set => SetValue(ParagraphIndentCharsProperty, value);
+        get => (ParagraphIndentMode)GetValue(ParagraphIndentModeProperty);
+        set => SetValue(ParagraphIndentModeProperty, value);
     }
 
     /// <summary>段间距（em）：段末行之后追加的空白，与分页器使用同一数值。</summary>
@@ -507,7 +509,7 @@ public sealed class PageView : Control
     private void RenderFromText(DrawingContext dc, double padL, double padT, double maxW, double maxH)
     {
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        double indentW = ParagraphIndentChars * FontSize;
+        double indentW = ParagraphIndent.UniformChars * FontSize;
         var brush = Foreground ?? Brushes.Black;
         string text = PageText ?? string.Empty;
 
@@ -529,9 +531,14 @@ public sealed class PageView : Control
                 continue;
             }
 
-            // 与分页器一致的缩进规则：跨页续接的首段不缩进
-            double indent = paragraphIndex == 0 && PageStartsMidParagraph ? 0 : indentW;
-            var lines = TextLayoutEngine.WrapParagraphMapped(paragraph, _typeface!,
+            // 与分页器一致的缩进规则：跨页续接的首段不缩进；统一 2 字模式忽略原文段首空白，
+            // 保持原文模式不追加缩进、原样渲染段首空白。源坐标仍相对原文。
+            bool applyIndent = ParagraphIndentMode == ParagraphIndentMode.UniformTwoChars
+                               && !(paragraphIndex == 0 && PageStartsMidParagraph);
+            int leading = applyIndent ? TextLayoutEngine.CountLeadingIndentWhitespace(paragraph) : 0;
+            string body = leading > 0 ? paragraph[leading..] : paragraph;
+            double indent = applyIndent ? indentW : 0;
+            var lines = TextLayoutEngine.WrapParagraphMapped(body, _typeface!,
                 FontSize, dpi, maxW, indent, _letterSpacing);
 
             for (int li = 0; li < lines.Count; li++)
@@ -539,7 +546,7 @@ public sealed class PageView : Control
                 var line = lines[li];
                 if (y + _lineHeight > padT + maxH) { overflow = true; break; }
                 double x = padL + line.Indent;
-                var mapped = new VisualLine(line.Text, offset + line.SourceStart, line.Indent);
+                var mapped = new VisualLine(line.Text, offset + leading + line.SourceStart, line.Indent);
                 var box = new LineBox(mapped, x, y);
                 DrawRunBackground(dc, box, SelectionStart, SelectionLength, SelectionBrush, dpi);
                 DrawRunBackground(dc, box, HighlightStart, HighlightLength, HighlightBrush, dpi);

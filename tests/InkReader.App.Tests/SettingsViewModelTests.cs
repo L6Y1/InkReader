@@ -113,16 +113,63 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(2, true)]
-    [InlineData(4, true)]
-    [InlineData(0, false)]
-    [InlineData(null, true)]
-    public void Load_IndentFromStoredChars(int? stored, bool expected)
+    [InlineData(2, ParagraphIndentMode.UniformTwoChars)]
+    [InlineData(4, ParagraphIndentMode.UniformTwoChars)]
+    [InlineData(null, ParagraphIndentMode.UniformTwoChars)]
+    [InlineData(0, ParagraphIndentMode.Source)]
+    public void Load_IndentModeFromStoredChars(int? stored, ParagraphIndentMode expected)
     {
         var settings = Create();
         settings.Load(Values(indent: stored));
-        Assert.Equal(expected, settings.IndentEnabled);
-        Assert.Equal(expected ? 2 : 0, settings.IndentChars);
+        Assert.Equal(expected, settings.IndentMode);
+        Assert.Equal(expected == ParagraphIndentMode.UniformTwoChars, settings.IsIndentUniform);
+        Assert.Equal(expected == ParagraphIndentMode.Source, settings.IsIndentSource);
+        Assert.False(string.IsNullOrWhiteSpace(settings.IndentModeHint));
+    }
+
+    [Fact]
+    public void IndentRadios_AreMutuallyExclusiveAndNotify()
+    {
+        var settings = Create();
+        int changes = 0;
+        settings.TypesettingChanged += (_, _) => changes++;
+        Assert.True(settings.IsIndentUniform);
+        Assert.False(settings.IsIndentSource);
+
+        settings.IsIndentSource = true;
+        Assert.Equal(ParagraphIndentMode.Source, settings.IndentMode);
+        Assert.True(settings.IsIndentSource);
+        Assert.False(settings.IsIndentUniform);
+        Assert.Equal(1, changes);
+        Assert.Contains("原文", settings.IndentModeHint);
+
+        // 绑定把原来选中的那一项写成 false：缩进方式不应因此改变
+        settings.IsIndentUniform = false;
+        Assert.Equal(ParagraphIndentMode.Source, settings.IndentMode);
+        Assert.Equal(1, changes);
+
+        settings.IsIndentUniform = true;
+        Assert.Equal(ParagraphIndentMode.UniformTwoChars, settings.IndentMode);
+        Assert.True(settings.IsIndentUniform);
+        Assert.False(settings.IsIndentSource);
+        Assert.Equal(2, changes);
+        Assert.Contains("2 个字", settings.IndentModeHint);
+    }
+
+    [Fact]
+    public async Task IndentMode_IsPersistedAsChars()
+    {
+        var settings = Create();
+
+        settings.IsIndentSource = true;
+        bool savedSource = await _host.WaitUntilAsync(async () =>
+            await _host.Library.GetSettingAsync<int>(SettingsStore.KeyIndent) == 0);
+        Assert.True(savedSource, "保持原文缩进应保存为 0");
+
+        settings.IsIndentUniform = true;
+        bool savedUniform = await _host.WaitUntilAsync(async () =>
+            await _host.Library.GetSettingAsync<int>(SettingsStore.KeyIndent) == 2);
+        Assert.True(savedUniform, "统一 2 字缩进应保存为 2");
     }
 
     [Theory]
@@ -327,12 +374,15 @@ public sealed class SettingsViewModelTests : IDisposable
 
         Assert.Equal(1.7, settings.LineSpacing, 6);
         Assert.True(settings.IsSpacingNormal);
-        Assert.True(settings.IndentEnabled);
+        Assert.Equal(ParagraphIndentMode.UniformTwoChars, settings.IndentMode);
+        Assert.True(settings.IsIndentUniform);
+        Assert.False(settings.IsIndentSource);
         Assert.Same(settings.Fonts[0], settings.SelectedFont);
         Assert.Equal(19, settings.FontSize);   // 字号也随「恢复默认」回到初始值 19
         Assert.Equal("19 px", settings.FontSizeText);
         Assert.Equal(1.7, await _host.Library.GetSettingAsync<double>(SettingsStore.KeyLineSpacing));
         Assert.Equal(19.0, await _host.Library.GetSettingAsync<double>(SettingsStore.KeyFontSize));
+        Assert.Equal(2, await _host.Library.GetSettingAsync<int>(SettingsStore.KeyIndent));
         Assert.Contains("排版已恢复默认", _host.Toasts);
     }
 
@@ -345,7 +395,8 @@ public sealed class SettingsViewModelTests : IDisposable
         Assert.Same(ReaderThemes.Paper, settings.Theme);
         Assert.Equal(19, settings.FontSize);
         Assert.Equal(1.7, settings.LineSpacing, 6);
-        Assert.True(settings.IndentEnabled);
+        Assert.Equal(ParagraphIndentMode.UniformTwoChars, settings.IndentMode);
+        Assert.True(settings.IsIndentUniform);
         Assert.Same(settings.Fonts[0], settings.SelectedFont);
     }
 
