@@ -16,7 +16,7 @@
 6. **音色选择器 v2.9**：44px 行高、当前行浅强调底 + 左 3px 竖条 + 勾选、试听为中性描边小按钮（播放中强调描边）、列表高 228；默认音色槽内选择器隐藏档位胶囊与说明。
 7. **朗读页签四态**（1A）：`unconfigured`（配置清单，不出现可点击的开始朗读）/ `ready`（已就绪 + 开始朗读 + 切换为系统朗读 + 书籍信息卡）/ `system`（未开始 + 系统朗读说明 + 切换到 AI 分角色）/ `playing`（正在朗读 / 已暂停 / 合成失败 + 服务行 + 控制条 + 语速）；错误条 `.tts-notice` 按 `CanRetry / CanOpenSettings` 给按钮；试听前自动暂停。
 8. **探针与测试同步**：`UiProbe.cs` 断言与 XAML 结构同步；受影响的 VM 单元测试同步/新增。
-9. **文档**：`docs/design/ui-spec.md` 修订表加 v2.9 / v3.0；`CHANGELOG.md` Unreleased；`docs/project-status.md`；`docs/conventions.md` 如有新实现规则。
+9. **文档**：`docs/design/ui-spec.md` 修订表加 v2.9 / v3.0；`CHANGELOG.md` Unreleased；`docs/conventions.md` 如有新实现规则。
 
 ## 不包含
 
@@ -54,7 +54,7 @@
 | 7 | 朗读页签四态 | `Views/SpeechPanelView.xaml(.cs)`、`ViewModels/ReaderViewModel.cs`、`ViewModels/Speech/SpeechPanelViewModel.cs`、`ViewModels/Speech/RoleGroupViewModel.cs` | build + 单测 |
 | 8 | 探针断言同步 | `Diagnostics/UiProbe.cs` | 探针 11 文件无 FAIL |
 | 9 | 测试同步/新增 | `tests/InkReader.App.Tests/*`、`tests/InkReader.Core.Tests/*` | `dotnet test` |
-| 10 | 文档同步 | `docs/design/ui-spec.md`、`CHANGELOG.md`、`docs/project-status.md`、`docs/conventions.md` | 审阅 |
+| 10 | 文档同步 | `docs/design/ui-spec.md`、`CHANGELOG.md`、`docs/conventions.md` | 审阅 |
 | 11 | 全量验证 + 验收清单 | — | `bash tools/verify.sh` |
 
 ## 实现结果
@@ -69,7 +69,7 @@
 - **服务层**：`Services/Speech/SpeechSettingsStore.cs`：`SaveSecretsAsync` 末尾补发 `CatalogChanged`（凭据保存后「是否已配置」会变）。
 - **探针**：`Diagnostics/UiProbe.cs`：`DumpTtsPanelAsync`（② 系统未开始、③ 播放中、⑧ 未配置清单、⑨ 豆包未配置清单）、`DumpDoubaoTtsAsync`（⑬ 就绪）、`DumpVoiceSettingsAsync`（① 二级页签、③b 切换、④ 槽头高 44、⑤ 槽内紧凑形态、⑥ 缓存块收起提示、⑰ 单档选择器 228、⑳ 直达页签）、`DumpTypoPanelAsync`（①a 默认正文页签与预览尺寸、①a2 页面页签、①b 页脚 4 段、结尾切回正文并截图 `13b`）。
 - **测试**：同步 `SettingsViewModelTests`（字号带单位、行距连续与三档快捷、恢复默认含字号）、`VoiceSettingsDoubaoTests`（槽内不显示档位说明）、`VoicePickerTests`（紧凑形态 2 条）；新增 `ReaderSpeechHomeTests`（9 条）、`SettingsPanelsTests`（8 条）。
-- **文档**：`docs/design/ui-spec.md`（修订表 v2.9 / v3.0）、`CHANGELOG.md`（Unreleased Added / Changed）、`docs/project-status.md`、`docs/conventions.md`（§12）、`docs/testing.md`。
+- **文档**：`docs/design/ui-spec.md`（修订表 v2.9 / v3.0）、`CHANGELOG.md`（Unreleased Added / Changed）、`docs/conventions.md`（§12）、`docs/testing.md`。
 
 ### 自动化验证结果
 - `bash tools/verify.sh`：四关全部通过（2026-12-18）。

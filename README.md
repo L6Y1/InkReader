@@ -65,7 +65,7 @@ tools/                verify.sh、CoreBench（性能基准）、ShotTool（截�
 | 想了解的内容 | 文档 |
 |---|---|
 | 产品目标、支持的功能、限制 | `docs/product.md` |
-| 当前项目状态、未发布的改动 | `docs/project-status.md` |
+| 未发布的改动与改动历史 | `CHANGELOG.md` |
 | UI 设计规范和原型 | `docs/design/ui-spec.md`、`docs/design/prototype/index.html` |
 | 正在进行和已经完成的需求 | `docs/work-items/active/`、`docs/work-items/archive/` |
 | 如何验证，以及各项检查的含义 | `docs/testing.md` |
@@ -73,7 +73,6 @@ tools/                verify.sh、CoreBench（性能基准）、ShotTool（截�
 | 长期有效的决策及其原因 | `docs/decisions.md` |
 | 实现约定（排版、控件、边栏、底栏、版本号） | `docs/conventions.md` |
 | Agent 处理需求的流程 | `AGENTS.md` |
-| 已经被取代的历史文档 | `docs/obsolete/` |
 
 ## 当前已知限制
 

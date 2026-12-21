@@ -56,7 +56,7 @@
 
 - 只支持 Windows。
 - 项目分为 `InkReader.Core`、`InkReader.Data`、`InkReader.App` 三个项目。
-- 实际实现使用 .NET 10。项目启动时的设计方案草案中写的是 .NET 8，该草案已归档到 `docs/obsolete/`。
+- 实际实现使用 .NET 10。项目启动时的设计方案草案中写的是 .NET 8，该草案已删除（见 git 历史）。
 
 ## DEC-002 九宫格区域的鼠标指针统一为手型
 
@@ -475,7 +475,6 @@ DEC-020 对这条记录作了补充：用户明确要求“合并 main”时，A
 | 项目入口 | `README.md` |
 | Agent 工作流程 | `AGENTS.md` |
 | 产品现状 | `docs/product.md` |
-| 项目当前状态 | `docs/project-status.md` |
 | UI 设计规范和原型 | `docs/design/ui-spec.md`、`docs/design/prototype/` |
 | 工作项 | `docs/work-items/active/`、`docs/work-items/archive/` |
 | 验证方法 | `docs/testing.md` |
@@ -484,19 +483,19 @@ DEC-020 对这条记录作了补充：用户明确要求“合并 main”时，A
 | 已知问题 | `docs/known-issues.md` |
 | 实现约定 | `docs/conventions.md` |
 
-被取代的文档移到 `docs/obsolete/`，并在文件开头注明已被取代，以及对应的新文档位置：
+被取代的文档处理方式如下，原文件已不复存在，需要时从 git 历史中查阅：
 
 | 原文档 | 处理方式 |
 |---|---|
-| `docs/HANDOFF.md` | 由 `README.md`、`docs/project-status.md` 和 `AGENTS.md` 取代 |
-| `docs/InkReader-软件设计方案.md` | 标记为历史草案 |
+| `docs/HANDOFF.md` | 由 `README.md` 和 `AGENTS.md` 取代 |
+| `docs/InkReader-软件设计方案.md` | 历史草案，已删除 |
 | `docs/pitfalls.md` | 仍然有效的实现规则并入 `docs/conventions.md` 第 8 节，验证方法并入 `docs/testing.md`，尚未解决的问题并入 `docs/known-issues.md` |
 | `docs/ui-v2/UI设计规范-v2.md` | 移到 `docs/design/ui-spec.md`，内容不变 |
 | `docs/ui-v2/prototype/index.html` | 移到 `docs/design/prototype/index.html`，内容不变 |
 
 ### 影响
 
-- 历史文档保留在 `docs/obsolete/` 中，不再更新，不能作为当前设计的依据。
+- 被取代的历史文档不再保留，有效内容迁移后删除，需要时从 git 历史中查阅。
 - 实现过程中遇到的新的注意事项写入 `docs/conventions.md`，尚未解决的问题写入 `docs/known-issues.md`，不再使用单独的踩坑清单。
 
 ## DEC-022 界面层一次性迁移到 MVVM，使用 CommunityToolkit.Mvvm

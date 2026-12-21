@@ -249,7 +249,7 @@ AI 分角色朗读在腾讯云之外新增可选语音合成平台「火山引�
 - 修改 `ViewModels/ReaderViewModel.cs`、`Views/SpeechPanelView.xaml`：新增常驻目录提示条（豆包 + AI 分角色 + 目录为空：`音色列表未获取：请先到「设置 · 朗读 › 在线服务」填写火山引擎 AccessKey 与 SecretKey 并刷新音色列表。` +「打开设置」）；开始朗读前置校验按平台（豆包先 API Key，文案「AI 分角色朗读需要先填写火山引擎豆包 3.0 的 API Key，请到「设置 · 朗读」里填写。」，再目录为空则不新增错误条、不发请求）；「打开设置」改为直达设置 · 朗读二级面板。
 - 修改 `ViewModels/Messages.cs`、`ViewModels/ShellViewModel.cs`、`ViewModels/Settings/SettingsViewModel.cs`：`OpenDrawer` 支持可选的设置二级页参数（`"voice"`），打开设置 · 朗读时调用 `VoicePanel.Reload()` 并触发 `EnsureDoubaoCatalogFreshAsync()`。
 - 修改 `App.xaml.cs` / `Diagnostics/UiProbe.cs`：探针模式给 `SpeechSettingsStore` 注入确定性的假 `ListSpeakers`（不发真实网络请求），新增 `diag-voice.txt` 断言（平台切换、分隔线可见性与对齐、豆包目录状态卡与默认音色禁用态、单档选择器说明与搜索、切回腾讯云恢复）；`diag-tts.txt` 补豆包角标与常驻提示条检查；同步检查截图。
-- 文档：`CHANGELOG.md` [Unreleased]、`docs/conventions.md`（§11 补豆包目录状态与扩展点、平台分区键）、`docs/product.md`、`docs/design/ui-spec.md`（v2.8 实现状态）、`docs/project-status.md`、本工作项状态与验收清单。
+- 文档：`CHANGELOG.md` [Unreleased]、`docs/conventions.md`（§11 补豆包目录状态与扩展点、平台分区键）、`docs/product.md`、`docs/design/ui-spec.md`（v2.8 实现状态）、本工作项状态与验收清单。
 
 ### 新增 / 修改的状态与设置键（定稿）
 

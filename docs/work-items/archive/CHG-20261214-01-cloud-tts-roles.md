@@ -545,7 +545,7 @@ public interface ITextAnalysisProvider
 - `src/InkReader.App/Themes/Icons.xaml`：新增 `Ico.Pin` / `Ico.PinOff` / `Ico.Pencil`。
 - `src/InkReader.App/ViewModels/ShellViewModel.cs`：离开朗读页签 / 关闭抽屉时通知阅读页关闭子页、清空搜索词。
 - `src/InkReader.App/Diagnostics/UiProbe.cs`、`tests/InkReader.App.Tests/*`：按新面板更新探针断言与旧用例，新增固定 / 临时角色、迁移、搜索、子页、预取快照用例。
-- 文档：`docs/project-status.md`、`docs/testing.md`、`docs/conventions.md`、`docs/design/ui-spec.md`（状态确认）、本工作项。
+- 文档：`docs/testing.md`、`docs/conventions.md`、`docs/design/ui-spec.md`（状态确认）、本工作项。
 
 #### 新增或修改的状态
 
