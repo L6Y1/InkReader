@@ -20,11 +20,11 @@ public sealed class CleanupEngine
     public const int MinDuplicateParagraphChars = 10;
 
     /// <summary>
-    /// 卷尾总结 / 感言 / 更新说明类作者话的起始段：命中后该段及其后直到章末的段落都属于作者话区块
-    /// （这类作者话通常跨多段且没有逐段前缀，如「迟来的卷尾总结和更新问题。」）。
+    /// 卷尾总结 / 感言 / 更新说明类作者话的起始段（这类作者话通常跨多段且没有逐段前缀，
+    /// 如「迟来的卷尾总结和更新问题。」）。与作者话规则本身一样，命中后到章末都属于作者话。
     /// </summary>
     private static readonly Regex TailNoteStartRegex = new(
-        @"(?i)^\s*(?:(?:迟来的?|迟到的?|补上的?|补发的?|后来的?)\s*)?(?:卷尾总结|卷尾感言|完本感言|完结感言|上架感言|新书感言|完本总结|完结总结|番外说明|完结说明|新书说明|更新说明|更新问题|关于更新|更新通知|单章说明|加更说明|月票总结|码字总结)",
+        @"(?i)^\s*(?:(?:迟来的?|迟到的?|补上的?|补发的?|后来的?)\s*)?(?:月末总结|月初总结|月末小结|月度总结|季度总结|年度总结|年终总结|半年总结|卷末总结|本卷总结|第[0-9０-９零〇○一二两三四五六七八九十百千万亿两]+[卷部](?:总结|感言|小结|汇报)|卷尾总结|卷尾感言|完本感言|完结感言|上架感言|新书感言|完本总结|完结总结|番外说明|完结说明|新书说明|更新说明|更新问题|关于更新|更新通知|单章说明|加更说明|月票总结|码字总结)",
         RegexOptions.CultureInvariant, MatchTimeout);
 
     private sealed class Compiled
@@ -256,6 +256,24 @@ public sealed class CleanupEngine
         return false;
     }
 
+    /// <summary>该行是否会作为作者话起始段（与作者话规则同一套匹配口径，用于排除候选水印误学习）。</summary>
+    public bool IsAuthorNoteStart(string line)
+    {
+        if (_noteRule is null) return false;
+        string trimmed = (line ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return false;
+        string normalized = Normalize(trimmed).Text;
+        try
+        {
+            if (TailNoteStartRegex.IsMatch(normalized)) return true;
+            return _noteRule.Regex!.IsMatch(normalized);
+        }
+        catch (RegexMatchTimeoutException) when (!_strictTimeouts)
+        {
+            return false;
+        }
+    }
+
     private static readonly IReadOnlyDictionary<string, int> EmptyHits = new Dictionary<string, int>();
 
     private static void AddHit(Dictionary<string, int> hits, string ruleId, int count = 1)
@@ -485,8 +503,8 @@ public sealed class CleanupEngine
     private List<AuthorNote> FindAuthorNotes(string text, Regex regex, string ruleId, Dictionary<string, int> ruleHits)
     {
         var notes = new List<AuthorNote>();
-        // 非空段落序列：(start, end, isNote, isTailStart)
-        var paragraphs = new List<(int Start, int End, bool IsNote, bool IsTailStart)>();
+        // 非空段落序列：(start, end, isNote)
+        var paragraphs = new List<(int Start, int End, bool IsNote)>();
         int lineStart = 0;
         while (lineStart < text.Length)
         {
@@ -498,51 +516,36 @@ public sealed class CleanupEngine
             if (content.Trim().Length > 0)
             {
                 string normalized = Normalize(content).Text;
-                bool isTailStart = false;
-                try { isTailStart = TailNoteStartRegex.IsMatch(normalized); }
-                catch (RegexMatchTimeoutException) when (!_strictTimeouts) { isTailStart = false; }
-                bool isNote = isTailStart;
-                if (!isNote)
+                bool isNote = false;
+                try
                 {
-                    try { isNote = regex.IsMatch(normalized); }
-                    catch (RegexMatchTimeoutException) when (!_strictTimeouts) { isNote = false; }
+                    isNote = TailNoteStartRegex.IsMatch(normalized) || regex.IsMatch(normalized);
                 }
-                paragraphs.Add((lineStart, contentEnd, isNote, isTailStart));
+                catch (RegexMatchTimeoutException) when (!_strictTimeouts) { isNote = false; }
+                paragraphs.Add((lineStart, contentEnd, isNote));
             }
             lineStart = nextStart;
         }
 
-        int p = 0;
-        while (p < paragraphs.Count)
-        {
-            if (!paragraphs[p].IsNote) { p++; continue; }
-            int first = p;
-            int last = p;
-            bool tailBlock = paragraphs[p].IsTailStart;
-            while (last + 1 < paragraphs.Count && paragraphs[last + 1].IsNote)
-            {
-                last++;
-                if (paragraphs[last].IsTailStart) tailBlock = true;
-            }
-            // 卷尾总结 / 感言 / 更新说明类作者话：连同其后直到章末的段落合并为一处
-            // （后续段落不再带前缀，也不再逐段匹配正则）
-            if (tailBlock) last = paragraphs.Count - 1;
+        // 作者话一旦在某段开头命中，其后直到章末的全部段落都属于这一处作者话：
+        // 中间不再逐段判断是否正文（例如两段 ps 之间说明加更情况的段落也并入同一处）。
+        int first = paragraphs.FindIndex(p => p.IsNote);
+        if (first < 0) return notes;
 
-            var ranges = new List<TextRange>(last - first + 1);
-            int chars = 0;
-            for (int i = first; i <= last; i++)
-            {
-                var para = paragraphs[i];
-                ranges.Add(new TextRange(para.Start, para.End));
-                for (int k = para.Start; k < para.End; k++)
-                    if (!char.IsWhiteSpace(text[k])) chars++;
-            }
-            if (chars > 0)
-            {
-                notes.Add(new AuthorNote(notes.Count, paragraphs[first].Start, paragraphs[last].End, chars, ranges));
-                AddHit(ruleHits, ruleId);
-            }
-            p = last + 1;
+        int last = paragraphs.Count - 1;
+        var ranges = new List<TextRange>(last - first + 1);
+        int chars = 0;
+        for (int i = first; i <= last; i++)
+        {
+            var para = paragraphs[i];
+            ranges.Add(new TextRange(para.Start, para.End));
+            for (int k = para.Start; k < para.End; k++)
+                if (!char.IsWhiteSpace(text[k])) chars++;
+        }
+        if (chars > 0)
+        {
+            notes.Add(new AuthorNote(0, paragraphs[first].Start, paragraphs[last].End, chars, ranges));
+            AddHit(ruleHits, ruleId);
         }
         return notes;
     }

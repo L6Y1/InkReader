@@ -33,9 +33,9 @@ public sealed class ReaderCleanupTests : IDisposable
         Watermark + "\n" +
         Nav + "\n" +
         "少年继续赶路，风声渐起，远方灯火微明。\n" +
+        BodyAfter + "\n" +
         NoteLine + "\n" +
-        "PS：明天有事请假一天。\n" +
-        BodyAfter + "\n";
+        "PS：明天有事请假一天。\n";
 
     public void Dispose() => _host.Dispose();
 
@@ -101,6 +101,7 @@ public sealed class ReaderCleanupTests : IDisposable
         var sb = new StringBuilder();
         for (int c = 1; c <= 800; c++)
         {
+            if (c > 1) sb.Append('\n');
             sb.Append($"第{c}章 标题\n");
             for (int p = 0; p < 8; p++)
                 sb.Append($"少年{p}缓步而行，晨雾未散，村落升起炊烟，他抬头看见云层聚拢，雨意将至。\n");
@@ -152,9 +153,9 @@ public sealed class ReaderCleanupTests : IDisposable
     {
         var sb = new StringBuilder("第一章 启程\n");
         for (int i = 0; i < 14; i++) sb.Append($"前半段第{i}句，少年沿着山路缓缓而上，松涛阵阵。\n");
+        for (int i = 0; i < 14; i++) sb.Append($"后半段第{i}句，远处灯火渐明，风从山谷吹来。\n");
         sb.Append(NoteLine + "\n");
         sb.Append("PS：明天有事请假一天。\n");
-        for (int i = 0; i < 14; i++) sb.Append($"后半段第{i}句，远处灯火渐明，风从山谷吹来。\n");
 
         var spec = TestHost.Spec(width: 360, height: 220, fontSize: 18);
         var (reader, _, _) = await OpenAsync(sb.ToString(), spec, "折叠书.txt");
@@ -218,13 +219,13 @@ public sealed class ReaderCleanupTests : IDisposable
         long rawAfter = session.CurrentPageRawOffset(cleanAfter);
         Assert.Equal(spoken.IndexOf(BodyAfter, StringComparison.Ordinal), session.CurrentPageSpokenOffset(rawAfter));
 
-        // 落在折叠作者话内的原文偏移：顺延到折叠块之后（中间残留的换行不算正文，不读作者话）
+        // 落在折叠作者话内的原文偏移：顺延到折叠块之后（作者话在章末，即顺延到页末正文结束处）
         int cleanNote = page.Slice.Text.IndexOf("PS：", StringComparison.Ordinal);
         Assert.True(cleanNote > 0);
         long rawNote = session.CurrentPageRawOffset(cleanNote);
         int fromNote = session.CurrentPageSpokenOffset(rawNote);
-        Assert.True(fromNote <= spoken.IndexOf(BodyAfter, StringComparison.Ordinal));
-        Assert.Equal(BodyAfter, spoken[fromNote..].Trim());
+        Assert.InRange(fromNote, spoken.TrimEnd().Length, spoken.Length);
+        Assert.Equal(string.Empty, spoken[fromNote..].Trim());
         Assert.DoesNotContain("PS：", spoken[fromNote..]);
 
         // 页首之前的起点：从页首可见正文开始
@@ -336,7 +337,7 @@ public sealed class ReaderCleanupTests : IDisposable
             r.Enabled = true;
             return r;
         }));
-        string raw = "标题\n正文甲。\n" + Watermark + "\n" + NoteLine + "\n正文乙。\n";
+        string raw = "标题\n正文甲。\n" + Watermark + "\n正文乙。\n" + NoteLine + "\n";
         var cleaned = engine.CleanChapter(raw);
 
         // 折叠态：水印与作者话都不进朗读文本

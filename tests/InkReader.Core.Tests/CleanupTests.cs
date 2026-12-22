@@ -202,28 +202,32 @@ public class CleanupTests
     // ---- 作者话 ----
 
     [Fact]
-    public void 连续作者话段落合并为一处并统计非空白字数()
+    public void 作者话从首段命中起直到章末合并为一处_中间正文样段落一并归入()
     {
         var engine = Engine(BuiltinCleanupRules.AuthorNoteId);
         const string raw =
             "正文一。\n" +
-            "PS：求月票，感谢书友们的推荐票！\n" +
-            "求推荐票，谢谢大家。\n" +
-            "正文二。\n" +
-            "作者有话说：今天两更。\n" +
-            "正文三。\n";
+            "PS：感谢盟主打赏。会加更的。\n" +
+            "这章六千字其中三千字是正常更新，另外三千字是盟主加更。\n" +
+            "PS：明天早上的更新留到晚上。\n";
         var cleaned = engine.CleanChapter(raw);
-        Assert.Equal(2, cleaned.Notes.Count);
-        var first = cleaned.Notes[0];
-        Assert.Equal(2, first.Paragraphs.Count);
-        Assert.Equal(0, first.Index);
-        Assert.Equal("PS：求月票，感谢书友们的推荐票！", raw[first.Paragraphs[0].Start..first.Paragraphs[0].End]);
-        Assert.Equal("求推荐票，谢谢大家。", raw[first.Paragraphs[1].Start..first.Paragraphs[1].End]);
-        Assert.Equal(first.Paragraphs.Sum(p => raw[p.Start..p.End].Count(c => !char.IsWhiteSpace(c))), first.CharCount);
+        var note = Assert.Single(cleaned.Notes);
+        Assert.Equal(3, note.Paragraphs.Count);
+        Assert.Equal(0, note.Index);
+        Assert.Equal("PS：感谢盟主打赏。会加更的。", raw[note.Paragraphs[0].Start..note.Paragraphs[0].End]);
+        Assert.Equal("这章六千字其中三千字是正常更新，另外三千字是盟主加更。", raw[note.Paragraphs[1].Start..note.Paragraphs[1].End]);
+        Assert.Equal("PS：明天早上的更新留到晚上。", raw[note.Paragraphs[2].Start..note.Paragraphs[2].End]);
+        Assert.Equal(raw.IndexOf("PS：", StringComparison.Ordinal), note.Start);
+        Assert.Equal(raw.TrimEnd().Length, note.End);
+        Assert.Equal(raw[note.Start..note.End].Count(c => !char.IsWhiteSpace(c)), note.CharCount);
         Assert.Equal(raw, cleaned.Text);      // 作者话只是折叠，不删除
-        Assert.Equal(2, cleaned.RuleHits[BuiltinCleanupRules.AuthorNoteId]);
-        Assert.Equal(1, cleaned.Notes[1].Index);
-        Assert.Single(cleaned.Notes[1].Paragraphs);
+        Assert.Equal(1, cleaned.RuleHits[BuiltinCleanupRules.AuthorNoteId]);
+
+        // PS 之后紧接正文样叙述、最后再出现 PS：按「开头即到章末」属于同一处作者话
+        var mid = engine.CleanChapter("正文一。\nPS：感谢支持。\n正文二。\n作者有话说：今天两更。\n正文三。\n");
+        var single = Assert.Single(mid.Notes);
+        Assert.Equal(4, single.Paragraphs.Count);
+        Assert.Equal(mid.Text.TrimEnd().Length, single.End);
     }
 
     [Theory]
@@ -242,8 +246,10 @@ public class CleanupTests
         var cleaned = engine.CleanChapter("正文一。\n" + line + "\n正文二。\n");
 
         var note = Assert.Single(cleaned.Notes);
-        Assert.Single(note.Paragraphs);
-        Assert.Equal(line, cleaned.Text[note.Start..note.End]);
+        // 命中段与它后面直到章末的段落同属一处作者话
+        Assert.Equal(2, note.Paragraphs.Count);
+        Assert.Equal(line, cleaned.Text[note.Paragraphs[0].Start..note.Paragraphs[0].End]);
+        Assert.Equal(cleaned.Text.TrimEnd().Length, note.End);
         Assert.Equal(1, cleaned.RuleHits[BuiltinCleanupRules.AuthorNoteId]);
     }
 
@@ -301,6 +307,53 @@ public class CleanupTests
     }
 
     [Fact]
+    public void 月末总结与第X卷总结作为尾注连同后续段落合并为一处()
+    {
+        var engine = Engine(BuiltinCleanupRules.AuthorNoteId);
+        const string raw =
+            "正文一。\n" +
+            "ps：提前祝大家儿童节快乐啊。\n" +
+            "月末总结\n" +
+            "月末总结。\n" +
+            "转眼一个月过去了。\n" +
+            "然后说说剧情，第一卷京察风云，主场就是京城官场。\n";
+        var cleaned = engine.CleanChapter(raw);
+
+        var note = Assert.Single(cleaned.Notes);
+        Assert.Equal(5, note.Paragraphs.Count);
+        Assert.Equal("ps：提前祝大家儿童节快乐啊。", raw[note.Paragraphs[0].Start..note.Paragraphs[0].End]);
+        Assert.Equal(raw.TrimEnd().Length, note.End);
+        Assert.Equal(1, cleaned.RuleHits[BuiltinCleanupRules.AuthorNoteId]);
+
+        var volume = engine.CleanChapter("正文二。\n第二卷总结\n这一卷写了很久。\n");
+        var volumeNote = Assert.Single(volume.Notes);
+        Assert.Equal(2, volumeNote.Paragraphs.Count);
+        Assert.Equal(volume.Text.TrimEnd().Length, volumeNote.End);
+    }
+
+    [Theory]
+    [InlineData("第一卷是京察风云！")]
+    [InlineData("第三卷结束了。")]
+    public void 以第X卷开头的叙述句不误判为作者话(string line)
+    {
+        var engine = Engine(BuiltinCleanupRules.AuthorNoteId);
+        var cleaned = engine.CleanChapter("正文一。\n" + line + "\n正文二。\n");
+        Assert.Empty(cleaned.Notes);
+    }
+
+    [Theory]
+    [InlineData("月末总结")]
+    [InlineData("第二卷总结")]
+    public void 月度与卷尾总结标题识别为尾注作者话(string line)
+    {
+        var engine = Engine(BuiltinCleanupRules.AuthorNoteId);
+        var cleaned = engine.CleanChapter("正文一。\n" + line + "\n后续总结正文。\n");
+        var note = Assert.Single(cleaned.Notes);
+        Assert.Equal(2, note.Paragraphs.Count);
+        Assert.Equal(cleaned.Text.TrimEnd().Length, note.End);
+    }
+
+    [Fact]
     public void 旧版保存的作者话规则自动升级_用户自定义正则不被覆盖()
     {
         // 旧版默认值：修订号 0（旧版 JSON 没有该字段）
@@ -316,6 +369,16 @@ public class CleanupTests
         Assert.Equal(BuiltinCleanupRules.DefaultAuthorNotePattern,
             upgraded.Rules.First(r => r.Id == BuiltinCleanupRules.AuthorNoteId).Pattern);
         Assert.Equal(BuiltinCleanupRules.CurrentRevision, upgraded.BuiltinRevision);
+
+        // 修订 2 的默认值（上一版保存）也升级到当前默认
+        var rev2 = CleanupProfiles.CreateDefaultGlobal();
+        rev2.BuiltinRevision = 2;
+        rev2.Rules.First(r => r.Id == BuiltinCleanupRules.AuthorNoteId).Pattern =
+            BuiltinCleanupRules.Revision2AuthorNotePattern;
+        var upgraded2 = CleanupProfiles.LoadGlobal(CleanupProfiles.SaveGlobal(rev2));
+        Assert.Equal(BuiltinCleanupRules.DefaultAuthorNotePattern,
+            upgraded2.Rules.First(r => r.Id == BuiltinCleanupRules.AuthorNoteId).Pattern);
+        Assert.Equal(BuiltinCleanupRules.CurrentRevision, upgraded2.BuiltinRevision);
 
         // 用户改过作者话正则：保留自定义，不被新版默认值覆盖
         var custom = CleanupProfiles.CreateDefaultGlobal();
@@ -595,6 +658,31 @@ public class CleanupTests
         var ignored = await CleanupBookScanner.ScanAsync(book, noWatermarkRule,
             [CleanupBookScanner.CandidateKey(watermark)]);
         Assert.DoesNotContain(ignored.Candidates, c => c.Text == watermark);
+    }
+
+    [Fact]
+    public async Task 候选水印学习跳过章末作者话_继续向内识别真正水印行()
+    {
+        const string tailWatermark = "书友群 627183 欢迎加入";
+        var sb = new StringBuilder();
+        for (int c = 1; c <= 5; c++)
+        {
+            sb.AppendLine($"第{c}章 标题");
+            sb.AppendLine($"少年缓步而行，第{c}章的正文各不相同，晨雾未散，村落升起炊烟。");
+            sb.AppendLine(tailWatermark);
+            sb.AppendLine("PS：求月票，感谢支持！");
+            sb.AppendLine("作者有话说：明天有事请假一天。");
+            sb.AppendLine();
+        }
+        using var tf = new TempFile();
+        tf.WriteAllText(sb.ToString(), new UTF8Encoding(false));
+        var book = BookLoader.Open(tf.Path);
+        var report = await CleanupBookScanner.ScanAsync(book, Engine());
+
+        var candidate = Assert.Single(report.Candidates, c => c.Text == tailWatermark);
+        Assert.Equal(5, candidate.Chapters);
+        Assert.DoesNotContain(report.Candidates, c => c.Text.StartsWith("PS：", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Candidates, c => c.Text.StartsWith("作者有话说", StringComparison.Ordinal));
     }
 
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>

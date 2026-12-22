@@ -35,6 +35,6 @@ public static class ChapterRegexes
 
     /// <summary>无编号条目：楔子 / 序章 / 番外 / 请假条 / 完本感言 等。编号为 null，只按位置排序。</summary>
     public static readonly Regex Special = new(
-        @"^(?:序章|序言|楔子|引子|尾声|后记|番外|请假条|完本感言|上架感言|终章|前传|外传|附录)[^\n]{0,20}$",
+        @"^(?<kw>序章|序言|楔子|引子|尾声|后记|番外|请假条|完本感言|上架感言|终章|前传|外传|附录)[^\n]{0,20}$",
         Options, Timeout);
 }

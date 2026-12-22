@@ -299,6 +299,157 @@ public class ChapterStructureTests
         }, index.Chapters.Select(c => c.Title).ToArray());
     }
 
+    [Theory]
+    [InlineData("尾声里，她跌坐在许七安怀里。")]
+    [InlineData("番外对后记是一种补充。")]
+    [InlineData("番外会有的，至于内容大家可以期待一下。")]
+    [InlineData("请假条：今天有事，请假一天。")]
+    [InlineData("第一卷是京察风云！")]
+    [InlineData("第三卷结束了。")]
+    [InlineData("第二卷总结")]
+    [InlineData("第二卷，国士无双。")]
+    [InlineData("第四卷——逐鹿中原，写到这里就结束了。")]
+    public void SentencesStartingWithHeadingWords_AreNotHeadings(string line)
+    {
+        Assert.False(ChapterHeadingParser.TryParse(line, out _), $"不应识别为标题：{line}");
+    }
+
+    [Theory]
+    [InlineData("尾声")]
+    [InlineData("尾声（上）")]
+    [InlineData("番外一:劫后")]
+    [InlineData("番外 灯下")]
+    [InlineData("完本感言")]
+    [InlineData("请假条")]
+    [InlineData("第一卷 启程")]
+    [InlineData("第一卷（完）")]
+    [InlineData("第三卷")]
+    [InlineData("第二卷(完)")]
+    public void RealHeadings_StillRecognized(string line)
+    {
+        Assert.True(ChapterHeadingParser.TryParse(line, out _), $"应识别为标题：{line}");
+    }
+
+    [Fact]
+    public void ProseSentencesAndVolumeTailNotes_DoNotCreateFakeChaptersOrGroups()
+    {
+        string text =
+            "第一章 启程\n正文。\n\n" +
+            "尾声里，她跌坐在许七安怀里。\n\n" +
+            "番外对后记是一种补充。\n\n" +
+            "第一卷是京察风云！\n\n" +
+            "第三卷结束了。\n\n" +
+            "月末总结\n\n" +
+            "月末总结。\n\n" +
+            "第二章 风云\n正文。\n";
+        var index = Index(text);
+
+        Assert.Equal(new[] { "第一章 启程", "第二章 风云" }, index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Empty(index.Groups);
+    }
+
+    private static string LongBody(string tag, int lines = 5)
+    {
+        // 以 tag 为种子生成足够长、同 tag 完全一致、不同 tag 互不相似的正文
+        uint h = 2166136261;
+        foreach (char c in tag) { h ^= c; h *= 16777619; }
+        const string pool = "天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳云腾致雨露结为霜金生丽水玉出昆冈剑号巨阙珠称夜光果珍李柰菜重芥姜海咸河淡鳞潜羽翔龙师火帝鸟官人皇始制文字乃服衣裳推位让国有虞陶唐";
+        var sb = new StringBuilder();
+        for (int i = 0; i < lines; i++)
+        {
+            sb.Append(tag).Append('：');
+            for (int k = 0; k < 45; k++)
+            {
+                h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+                sb.Append(pool[(int)(h % (uint)pool.Length)]);
+            }
+            sb.Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    [Fact]
+    public async Task DuplicateChapterBlock_OutOfPlaceCopy_Dropped_AndCutFromPreviousChapter()
+    {
+        // 模拟真实书里的拼接错误：第一卷末尾（第227章后）插进了一份下一卷的第一章副本，
+        // 真正的位置在第228章之后。副本正文与原章几乎相同（仅标点差异）。
+        string dupA = "第一章 监正的馈赠（大章求月票）\n" + LongBody("副本");
+        string dupB = "第一章 监正的馈赠(大章求月票)\n" + LongBody("副本").Replace('：', '，');
+        string text =
+            "第227章 备胎们的回信\n" + LongBody("甲") + "\n" +
+            dupA + "\n" +
+            "第228章 抚恤金\n" + LongBody("乙") + "\n" +
+            dupB + "\n" +
+            "第二章 诈尸\n" + LongBody("丙");
+
+        using var tf = new TempFile();
+        tf.WriteAllText(text, new UTF8Encoding(false));
+        var book = BookLoader.Open(tf.Path);
+        var index = book.Index;
+
+        Assert.Equal(new[] { "第227章 备胎们的回信", "第228章 抚恤金", "第一章 监正的馈赠(大章求月票)", "第二章 诈尸" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(new[] { 227, 228, 1, 2 }, index.Chapters.Select(c => c.Number!.Value).ToArray());
+        Assert.Equal(new[] { 0, 1, 2, 3 }, index.Chapters.Select(c => c.Index).ToArray());
+
+        // 插错位置的副本整段不归入前后章节（第227章在后面副本处截断，第228章不包含副本）
+        string c0 = await book.LoadChapterTextAsync(0);
+        string c1 = await book.LoadChapterTextAsync(1);
+        string c2 = await book.LoadChapterTextAsync(2);
+        Assert.Contains("甲", c0);
+        Assert.DoesNotContain("副本", c0);
+        Assert.DoesNotContain("抚恤金", c0);
+        Assert.Contains("乙", c1);
+        Assert.DoesNotContain("副本", c1);
+        Assert.Contains("副本", c2);
+        Assert.Contains("第二章 诈尸", await book.LoadChapterTextAsync(3));
+    }
+
+    [Fact]
+    public async Task DuplicateChapterBlock_BackToBack_OnlyOneCopyKept()
+    {
+        string copy = "第三章 夜雨\n" + LongBody("夜雨");
+        string copy2 = "第三章 夜雨\n" + LongBody("夜雨").Replace('。', '！');
+        string text =
+            "第一章 启程\n" + LongBody("甲") + "\n" +
+            "第二章 风云\n" + LongBody("乙") + "\n" +
+            copy + "\n" +
+            copy2 + "\n" +
+            "第四章 归途\n" + LongBody("丙");
+
+        using var tf = new TempFile();
+        tf.WriteAllText(text, new UTF8Encoding(false));
+        var book = BookLoader.Open(tf.Path);
+        var index = book.Index;
+
+        Assert.Equal(new[] { "第一章 启程", "第二章 风云", "第三章 夜雨", "第四章 归途" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Contains("夜雨", await book.LoadChapterTextAsync(2));
+        Assert.DoesNotContain("夜雨", await book.LoadChapterTextAsync(1));   // 第二章在重复的第三章前截断
+        Assert.Contains("丙", await book.LoadChapterTextAsync(3));
+    }
+
+    [Fact]
+    public void SameTitleChapters_WithDifferentBodies_AreAllKept()
+    {
+        // 同名章节（如分卷后重新从第一章开始）正文不同，不能误判为重复副本
+        string text =
+            "第一卷 甲\n\n" +
+            "第一章 启程\n" + LongBody("甲一") + "\n" +
+            "第二章 风云\n" + LongBody("甲二") + "\n" +
+            "第二卷 乙\n\n" +
+            "第一章 启程\n" + LongBody("乙一") + "\n" +
+            "第二章 风云\n" + LongBody("乙二");
+
+        var index = Index(text);
+
+        Assert.Equal(new[] { "第一章 启程", "第二章 风云", "第一章 启程", "第二章 风云" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(2, index.Groups.Count);
+        Assert.Equal(new[] { 0, 0, 1, 1 }, index.Chapters.Select(c => c.GroupIndex).ToArray());
+        Assert.All(index.Chapters, c => Assert.True(c.CharLength > 100));
+    }
+
     [Fact]
     public void ArabicAndChineseNumbers_MixedInOneBook_AllRecognized()
     {

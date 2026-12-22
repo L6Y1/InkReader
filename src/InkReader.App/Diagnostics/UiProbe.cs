@@ -3282,10 +3282,11 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         }
         string expectHeader = $"▾ 作者话 · {ProbeTestData.CleanupNoteChars} 字 · 点按收起";
         string spokenExpanded = Reader.Session.CurrentPageSpokenText();
+        // 作者话可能因窗口宽度不同而折到下一页：本页只要求标题条与作者话正文首行可见、已无折叠条
         bool expandedOk = toggledOpen && Reader.Session.IsNoteExpanded(0, 0)
                           && Reader.CurrentPage!.GlobalOffset == noteAnchor && headerIndex >= 0 && bodyIndex >= 0
                           && expLines[headerIndex].Text == expectHeader
-                          && expLines.Any(l => l.Kind == VisualLineKind.NoteBody && l.Text.Contains("作者有话说", StringComparison.Ordinal))
+                          && expLines.Any(l => l.Kind == VisualLineKind.NoteBody && l.Note == 0)
                           && expLines.All(l => l.Kind != VisualLineKind.NoteBar)
                           && spokenExpanded.Contains("PS：今天两更", StringComparison.Ordinal)
                           && !spokenExpanded.Contains("点按收起", StringComparison.Ordinal);

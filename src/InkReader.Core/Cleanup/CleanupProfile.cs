@@ -80,14 +80,15 @@ public static class CleanupProfiles
             builtins.Add(rule);
         }
 
-        // 旧版默认规则升级：修订 1 的作者话规则只认大写 PS 与少数前缀，升级为新默认；
+        // 旧版默认规则升级：修订 1 / 2 的作者话规则只覆盖部分前缀，升级为新默认；
         // 用户自己改过的正则（不等于旧默认值）保持不动，只把修订号推到当前。
         if (stored.BuiltinRevision < BuiltinCleanupRules.CurrentRevision)
         {
             foreach (var rule in builtins)
             {
                 if (rule.Id == BuiltinCleanupRules.AuthorNoteId
-                    && rule.Pattern == BuiltinCleanupRules.LegacyAuthorNotePattern)
+                    && (rule.Pattern == BuiltinCleanupRules.LegacyAuthorNotePattern
+                        || rule.Pattern == BuiltinCleanupRules.Revision2AuthorNotePattern))
                 {
                     rule.Pattern = BuiltinCleanupRules.DefaultAuthorNotePattern;
                 }

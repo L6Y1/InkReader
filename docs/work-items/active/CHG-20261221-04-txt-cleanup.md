@@ -355,12 +355,14 @@
 ## 实施结果
 
 ### 代码落地
-- Core（`src/InkReader.Core/Cleanup/`）：`CleanupRule` / `BuiltinCleanupRules` / `CleanupProfile` / `CleanupEngine` / `CleanupRuleTester` / `CleanupBookScanner` / `CleanedChapter` / `TextMap`；`StreamSearcher` 支持删除区间过滤。Core 测试 157 个全过（含新增 `CleanupTests` 与作者话规则 / 迁移用例）。
+- Core（`src/InkReader.Core/Cleanup/`）：`CleanupRule` / `BuiltinCleanupRules` / `CleanupProfile` / `CleanupEngine` / `CleanupRuleTester` / `CleanupBookScanner` / `CleanedChapter` / `TextMap`；`StreamSearcher` 支持删除区间过滤。Core 测试 187 个全过（含新增 `CleanupTests` 与作者话规则 / 迁移用例）。
 - App 阅读与搜索：`SpokenChapterText`、`ReaderSession`（净化分页、`ReloadCleanupAsync`、`ToggleNoteAsync`、`CurrentPageText / SpokenText / SpokenOffset / RawOffset`、`IsNoteExpanded`、`TryFindNoteAt`）、`PageView`（`VisualLineKind` 行高 / 字号 / 前景、折叠条绘制、`TryHitNote` 热区 ≥32、`MakeBox` 共享度量）、`WpfTextPager` / `WpfChapterPager`、`ReaderViewModel`（标题清洗、目录 / 书签 / 搜索章名刷新、打开提示后缀、云端朗读 `SpokenChapterText` + `MapLinesToRaw`、系统朗读可见正文）、`SearchViewModel`（`OnCleanupChanged` 清空结果并提示）。
 - App 设置：`CleanupViewModel`、`CleanupRuleEditorViewModel`、`SettingsViewModel`（`Page.Cleanup`、三级编辑返回 / `Esc` 分级）、`CleanupPanelView.xaml(.cs)`、`SettingsHomeView.xaml`（`SetLinkClean` + 待确认药丸）、`SettingsPanelView.xaml`（`SubClean`）、`SettingsStore` 键 `cleanup.master` / `cleanup.global` / `cleanup.book.{bookId}`。
 - 测试：`CleanupSettingsTests` 13 个、`ReaderCleanupTests` 9 个、`PageSelectionTests` 新增 2 个折叠条测试；既有 App 测试全过（App 合计 313 个）。`PageSelectionTests.CreatePageWithNote` 的 `PagePadding` 调整为左右不对称 `(0,0,100,0)`，使版心右边界在 300、x=390 落在版心外。
-- 用户验收反馈修复（见缺陷记录 缺陷 1）：`CleanupViewModel.AttachBookAsync` 改为只挂载本书配置并在后台启动统计（`PendingScan = ScanCoreAsync()`），不再等待全书扫描；`ReaderViewModel.OpenBookAsync` 因此可立即继续建目录、分页并显示阅读页。扫描进度经 `ScanProgressThrottle` 节流（100ms 一次、末章必转发）再投递 UI 线程；设置页修改规则 / 总开关仍 await 重扫。`CleanupBookScanner` 本身未改。
-- 用户验收反馈修复（见缺陷记录 缺陷 2）：作者话默认正则改为 `BuiltinCleanupRules.DefaultAuthorNotePattern`（内联 `(?i)` 忽略大小写；支持 `ps:` / `ps：` / `P.S.` / `ps ` 等写法；补 `求推荐` / `求收藏` / `求打赏` / `求首订` / `求保底` / `感谢…打赏|月票|推荐票|订阅` / `请假条` / 请假短句 / 卷尾总结 / 感言 / 更新说明等）；`CleanupEngine.FindAuthorNotes` 增加尾注起始判断：命中 `TailNoteStartRegex`（含「迟来的卷尾总结」等修饰前缀）的作者话段连同其后直到章末的段落合并为一处，避免章末总结只折叠开头一行；`CleanupGlobalProfile.BuiltinRevision`（当前 2）驱动旧配置迁移——旧版保存的作者话正则若等于 `LegacyAuthorNotePattern` 自动升级为新默认，用户自定义的正则保留；`CleanupEngine` 空正则兜底改用新默认，`Describe(AuthorNoteId)` 更新为「把 PS、求票、卷尾总结等作者话折叠为一行，点按可展开」。
+- 用户验收反馈修复（见缺陷记录 缺陷 1）：`CleanupViewModel.AttachBookAsync` 改为只挂载本书配置并在后台启动统计（`PendingScan = ScanCoreAsync()`），不再等待全书扫描；`ReaderViewModel.OpenBookAsync` 因此可立即继续建目录、分页并显示阅读页。扫描进度经 `ScanProgressThrottle` 节流（100ms 一次、末章必转发）再投递 UI 线程；设置页修改规则 / 总开关仍 await 重扫。`CleanupBookScanner` 的候选学习见缺陷 4（跳过作者话起始行）。
+- 用户验收反馈修复（见缺陷记录 缺陷 2）：作者话默认正则改为 `BuiltinCleanupRules.DefaultAuthorNotePattern`（内联 `(?i)` 忽略大小写；支持 `ps:` / `ps：` / `P.S.` / `ps ` 等写法；补 `求推荐` / `求收藏` / `求打赏` / `求首订` / `求保底` / `感谢…打赏|月票|推荐票|订阅` / `请假条` / 请假短句 / 卷尾总结 / 感言 / 更新说明等）；`CleanupEngine.FindAuthorNotes` 增加尾注起始判断：命中 `TailNoteStartRegex`（含「迟来的卷尾总结」等修饰前缀）的作者话段连同其后直到章末的段落合并为一处，避免章末总结只折叠开头一行（缺陷 4 起改为任意作者话起始段都并入到章末）；`CleanupGlobalProfile.BuiltinRevision`（修订 2；当前为 3，见缺陷 3）驱动旧配置迁移——旧版保存的作者话正则若等于 `LegacyAuthorNotePattern` 自动升级为新默认，用户自定义的正则保留；`CleanupEngine` 空正则兜底改用新默认，`Describe(AuthorNoteId)` 更新为「把 PS、求票、卷尾总结等作者话折叠为一行，点按可展开」。
+- 用户验收反馈修复（见缺陷记录 缺陷 3）：作者话词表补充「月末总结 / 月初总结 / 月度总结 / 季度总结 / 年度总结 / 年终总结 / 半年总结 / 卷末总结 / 本卷总结」与「第X卷总结 / 感言 / 小结 / 汇报」；`BuiltinRevision` 升到 3，旧默认正则（修订 1 的 `LegacyAuthorNotePattern`、修订 2 的 `Revision2AuthorNotePattern`）自动升级到新默认，用户自定义保留。同期见 CHG-20261221-03 的标题 / 卷头叙述句误判修复（「尾声里，她跌坐在许七安怀里。」「第一卷是京察风云！」等），两者共同覆盖《大奉打更人》月末总结章节。
+- 用户验收反馈修复（见缺陷记录 缺陷 4）：`CleanupEngine.FindAuthorNotes` 改为「首个作者话起始段命中后直到章末合并为一处」（每章最多一处，中间段落不再逐段判断是否正文）；`CleanupEngine.IsAuthorNoteStart` 提供同一口径判断；`CleanupBookScanner.LearnCandidates` 跳过作者话起始行并继续向内取满首尾各 2 行，避免章末作者话把真正的水印候选挤出取样窗口、或把 PS 行学成候选水印。
 - 本阶段走查中修掉两处实现问题：
   1. 统计卡底部「原文文件未被修改」与状态行重复显示：`FooterLineText` 在扫描完成且有命中时留空，固定行只渲染一次（扫描中显示进度、无命中时显示「未发现可净化的内容」）。
   2. 关闭总开关会清空本次统计，导致规则列表 meta 变成「统计中…」：改为总开关关闭时保留上一次统计与规则命中数（界面仍隐藏统计卡与候选卡），重新打开后再按新规则重扫；补充单测覆盖。
@@ -370,8 +372,8 @@
 - `bash tools/verify.sh` 四关全绿：
   - 第 1 关 编译（`-warnaserror`）：0 警告 0 错误；
   - 第 2 关 架构规则：通过，`MainWindow.xaml.cs` 123 行（上限 150）；
-  - 第 3 关 全量测试：Speech 210 + Core 157 + Data 19 + App 313 = 699 个全过，0 失败；
-  - 第 4 关 走查探针：13 个诊断文件齐全，诊断内容无 `FAIL`，无 `probe-error.txt`，正式数据库与正式朗读缓存未被修改；`diag-cleanup.txt` 45 项全 OK（含 ⑭：启用规则后重新打开书，打开耗时 14ms、统计后台就绪）。
+  - 第 3 关 全量测试：Speech 210 + Core 187 + Data 19 + App 313 = 729 个全过，0 失败；
+  - 第 4 关 走查探针：13 个诊断文件齐全，诊断内容无 `FAIL`，无 `probe-error.txt`，正式数据库与正式朗读缓存未被修改；`diag-cleanup.txt` 45 项全 OK（含 ⑭：启用规则后重新打开书，打开耗时约 20ms、统计后台就绪）。
 - 探针新增：`ProbeTestData` 生成 8 章净化测试书 `雾港手记`（水印行、导航行、行内域名、翻页残句、连续重复段、两段作者话、求月票标题后缀、章首 / 章尾各一条候选水印）；`UiProbe.DumpCleanupAsync` 覆盖未确认、设置入口、确认卡勾选、暂不启用 / 重新选择、总开关警告、启用所选与重排锚定、统计 / 候选 / 规则列表、规则编辑（预览 / 无效正则 / 超时 / 恢复默认 / 放弃修改 / 新建 / 保存 / 删除 / 恢复内置默认）、候选启用与忽略、总开关关闭与重开、阅读页折叠条与展开收起（含热区与朗读可见正文）、搜索（被删词 0 处 / 作者话命中 / 自动展开高亮 / 规则变化清空）、夜间主题。
 - 新增截图：`17-cleanup-home-pending.png`、`17b-cleanup-confirm.png`、`17c-cleanup-skipped.png`、`17d-cleanup-warning.png`、`18-cleanup-managed.png`、`18b-cleanup-rules.png`、`18c-cleanup-master-off.png`、`19-cleanup-editor-builtin.png`、`19b-cleanup-editor-new-empty.png`、`19c-cleanup-editor-invalid.png`、`19d-cleanup-editor-timeout.png`、`20-reader-note-folded.png`、`20b-reader-note-expanded.png`、`21-search-deleted-empty.png`、`21b-search-note-results.png`、`21c-search-note-expanded.png`、`22-cleanup-panel-night.png`、`22b-reader-note-night.png`（位于 `artifacts/verify/`）。
 
@@ -397,8 +399,8 @@
 2. 查看当前章（第 3 章「旧信」）。预期：目录、页眉、顶栏与当前页章名显示为「第三章 旧信」，不含「（求月票）」；章节跳转、页码仍正常。
 3. 打开第 1 章「雾港」，逐页查看。预期：水印行、导航行与翻页残句消失；「（www.biquge.cc）」被删除后句子接回为「……数到第七盏的时候睡着了，才听见远处传来钟声。」；连续重复段只保留一份；没有因整行删除留下多余空行或大段空白。
 4. 翻到含作者话的页面。预期：原位置显示一行折叠条「▸ 作者话 · 34 字 · 点按展开」，底色为次要色块、无首行缩进、宽度等于版心；作者话正文不显示；拖选或点击折叠条不会把它当作正文选中。
-5. 轻点折叠条。预期：折叠条原位变为「▾ 作者话 · 34 字 · 点按收起」，其下显示两段字号略小、次要色的作者话正文，可拖选；当前页首内容的位置不跳到章首；再点标题条可收起回折叠条。
-6. 在折叠态点顶栏喇叭开始朗读。预期：不朗读折叠作者话与「作者话 · 34 字 · 点按展开」文案，朗读从折叠块之后的正文继续；展开作者话后再从该处开始听，可读出「PS：今天两更，求月票！」等内容，高亮与自动翻页跟随正常。
+5. 轻点折叠条。预期：折叠条原位变为「▾ 作者话 · 34 字 · 点按收起」，其下显示两段字号略小、次要色的作者话正文（PS 段与「作者有话说」段，位于章末），可拖选；当前页首内容的位置不跳到章首；再点标题条可收起回折叠条。
+6. 在折叠态点顶栏喇叭开始朗读。预期：不朗读折叠作者话与「作者话 · 34 字 · 点按展开」文案，作者话前的正文照常读出、读到作者话前停止；展开作者话后再从该处开始听，可读出「PS：今天两更，求月票！」等内容，高亮与自动翻页跟随正常。
 7. 关闭书后再重新打开 `雾港手记.txt` 并翻到作者话处。预期：作者话恢复默认折叠（折叠条）。
 
 ### 场景 C：设置 › 正文净化管理态与候选水印
@@ -442,6 +444,9 @@
 4. 打开一本已有内容的书，快速切到另一本 / 在统计进行中切换规则。预期：打开书、翻页、朗读不被后台统计阻塞；界面显示的最新统计属于当前书，不出现上一本书的数据残留。
 5. 启用 7 条规则后关闭书，再打开一本内容较多的 TXT（几千章或几 MB）。预期：进入阅读页不等统计，正文立即按净化结果显示、可翻页；设置 › 正文净化先显示「正在统计当前书 a / b 章…」，随后显示本书统计，不出现进入阅读页前约 2 秒的等待。
 6. 打开含小写 `ps：` 与章末总结的书（如《大奉打更人》第二章、第三章）：第二章末尾「求月票。」+「迟来的卷尾总结和更新问题。」+ 后续总结应整体折成一条作者话，点开可读完整总结；第三章末尾小写「ps：今天字数最少一万…」折成一条作者话。旧版已确认规则的配置升级后自动生效；若此前手动改过作者话正则，则保留自定义，可在规则编辑里点「恢复此规则默认值」。
+7. 打开《大奉打更人》第一百八十三章（末尾有「ps：提前祝大家儿童节快乐啊…」接「月末总结」「月末总结。」及多段总结）：从 ps 到章末整块总结折成一条作者话（实测 813 字、21 段），点开可读全部总结；《戴冠之孽》的「第二卷总结」同样作为作者话尾注折叠。旧版保存的作者话默认规则（修订 1 / 2）自动升级为修订 3，用户自定义正则保留。
+8. 打开《大奉打更人》第两百二十七章：章末「ps：感谢…盟主打赏。会加更的。」+「这章六千字其中三千字是正常更新，另外三千字是盟主加更。」+「ps：明天早上的更新留到晚上…」三整段合并为一条作者话折叠（100 字），不再拆成两条折叠夹一段正文；点开后三段都可见、可读。
+9. 源文件把同一章前后重复拼接的书（如《大奉打更人》第228章前后各有一个「第一章 监正的馈赠」）：目录只保留第228章之后位置正确的那一条，第227章末尾不包含重复副本正文（目录核验见 CHG-20261221-03 场景 O 第 5 条）。
 
 ## 缺陷记录
 
@@ -466,7 +471,26 @@
   - 迁移：`CleanupGlobalProfile.BuiltinRevision` 默认为 0（旧数据无该字段），`CreateDefaultGlobal` / `LoadGlobal` / `ResetBuiltinsToEnabled` 置为 `BuiltinCleanupRules.CurrentRevision = 2`；`LoadGlobal` 在旧修订下把等于 `LegacyAuthorNotePattern` 的作者话正则替换为新默认，用户改过的正则保持不动。旧用户升级后首次加载设置即自动生效，无需手动恢复默认；若本机此前手动编辑过作者话正则，需在规则编辑里点「恢复此规则默认值」或「恢复内置规则默认」。
 - **回归验证**：Core 新增 `作者话识别兼容PS大小写与常见变体`（9 组样例：小写/混合大小写 `ps:`、`P.S.`、`ps `、`求月票`、带书名号的感谢打赏、`今天请假一天，…`、`请假条`）、`正文段落不误判为作者话`（`请假之后，许七安…`、`PSP 游戏…`、`作者：黑夜弥天`、`月票和推荐票都投给我吧。`）、`卷尾总结从起始段起连同其后段落合并到章末为一处作者话`（求月票 + 迟来的卷尾总结 + 3 段总结合并为 1 处）、`感言类整章作者话从标题段到章末合并为一处`、`旧版保存的作者话规则自动升级_用户自定义正则不被覆盖`；真实书只读复核：4 本样书命中样本均为作者话前缀（无误伤），《大奉打更人》第二章按新规则整块折叠为一处作者话、第三章小写 `ps：` 段被识别。
 
+### 缺陷 3（2026-12-22 用户验收反馈）：「月末总结」与「第X卷总结」作者话区块未识别
+- **现象**：《大奉打更人》第一百八十三章末尾以 `ps：提前祝大家儿童节快乐啊。…` 开头，其后为「月末总结」「月末总结。」和多段总结，再往下是正文句子中的「第一卷京察风云」；此前只有 ps 一小段被识别，整块总结（约 813 字、21 段）仍是正文；《戴冠之孽》的「第二卷总结」同类。同期截图中「第一卷是京察风云！」「第三卷结束了。」被卷识别误判为卷头（已在 CHG-20261221-03 修复），「尾声里，她跌坐在许七安怀里。」被标题识别误判为章标题（同前）。
+- **原因**：作者话默认词表与 `TailNoteStartRegex` 没有「月末总结 / 月度总结 / 第X卷总结」这类月度 / 卷尾总结标题；修订 2 的迁移只覆盖修订 1 默认值。
+- **修复**：
+  - `BuiltinCleanupRules.DefaultAuthorNotePattern` 与 `CleanupEngine.TailNoteStartRegex` 新增：`月末总结|月初总结|月末小结|月度总结|季度总结|年度总结|年终总结|半年总结|卷末总结|本卷总结` 与 `第[数字]+[卷部](?:总结|感言|小结|汇报)`。
+  - `CurrentRevision = 3`，新增 `Revision2AuthorNotePattern` 保留上一版默认值；`LoadGlobal` 对存储修订 < 3 且正则等于修订 1 / 修订 2 默认值的作者话规则替换为最新默认，用户改过的正则保留。
+- **回归验证**：Core 新增 `月末总结与第X卷总结作为尾注连同后续段落合并为一处`、`以第X卷开头的叙述句不误判为作者话`、`月度与卷尾总结标题识别为尾注作者话`，迁移测试补「修订 2 默认值也升级到当前默认」；真实书只读复核《大奉打更人》第一百八十三章：`notes=1, chars=813, paras=21`，从 ps 到章末总结合并为一条作者话。
+
+### 缺陷 4（2026-12-22 用户验收反馈）：作者话被中间段落截成多条，未延续到章末
+- **现象**：《大奉打更人》第两百二十七章末尾 `ps：感谢…盟主打赏。会加更的。` 后接一段看似正文的说明「这章六千字其中三千字是正常更新，另外三千字是盟主加更。」，再接 `ps：明天早上的更新留到晚上，本卷结束了，开启第二卷，我要构思一下。`。此前中间那段被当成正文，前后两个 ps 各折成一条作者话，章末出现两条折叠夹一行正文。
+- **原因**：`FindAuthorNotes` 只对 `TailNoteStartRegex`（卷尾 / 月末总结等）命中的起始段扩展到章末；普通 PS、求票等仍按「连续命中段合并」，遇到一段不匹配就结束，再在后续命中处新开一处。
+- **修复**：
+  - `CleanupEngine.FindAuthorNotes` 简化为：找到首个命中段后，其后直到章末的所有非空段落合并为同一处作者话（每章最多一处，中间不再逐段判断是否正文）；段落匹配合并 `TailNoteStartRegex` 与作者话规则正则。
+  - `CleanupEngine.IsAuthorNoteStart` 提供与作者话规则同口径的行判断；`CleanupBookScanner.LearnCandidates` 跳过作者话起始行并继续向章内取满首尾各 2 行，章末作者话不会把真正的水印候选挤出取样窗口，也不会把 PS / 作者有话说行学成候选水印。
+  - 未改作者话正则，`BuiltinRevision` 仍为 3，无需迁移。
+- **回归验证**：Core 改写 `作者话从首段命中起直到章末合并为一处_中间正文样段落一并归入`、调整 `作者话识别兼容PS大小写与常见变体` 断言、新增 `候选水印学习跳过章末作者话_继续向内识别真正水印行`；App `ReaderCleanupTests` 样书作者话移至章末并调整朗读偏移断言；探针 `雾港手记` 作者话移到章末两段，`diag-cleanup.txt` 45 项全 OK。真实书只读复核《大奉打更人》第两百二十七章：`notes=1, paras=3, chars=100`（PS + 加更说明 + PS），第183章仍为 1 处 21 段。
+
 ## 验收记录
 
 - 2026-12-22 用户验收反馈 1 项：启用规则后打开书约 2 秒（见缺陷 1），已修复并复跑 `bash tools/verify.sh` 四关全绿，待用户复测。
 - 2026-12-22 用户验收反馈 2 项：作者话规则漏识别小写 `ps：` 与章末卷尾总结区块（见缺陷 2），已修复并复跑 `bash tools/verify.sh` 四关全绿，待用户复测。
+- 2026-12-22 用户验收反馈 3 项：「月末总结 / 第X卷总结」作者话块未识别（见缺陷 3）；标题 / 卷头误判见 CHG-20261221-03 缺陷记录。已修复并复跑 `bash tools/verify.sh` 四关全绿（725 测试），待用户复测。
+- 2026-12-22 用户验收反馈 4 项：作者话开头后被中间段落截断、未延续到章末（见缺陷 4）；第228章前后重复出现下一卷第一章见 CHG-20261221-03 缺陷记录。已修复并复跑 `bash tools/verify.sh` 四关全绿（729 测试），待用户复测。

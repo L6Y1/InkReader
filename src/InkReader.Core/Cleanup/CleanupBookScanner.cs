@@ -79,7 +79,7 @@ public static class CleanupBookScanner
                 duplicateParas += cleaned.DuplicateParagraphs;
                 authorNotes += cleaned.Notes.Count;
                 MergeHits(ruleHits, cleaned.RuleHits);
-                LearnCandidates(raw, entry.Title, candidateCounts, candidateSamples);
+                LearnCandidates(raw, entry.Title, engine, candidateCounts, candidateSamples);
             }
 
             var title = engine.CleanTitle(entry.Title);
@@ -128,8 +128,12 @@ public static class CleanupBookScanner
         }
     }
 
-    /// <summary>取一章最前 / 最后的若干非空行作为候选水印样本（排除与章标题相同的行）。</summary>
-    private static void LearnCandidates(string raw, string chapterTitle,
+    /// <summary>
+    /// 取一章最前 / 最后各若干行作为候选水印样本（排除与章标题相同的行）。
+    /// 作者话起始行（PS、作者有话说等）不算候选水印，也不占用首尾取样行数——
+    /// 章末作者话常覆盖到章末，需越过它继续向内取真正的水印候选行。
+    /// </summary>
+    private static void LearnCandidates(string raw, string chapterTitle, CleanupEngine engine,
         Dictionary<string, int> counts, Dictionary<string, string> samples)
     {
         var lines = SplitNonEmptyLines(raw);
@@ -150,8 +154,20 @@ public static class CleanupBookScanner
             if (!samples.ContainsKey(key)) samples[key] = trimmed;
         }
 
-        for (int i = 0; i < Math.Min(CandidateLinesPerEdge, lines.Count); i++) Consider(lines[i]);
-        for (int i = Math.Max(0, lines.Count - CandidateLinesPerEdge); i < lines.Count; i++) Consider(lines[i]);
+        int taken = 0;
+        for (int i = 0; i < lines.Count && taken < CandidateLinesPerEdge; i++)
+        {
+            if (engine.IsAuthorNoteStart(lines[i])) continue;
+            Consider(lines[i]);
+            taken++;
+        }
+        taken = 0;
+        for (int i = lines.Count - 1; i >= 0 && taken < CandidateLinesPerEdge; i--)
+        {
+            if (engine.IsAuthorNoteStart(lines[i])) continue;
+            Consider(lines[i]);
+            taken++;
+        }
     }
 
     private static List<string> SplitNonEmptyLines(string raw)

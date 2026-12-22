@@ -52,6 +52,10 @@ public static class ChapterHeadingParser
                         }
                     }
 
+                    // 正文里以「第X卷」开头的叙述句（如「第一卷是京察风云！」「第三卷结束了。」
+                    // 「第二卷总结」）不是卷头，避免破坏目录分组
+                    if (LooksLikeVolumeSentence(tail)) return false;
+
                     info = new ChapterHeadingInfo(true, unit, number, text);
                     return true;
                 }
@@ -71,10 +75,15 @@ public static class ChapterHeadingParser
                 return true;
             }
 
-            if (ChapterRegexes.Special.IsMatch(text))
+            if (ChapterRegexes.Special.Match(text) is { Success: true } special)
             {
-                info = new ChapterHeadingInfo(false, null, null, text);
-                return true;
+                // 无编号关键词后接正文句子不算标题（如「尾声里，她跌坐在许七安怀里。」「番外对后记是一种补充。」）
+                int kwEnd = special.Groups["kw"].Index + special.Groups["kw"].Length;
+                if (!LooksLikeSentence(text[kwEnd..]))
+                {
+                    info = new ChapterHeadingInfo(false, null, null, text);
+                    return true;
+                }
             }
         }
         catch (RegexMatchTimeoutException)
@@ -103,6 +112,26 @@ public static class ChapterHeadingParser
         string t = tail.TrimEnd();
         if (t.Length > 8) return true;
         return t.Contains('，') || t.Contains('；') || t.Contains('：');
+    }
+
+    /// <summary>
+    /// 卷 / 部行实为正文叙述句或卷尾作者话：以「是」起句、以句末标点收尾，
+    /// 或卷后缀为「总结 / 感言 / 小结 / 汇报 / 后记」（如「第二卷总结」）时不算卷头。
+    /// 同行卷章（卷前缀后带第X章）在调用前已由 <see cref="ChapterRegexes.EmbeddedChapter"/> 处理。
+    /// </summary>
+    private static bool LooksLikeVolumeSentence(string tail)
+    {
+        string t = tail.Trim();
+        if (t.Length == 0) return false;
+        if (LooksLikeSentence(tail)) return true;
+        if (t[0] == '是') return true;
+        if (t.StartsWith("总结", StringComparison.Ordinal)
+            || t.StartsWith("感言", StringComparison.Ordinal)
+            || t.StartsWith("小结", StringComparison.Ordinal)
+            || t.StartsWith("汇报", StringComparison.Ordinal)
+            || t.StartsWith("后记", StringComparison.Ordinal))
+            return true;
+        return t[^1] is '。' or '！' or '!' or '？' or '?';
     }
 
     private static ChapterUnit UnitOf(char unit) => unit switch

@@ -142,11 +142,13 @@ internal static class ProbeTestData
                     .Append(Sentences[(idx + 1) % Sentences.Length])
                     .Append(Sentences[(idx + 2) % Sentences.Length]).Append('\n');
             }
-            sb.Append(CleanupNotePs).Append('\n');
-            sb.Append(CleanupNoteAuthor).Append('\n');
+            // 末段：翻页残句、每章各异的收尾句、章末候选水印行，最后是作者话。
+            // 作者话一旦开头直到章末都属于它，因此放在最后两段（其后的段落不会单独显示）。
             sb.Append(CleanupPageBreakParagraph).Append('\n');
             sb.Append("这一章的收尾句各不相同，").Append(num).Append("章独有。\n");
             sb.Append(CleanupCandidateEnd).Append('\n');
+            sb.Append(CleanupNotePs).Append('\n');
+            sb.Append(CleanupNoteAuthor).Append('\n');
         }
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         return path;
