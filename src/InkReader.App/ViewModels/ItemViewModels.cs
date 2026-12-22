@@ -10,6 +10,9 @@ public partial class ChapterItemVm : ObservableObject
     public int Index { get; init; }
     public required string Title { get; init; }
 
+    /// <summary>所属卷分组下标；-1 表示本书平铺（无卷分组）。</summary>
+    public int GroupIndex { get; init; } = -1;
+
     /// <summary>是否为当前章。目录行据此显示强调色和左侧竖条。</summary>
     [ObservableProperty]
     private bool _isCurrent;
@@ -17,6 +20,24 @@ public partial class ChapterItemVm : ObservableObject
     /// <summary>估算的页数，例如「12 页」；尚未估算时为空。</summary>
     [ObservableProperty]
     private string _pageCount = string.Empty;
+}
+
+/// <summary>目录中的卷分组头（原文卷 / 部，或隐含「未分卷」组）。点击切换该组折叠。</summary>
+public partial class TocGroupVm : ObservableObject
+{
+    public int GroupIndex { get; init; }
+    public required string Title { get; init; }
+    public bool IsImplicit { get; init; }
+    public int StartChapter { get; init; }
+    public int ChapterCount { get; init; }
+
+    /// <summary>是否展开；默认展开。</summary>
+    [ObservableProperty]
+    private bool _isExpanded = true;
+
+    public bool IsCollapsed => !IsExpanded;
+
+    partial void OnIsExpandedChanged(bool value) => OnPropertyChanged(nameof(IsCollapsed));
 }
 
 /// <summary>书架卡片：2:3 渐变封面（书籍 id 哈希取色）+ 竖排书名与字数。</summary>

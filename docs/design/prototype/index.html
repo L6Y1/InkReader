@@ -367,11 +367,29 @@ input[type=range].prog::-moz-range-thumb{width:10px;height:10px;border-radius:50
 .seg button svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .seg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow1)}
 .drawer-body{flex:1;overflow-y:auto;padding:8px 12px 16px}
+.drawer-body.toc-mode{padding-top:0}
 /* 展开音色槽时隐藏外层抽屉的滚动条（仍可滚轮滚动），画面中只保留音色列表一根滚动条（决策 3·A） */
 .drawer-body.slot-open{scrollbar-width:none}
 .drawer-body.slot-open::-webkit-scrollbar{width:0;height:0}
 .dpanel{display:none}
 .dpanel.on{display:block}
+
+/* 目录分卷（CHG-20261221-03）：卷头在所属分组内吸顶，滚过卷末被下一卷推走，无独立固定条 */
+.toc-group{position:relative}
+.toc-vol{
+  position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:6px;width:100%;
+  height:34px;padding:0 12px;background:var(--surface);
+  font-size:12.5px;font-weight:600;color:var(--text2);text-align:left;
+  transition:background .15s var(--ease),color .15s var(--ease);
+}
+.toc-vol svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;transition:transform .15s var(--ease)}
+.toc-vol.collapsed svg{transform:rotate(-90deg)}
+.toc-vol .vname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toc-vol:hover{background:var(--surface2);color:var(--text);border-radius:7px}
+.toc-vol:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.toc-demo{display:flex;justify-content:flex-end;padding:10px 4px 2px}
+.toc-demo button{font-size:11px;color:var(--text2)}
+.toc-demo button:hover{color:var(--accent)}
 
 .chap-item{
   display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-radius:7px;
@@ -906,7 +924,7 @@ input[type=range].rng:focus-visible{outline:2px solid var(--accent);outline-offs
           <button data-tab="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>设置</button>
         </div>
       </div>
-      <div class="drawer-body">
+      <div class="drawer-body toc-mode">
 
         <div class="dpanel on" data-panel="toc" id="tocPanel"></div>
 
@@ -1363,10 +1381,46 @@ const BOOKS = [
   {t:'纸上江湖', a:'丁一舟', p:12, when:'上周',       cov:'cinn'},
   {t:'南巷书店', a:'陈晚灯', p:74, when:'上周',       cov:'blue'},
 ];
-const CHAPTERS = ['第二十章 寒江独钓','第二十一章 旧事重提','第二十二章 灯下故人','第二十三章 风波乍起',
-  '第二十四章 山雨欲来','第二十五章 满城风雨','第二十六章 孤舟一叶','第二十七章 渡口残阳',
-  '第二十八章 故人西辞','第二十九章 长夜将尽','第三十章 江上晓色','第三十一章 归途'];
-const CUR_CHAP = 4;
+function cnNum(n){
+  const d='零一二三四五六七八九';
+  if(n<10) return d[n];
+  if(n<20) return '十'+(n%10?d[n%10]:'');
+  return d[Math.floor(n/10)]+'十'+(n%10?d[n%10]:'');
+}
+const CHAPTERS = (()=>{
+  const fixed = {
+    20:'寒江独钓',21:'旧事重提',22:'灯下故人',23:'风波乍起',24:'山雨欲来',25:'满城风雨',26:'孤舟一叶',
+    27:'渡口残阳',28:'故人西辞',29:'长夜将尽',30:'江上晓色',31:'归途'
+  };
+  const other = ['寒江夜泊','雾起','渡口无人','旧灯','远客','入城','雨夜书铺','故纸堆中','一局残棋','青衫客',
+    '夜航','半盏茶','风过石桥','钟声','雪落江心','山门','灯影','旧约','归舟',
+    '雾散','岸上','余灯','夜航船','江心月','旧梦','风起','孤灯','渡口','雁归','晨钟','山雨','长夜未央','晓色初开','残局','天光','归处'];
+  const out = []; let k = 0;
+  for(let n=1;n<=48;n++) out.push(`第${cnNum(n)}章 ${fixed[n] || other[k++]}`);
+  return out;
+})();
+const CUR_CHAP = 23;
+
+/* 目录形态（原型演示）：完整分卷 / 部分分卷（含缺失段归入「未分卷」）/ 不分卷 */
+const TOC_SHAPES = [
+  {key:'full', name:'完整分卷', groups:[
+    {id:'f1', title:'第一卷 雾起寒江', from:0,  to:13},
+    {id:'f2', title:'第二卷 山雨欲来', from:14, to:33},
+    {id:'f3', title:'第三卷 长夜将晓', from:34, to:47},
+  ]},
+  {key:'partial', name:'部分分卷', groups:[
+    {id:'p0', title:'未分卷',         from:0,  to:5},
+    {id:'p1', title:'第一卷 雾起寒江', from:6,  to:17},
+    {id:'p2', title:'第二卷 山雨欲来', from:18, to:29},
+    {id:'p3', title:'未分卷',         from:30, to:39},
+    {id:'p4', title:'第三卷 长夜将晓', from:40, to:47},
+  ]},
+  {key:'flat', name:'不分卷', groups:[
+    {id:'x0', title:null, from:0, to:47},
+  ]},
+];
+let tocShapeIdx = 0;
+const tocCollapsed = new Set();
 
 /* 三页示例文本（原创） */
 const PAGES = [
@@ -1384,14 +1438,14 @@ const PAGES = [
 const PAGE_TOTAL = 42, PAGE_START = 3; /* 模拟本章第 3 页起 */
 
 const BOOKMARKS = [
-  {t:'第二十二章 灯下故人', s:'那盏灯点起来的时候,整条巷子忽然安静了,连狗都不叫。', m:'3 天前 · 41%'},
-  {t:'第二十四章 山雨欲来', s:'「你懂棋?」老者问。「不懂。」沈知白说……', m:'今天 · 62%'},
+  {t:'第二卷 山雨欲来 · 第二十二章 灯下故人', s:'那盏灯点起来的时候,整条巷子忽然安静了,连狗都不叫。', m:'3 天前 · 41%'},
+  {t:'第二卷 山雨欲来 · 第二十四章 山雨欲来', s:'「你懂棋?」老者问。「不懂。」沈知白说……', m:'今天 · 62%'},
 ];
 const HITS = [
-  {chap:'第十二章 夜航船', exc:'那盏<span class="hl">灯</span>是旧式的玻璃罩子,风一吹,光就在舱壁上晃,像水底的气泡。'},
-  {chap:'第二十二章 灯下故人', exc:'<span class="hl">灯</span>下坐着的人没有抬头,只说:「你来得比我想的早。」'},
-  {chap:'第二十四章 山雨欲来', exc:'老者抬头看了他一眼,把那颗黑子拈了回来,重新落在小目上。<span class="hl">灯</span>影斜斜地切过棋盘。'},
-  {chap:'第三十章 江上晓色', exc:'天将晓未晓,渔火尽数熄了,只剩渡口的<span class="hl">灯</span>还亮着一盏。'},
+  {chap:'第一卷 雾起寒江 · 第十二章 夜航船', exc:'那盏<span class="hl">灯</span>是旧式的玻璃罩子,风一吹,光就在舱壁上晃,像水底的气泡。'},
+  {chap:'第二卷 山雨欲来 · 第二十二章 灯下故人', exc:'<span class="hl">灯</span>下坐着的人没有抬头,只说:「你来得比我想的早。」'},
+  {chap:'第二卷 山雨欲来 · 第二十四章 山雨欲来', exc:'老者抬头看了他一眼,把那颗黑子拈了回来,重新落在小目上。<span class="hl">灯</span>影斜斜地切过棋盘。'},
+  {chap:'第二卷 山雨欲来 · 第三十章 江上晓色', exc:'天将晓未晓,渔火尽数熄了,只剩渡口的<span class="hl">灯</span>还亮着一盏。'},
 ];
 
 /* ================= 状态 ================= */
@@ -1428,6 +1482,7 @@ function openReader(book){
   S.reader = true;
   $('shelf').hidden = true; $('reader').hidden = false;
   $('topChapter').textContent = CHAPTERS[CUR_CHAP];
+  tocShapeIdx = 0; tocCollapsed.clear();
   renderPage(0); renderToc(); renderBm(); renderHits('灯');
   showChrome(); toast(`正在阅读《${book.t}》`);
 }
@@ -2862,6 +2917,10 @@ function switchTab(tab){
   activeTab = tab;
   document.querySelectorAll('#segBar button').forEach(b=>b.classList.toggle('on', b.dataset.tab===tab));
   document.querySelectorAll('.dpanel').forEach(p=>p.classList.toggle('on', p.dataset.panel===tab));
+  const body = document.querySelector('.drawer-body');
+  body.classList.toggle('toc-mode', tab==='toc');
+  if(tab==='toc') requestAnimationFrame(locateToc);
+  else body.scrollTop = 0;
   if(tab!=='set') closeSub();
   if(tab!=='tts' && (openRole>=0 || fixedQuery || tempQuery)){ openRole=-1; fixedQuery=''; tempQuery=''; groupScroll={fixed:0,temp:0}; renderTts(); }   /* 离开朗读页签时收起音色选择子页并清空组内搜索词 */
 }
@@ -2874,14 +2933,66 @@ $('setBtn').onclick = ()=>openDrawer('set');
 $('backBtn').onclick = backToShelf;
 
 function renderToc(){
-  $('tocPanel').innerHTML = CHAPTERS.map((c,i)=>`
-    <div class="chap-item ${i===CUR_CHAP?'current':''}" data-i="${i}">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c}</span>
-      <span class="pn">${(i+3)*6}页</span>
-    </div>`).join('');
-  $('tocPanel').querySelectorAll('.chap-item').forEach(el=>{
-    el.onclick = ()=>{ renderToc(); toast(`已跳转:${CHAPTERS[+el.dataset.i]}`); };
+  const shape = TOC_SHAPES[tocShapeIdx];
+  const panel = $('tocPanel');
+  let html = '';
+  shape.groups.forEach(g=>{
+    const collapsed = tocCollapsed.has(g.id);
+    html += `<section class="toc-group" data-g="${g.id}">`;
+    if(g.title){
+      html += `<button class="toc-vol${collapsed?' collapsed':''}" data-g="${g.id}" aria-expanded="${!collapsed}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        <span class="vname">${g.title}</span>
+      </button>`;
+    }
+    html += `<div class="toc-chaps"${collapsed?' hidden':''}>`;
+    for(let i=g.from;i<=g.to;i++){
+      html += `<div class="chap-item ${i===CUR_CHAP?'current':''}" data-i="${i}">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${CHAPTERS[i]}</span>
+        <span class="pn">${(i+3)*6}页</span>
+      </div>`;
+    }
+    html += `</div></section>`;
   });
+  html += `<div class="toc-demo"><button id="tocShapeBtn" title="原型演示：切换目录形态">演示：切换目录形态（${shape.name}）→</button></div>`;
+  panel.innerHTML = html;
+  panel.querySelectorAll('.toc-vol').forEach(btn=>btn.onclick = ()=>toggleTocGroup(btn.dataset.g));
+  panel.querySelectorAll('.chap-item').forEach(el=>{
+    el.onclick = ()=>toast(`已跳转:${CHAPTERS[+el.dataset.i]}`);
+  });
+  $('tocShapeBtn').onclick = cycleTocShape;
+}
+function toggleTocGroup(gid){
+  const sec = $('tocPanel').querySelector(`.toc-group[data-g="${gid}"]`);
+  if(!sec) return;
+  const chaps = sec.querySelector('.toc-chaps');
+  const btn = sec.querySelector('.toc-vol');
+  const collapsed = !chaps.hidden;
+  chaps.hidden = collapsed;
+  btn.classList.toggle('collapsed', collapsed);
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  if(collapsed) tocCollapsed.add(gid); else tocCollapsed.delete(gid);
+}
+function cycleTocShape(){
+  tocShapeIdx = (tocShapeIdx + 1) % TOC_SHAPES.length;
+  tocCollapsed.clear();
+  renderToc();
+  locateToc();
+}
+/* 打开目录 / 切回目录：当前章滚到吸顶卷头（34px）正下方；若当前卷已收起，则定位到卷头 */
+function locateToc(){
+  const body = document.querySelector('.drawer-body');
+  const panel = $('tocPanel');
+  if(!panel || !panel.classList.contains('on')) return;
+  const cur = panel.querySelector('.chap-item.current');
+  if(!cur) return;
+  const group = cur.closest('.toc-group');
+  const vol = group ? group.querySelector('.toc-vol') : null;
+  const hidden = cur.offsetParent === null;
+  const anchor = hidden && vol ? vol : cur;
+  const sticky = !hidden && vol ? 34 : 0;
+  const top = anchor.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+  body.scrollTop = Math.max(0, top - sticky);
 }
 function renderBm(){
   $('bmList').innerHTML = BOOKMARKS.map(b=>`

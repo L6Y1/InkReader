@@ -914,6 +914,51 @@
         <Setter Property="Padding" Value="12,0"/>
     </Style>
 
+    <!-- 目录卷头行：34 高，自身不响应选中 / 悬停；悬停与焦点由内部卷头按钮负责 -->
+    <Style x:Key="TocGroupRow" TargetType="ListBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <ContentPresenter/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 目录卷头按钮（列表内与吸顶共用）：34 高、不透明 surface 底、悬停 surface-2；图标与文字随 Foreground -->
+    <Style x:Key="TocGroupRowButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 书签行：10/12 内边距 -->
     <Style x:Key="BmRow" TargetType="ListBoxItem" BasedOn="{StaticResource ListRowBase}">
         <Setter Property="Padding" Value="12,10"/>

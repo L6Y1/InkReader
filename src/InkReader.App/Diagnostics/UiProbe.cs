@@ -291,28 +291,196 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     private static string Brush(Brush? b) => b is SolidColorBrush s ? s.Color.ToString() : b?.ToString() ?? "null";
 
     /// <summary>
-    /// 目录滚动守卫：打开目录、从其它页签切到目录、滚走后重开，列表都必须滚动到当前正在阅读的章节。
-    /// 回归场景：当前章在抽屉关闭、目录面板 Collapsed 时更新，此时对隐藏列表调用 ScrollIntoView 不生效，
-    /// 目录打开后总是停在第一章。检查选中容器相对列表视口的位置，以及列表的纵向滚动偏移。
+    /// 目录守卫（CHG-20261221-01 / -03）：
+    /// ① 打开目录、从其它页签切到目录、滚走后重开时，当前章行完整可见且不被吸顶卷头遮挡，视口顶部显示当前章所属卷的卷头；
+    /// ② 滚动时吸顶卷头跟随视口顶部所属卷切换，真实卷头到顶时由真实卷头接管（不出现两行卷头）；
+    /// ③ 点击卷头（列表内与吸顶共用命令）收起当前卷：章节行隐藏、当前章选中清空但阅读位置不变，再点恢复；
+    /// ④ 回到首屏以内的章时目录停在顶部；检查结束后恢复原阅读位置。
     /// </summary>
     private async Task DumpTocScrollAsync(string dir)
     {
         var lines = new List<string>();
         var list = Drawer.ChapterList;
+        var sticky = Drawer.TocStickyHeader;
         var start = Position;
-        int target = Math.Min(20, Reader.Chapters.Count - 1);   // 第 21 章：首屏之外
+        // 最后一卷的第一章：首屏之外，用于验证打开定位、卷头吸顶与收起当前卷
+        int target = Reader.TocGroups.Count > 0
+            ? Math.Min(Reader.TocGroups[^1].StartChapter, Reader.Chapters.Count - 1)
+            : Math.Min(20, Reader.Chapters.Count - 1);
 
         _shell.CloseDrawer();
         await Task.Delay(300);
         await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[target]);
         await Task.Delay(350);
 
-        // ① 打开抽屉进入目录：当前章必须进入可见区域
+        // ① 打开抽屉进入目录：当前章必须完整可见，顶部是当前章所属卷的卷头
         _shell.OpenDrawer(DrawerTab.Toc);
         await Task.Delay(500);
         lines.Add(DescribeToc("① 打开目录", target, expectScrolled: true));
 
-        // ② 先把目录滚回顶部，再切到其它页签，然后切回目录：同样回到当前章
+        // ② 滚动到第二卷中间：吸顶卷头切换为第二卷
+        int mid = Math.Max(0, target - 5);   // 第 16 章：仍在第二卷内
+        ScrollToRow(mid, extra: 10);
+        await Task.Delay(350);
+        lines.Add(DescribeSticky("② 滚到第二卷中段", mid, expectVisible: true));
+
+        // ③ 真实卷头到达视口顶部：吸顶层隐藏，由真实卷头接管（不出现两行卷头）
+        var lastGroup = Reader.TocGroups.Count > 0 ? Reader.TocGroups[^1] : null;
+        if (lastGroup is not null)
+        {
+            ScrollToOffset(RowTop(TocPos(lastGroup)));
+            await Task.Delay(300);
+            // 像素虚拟化混合行高时未实现的卷头按章节行高估算，落点会偏几像素：
+            // 按卷头容器的真实位置校正到视口顶部，等价于用户把卷头正好滚到顶
+            for (int k = 0; k < 4; k++)
+            {
+                if (list.ItemContainerGenerator.ContainerFromItem(lastGroup) is not ListBoxItem topRow) break;
+                double y = topRow.TranslatePoint(new Point(0, 0), list).Y;
+                if (Math.Abs(y) <= 1.5) break;
+                ScrollToc(sv => sv.ScrollToVerticalOffset(sv.VerticalOffset + y));
+                await Task.Delay(200);
+            }
+            bool handoff = sticky.Visibility != Visibility.Visible && RealHeaderAtTop(lastGroup);
+            lines.Add($"③ 真实卷头接管: sticky={sticky.Visibility} 真实卷头在顶={RealHeaderAtTop(lastGroup)} "
+                      + $"{(handoff ? "OK" : "FAIL")}");
+
+            // ④ 两卷交界处：略滚过卷头，吸顶卷头已切换为最后一卷
+            ScrollToc(sv => sv.ScrollToVerticalOffset(sv.VerticalOffset + 12));
+            await Task.Delay(350);
+            lines.Add(DescribeSticky("④ 两卷交界吸顶", Reader.Chapters[lastGroup.StartChapter].Index, expectVisible: true));
+            Snap(dir, "04c-drawer-toc-boundary.png");
+
+            // ⑤ 收起当前卷（列表内卷头按钮与吸顶卷头绑定同一个命令）：章节行隐藏、选中清空、
+            //    阅读位置不变；卷头落在视口底部，上方由前面展开卷的章节填满，顶部吸顶仍有卷头
+            var groupButton = list.ItemContainerGenerator.ContainerFromItem(lastGroup) is ListBoxItem groupRow
+                ? FindDescendant<Button>(groupRow) : null;
+            var currentChapter = Reader.Chapters[target];
+            int beforeChapter = Position.Chapter;
+            bool wiring = groupButton is not null && groupButton.Command is not null
+                          && groupButton.CommandParameter == lastGroup
+                          && sticky.Command is not null && sticky.CommandParameter == lastGroup
+                          && ReferenceEquals(groupButton.Command, sticky.Command);
+            groupButton?.Command?.Execute(groupButton.CommandParameter);
+            await Task.Delay(450);
+            bool collapsedBottom = GroupHeaderAtBottom(lastGroup);
+            bool stickyEarlier = sticky.Visibility == Visibility.Visible
+                                 && sticky.Content is TocGroupVm topGroup
+                                 && topGroup.GroupIndex < lastGroup.GroupIndex;
+            bool hidden = !Reader.TocItems.Contains(currentChapter)
+                          && lastGroup is { IsExpanded: false, IsCollapsed: true }
+                          && Reader.SelectedChapter is null
+                          && Reader.Chapters[target].IsCurrent
+                          && Position.Chapter == beforeChapter
+                          && collapsedBottom && stickyEarlier;
+            lines.Add($"⑤ 收起当前卷: 命令接通={wiring} 行隐藏={!Reader.TocItems.Contains(currentChapter)} "
+                      + $"展开={lastGroup?.IsExpanded} "
+                      + $"选中={(Reader.SelectedChapter is null ? "null" : Reader.SelectedChapter.Index.ToString())} "
+                      + $"当前章={Position.Chapter} 卷头在底={collapsedBottom} "
+                      + $"顶部卷头={(sticky.Content as TocGroupVm)?.Title ?? "隐藏"} "
+                      + $"{(wiring && hidden ? "OK" : "FAIL")}");
+            Snap(dir, "04b-drawer-toc-collapsed.png");
+
+            // ⑥ 再点卷头展开：章节行回来、当前章重新选中
+            var collapsedButton = list.ItemContainerGenerator.ContainerFromItem(lastGroup) is ListBoxItem collapsedRow
+                ? FindDescendant<Button>(collapsedRow) : null;
+            collapsedButton?.Command?.Execute(collapsedButton.CommandParameter);
+            await Task.Delay(450);
+            bool restored = lastGroup is { IsExpanded: true }
+                            && Reader.TocItems.Contains(currentChapter)
+                            && ReferenceEquals(Reader.SelectedChapter, currentChapter);
+            lines.Add($"⑥ 再点展开: 展开={lastGroup?.IsExpanded} 行恢复={Reader.TocItems.Contains(currentChapter)} "
+                      + $"选中={(Reader.SelectedChapter?.Index.ToString() ?? "null")} {(restored ? "OK" : "FAIL")}");
+
+            // ⑥b 连续收起：第二卷收起（第一卷展开 → 第二卷贴底、上方由第一卷章节填满），
+            //     再收起第三卷（第二卷已收起 → 第三卷贴底、第二卷卷头紧贴其上方、第一卷章节继续填充）
+            if (Reader.TocGroups.Count >= 3)
+            {
+                var firstGroup = Reader.TocGroups[0];
+                var secondGroup = Reader.TocGroups[1];
+                var lastGroupVm = lastGroup!;
+                Reader.ToggleTocGroupCommand.Execute(secondGroup);
+                await Task.Delay(450);
+                bool secondBottom = GroupHeaderAtBottom(secondGroup)
+                                    && sticky.Visibility == Visibility.Visible
+                                    && ReferenceEquals(sticky.Content, firstGroup);
+                Reader.ToggleTocGroupCommand.Execute(lastGroupVm);
+                await Task.Delay(450);
+                double? secondAbove = GroupHeaderBottom(secondGroup);
+                double? lastTop = GroupHeaderTop(lastGroupVm);
+                bool stacked = lastGroupVm is { IsExpanded: false }
+                               && secondGroup is { IsExpanded: false }
+                               && GroupHeaderAtBottom(lastGroupVm)
+                               && secondAbove is not null && lastTop is not null
+                               && Math.Abs(secondAbove.Value - lastTop.Value) <= 1.5
+                               && sticky.Visibility == Visibility.Visible
+                               && ReferenceEquals(sticky.Content, firstGroup)
+                               && Reader.SelectedChapter is null;
+                lines.Add($"⑥b 连续收起: 第二卷贴底={secondBottom} 第三卷贴底={GroupHeaderAtBottom(lastGroupVm)} "
+                          + $"第二卷紧贴第三卷上方={(secondAbove is not null && lastTop is not null && Math.Abs(secondAbove.Value - lastTop.Value) <= 1.5)} "
+                          + $"顶部卷头={(sticky.Content as TocGroupVm)?.Title ?? "隐藏"} "
+                          + $"{(secondBottom && stacked ? "OK" : "FAIL")}");
+
+                // 恢复两次展开，供后续 ⑦ 定位当前章
+                Reader.ToggleTocGroupCommand.Execute(secondGroup);
+                await Task.Delay(300);
+                Reader.ToggleTocGroupCommand.Execute(lastGroupVm);
+                await Task.Delay(350);
+
+                // ⑥b2 依次收起第一、二、三卷：全部收起后只剩三行卷头，从顶部开始依次紧贴排列；
+                //      上方不留白、列表不再可滚动（不会滚出上下空白）
+                Reader.ToggleTocGroupCommand.Execute(firstGroup);
+                await Task.Delay(400);
+                bool firstTopAligned = GroupHeaderTop(firstGroup) is { } ft && Math.Abs(ft) <= 1.5;
+                Reader.ToggleTocGroupCommand.Execute(secondGroup);
+                await Task.Delay(400);
+                bool secondStacked = GroupHeaderBottom(firstGroup) is { } fb1
+                                     && GroupHeaderTop(secondGroup) is { } st1
+                                     && Math.Abs(fb1 - st1) <= 1.5;
+                Reader.ToggleTocGroupCommand.Execute(lastGroupVm);
+                await Task.Delay(400);
+                bool allStacked = lastGroupVm is { IsExpanded: false }
+                                  && secondGroup is { IsExpanded: false }
+                                  && firstGroup is { IsExpanded: false }
+                                  && GroupHeaderTop(firstGroup) is { } ft2 && Math.Abs(ft2) <= 1.5
+                                  && GroupHeaderBottom(firstGroup) is { } fb2
+                                  && GroupHeaderTop(secondGroup) is { } st2
+                                  && Math.Abs(fb2 - st2) <= 1.5
+                                  && GroupHeaderBottom(secondGroup) is { } fb3
+                                  && GroupHeaderTop(lastGroupVm) is { } st3
+                                  && Math.Abs(fb3 - st3) <= 1.5
+                                  && sticky.Visibility != Visibility.Visible
+                                  && Reader.TocItems.All(item => item is TocGroupVm)
+                                  && TocScrollableHeight() < 0.5;
+                lines.Add($"⑥b2 全部收起(顶部无留白): 第一卷在顶={firstTopAligned} 第二卷紧贴第一卷={secondStacked} "
+                          + $"三卷依次紧贴且不可滚动={allStacked} 可滚={TocScrollableHeight():0} "
+                          + $"{(firstTopAligned && secondStacked && allStacked ? "OK" : "FAIL")}");
+
+                Snap(dir, "04e-drawer-toc-all-collapsed.png");
+
+                // 恢复全部展开，供后续 ⑥c / ⑦
+                Reader.ToggleTocGroupCommand.Execute(firstGroup);
+                await Task.Delay(250);
+                Reader.ToggleTocGroupCommand.Execute(secondGroup);
+                await Task.Delay(250);
+                Reader.ToggleTocGroupCommand.Execute(lastGroupVm);
+                await Task.Delay(350);
+            }
+
+            // ⑥c 滚到列表最底：最后一章贴住视口底边，顶部吸顶与视口顶部实际内容一致，页面不露空白
+            ScrollToc(sv => sv.ScrollToEnd());
+            await Task.Delay(300);
+            ScrollToc(sv => sv.ScrollToEnd());
+            await Task.Delay(400);
+            var lastChapter = Reader.Chapters[^1];
+            double endOffset = FindDescendant<ScrollViewer>(list)?.VerticalOffset ?? -1;
+            bool endOk = RowAtBottom(lastChapter) && TopContentMatchesSticky(endOffset);
+            lines.Add($"⑥c 滚到列表末尾: 最后一章贴底={RowAtBottom(lastChapter)} "
+                      + $"顶部={(TopContentMatchesSticky(endOffset) ? "正确" : "错误")} "
+                      + $"顶部卷头={(sticky.Content as TocGroupVm)?.Title ?? "隐藏"} {(endOk ? "OK" : "FAIL")}");
+            Snap(dir, "04d-drawer-toc-end.png");
+        }
+
+        // ⑦ 先把目录滚回顶部，再切到其它页签，然后切回目录：同样回到当前章
         ScrollToc(sv => sv.ScrollToTop());
         await Task.Delay(200);
         bool topFirst = (FindDescendant<ScrollViewer>(list)?.VerticalOffset ?? -1) < 0.5;
@@ -320,25 +488,25 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(350);
         _shell.TocTabSelected = true;   // 等价于点击分段控件的「目录」
         await Task.Delay(500);
-        lines.Add(DescribeToc($"② 切到目录(切之前已滚回顶部={topFirst})", target, expectScrolled: true));
+        lines.Add(DescribeToc($"⑦ 切到目录(切之前已滚回顶部={topFirst})", target, expectScrolled: true));
 
-        // ③ 在目录里手动滚回顶部后关闭抽屉，再重新打开：仍回到当前章
+        // ⑧ 在目录里手动滚回顶部后关闭抽屉，再重新打开：仍回到当前章
         ScrollToc(sv => sv.ScrollToTop());
         await Task.Delay(200);
         _shell.CloseDrawer();
         await Task.Delay(350);
         _shell.OpenDrawer(DrawerTab.Toc);
         await Task.Delay(500);
-        lines.Add(DescribeToc("③ 滚走后重开", target, expectScrolled: true));
+        lines.Add(DescribeToc("⑧ 滚走后重开", target, expectScrolled: true));
 
-        // ④ 恢复：回到原来的章（首屏以内），目录停在顶部且当前章可见
+        // ⑨ 恢复：回到原来的章（首屏以内），目录停在顶部且当前章可见
         _shell.CloseDrawer();
         await Task.Delay(300);
         await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[start.Chapter]);
         await Task.Delay(350);
         _shell.OpenDrawer(DrawerTab.Toc);
         await Task.Delay(500);
-        lines.Add(DescribeToc($"④ 回到第 {start.Chapter + 1} 章", start.Chapter, expectScrolled: false));
+        lines.Add(DescribeToc($"⑨ 回到第 {start.Chapter + 1} 章", start.Chapter, expectScrolled: false));
         _shell.CloseDrawer();
         await Task.Delay(350);
         var end = Position;
@@ -352,25 +520,156 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             if (FindDescendant<ScrollViewer>(list) is { } sv) action(sv);
         }
 
+        void ScrollToOffset(double offset)
+        {
+            if (FindDescendant<ScrollViewer>(list) is not { } sv) return;
+            sv.ScrollToVerticalOffset(Math.Clamp(offset, 0, Math.Max(0, sv.ScrollableHeight)));
+        }
+
+        void ScrollToRow(int chapterIndex, double extra)
+        {
+            if (chapterIndex < 0 || chapterIndex >= Reader.Chapters.Count) return;
+            int pos = Reader.TocItems.IndexOf(Reader.Chapters[chapterIndex]);
+            if (pos >= 0) ScrollToOffset(RowTop(pos) + extra);
+        }
+
+        int TocPos(object item) => Reader.TocItems.IndexOf(item);
+
+        double RowTop(int tocPosition)
+        {
+            double y = 0;
+            for (int i = 0; i < tocPosition && i < Reader.TocItems.Count; i++)
+            {
+                y += Reader.TocItems[i] switch
+                {
+                    TocGroupVm => 34,
+                    _ => 38,
+                };
+            }
+            return y;
+        }
+
+        int GroupIndexOfChapter(int chapterIndex)
+            => chapterIndex >= 0 && chapterIndex < Reader.Chapters.Count
+                ? Reader.Chapters[chapterIndex].GroupIndex : -1;
+
+        TocGroupVm? GroupOf(int chapterIndex)
+        {
+            int g = GroupIndexOfChapter(chapterIndex);
+            return g >= 0 && g < Reader.TocGroups.Count ? Reader.TocGroups[g] : null;
+        }
+
+        bool RealHeaderAtTop(TocGroupVm group)
+        {
+            if (list.ItemContainerGenerator.ContainerFromItem(group) is not ListBoxItem row) return false;
+            var p = row.TranslatePoint(new Point(0, 0), list);
+            return Math.Abs(p.Y) < 1.5;
+        }
+
+        double? GroupHeaderTop(TocGroupVm group)
+            => list.ItemContainerGenerator.ContainerFromItem(group) is ListBoxItem row
+                ? row.TranslatePoint(new Point(0, 0), list).Y
+                : null;
+
+        double? GroupHeaderBottom(TocGroupVm group)
+            => list.ItemContainerGenerator.ContainerFromItem(group) is ListBoxItem row
+                ? row.TranslatePoint(new Point(0, 0), list).Y + row.ActualHeight
+                : null;
+
+        bool GroupHeaderAtBottom(TocGroupVm group)
+        {
+            if (list.ItemContainerGenerator.ContainerFromItem(group) is not ListBoxItem row) return false;
+            var p = row.TranslatePoint(new Point(0, 0), list);
+            return p.Y >= -0.5 && Math.Abs(p.Y + row.ActualHeight - list.ActualHeight) <= 1.5;
+        }
+
+        bool RowAtBottom(ChapterItemVm chapter)
+        {
+            if (list.ItemContainerGenerator.ContainerFromItem(chapter) is not ListBoxItem row) return false;
+            var p = row.TranslatePoint(new Point(0, 0), list);
+            double stickyHeight = sticky.Visibility == Visibility.Visible ? sticky.ActualHeight : 0;
+            return p.Y >= stickyHeight - 0.5
+                   && Math.Abs(p.Y + row.ActualHeight - list.ActualHeight) <= 1.5;
+        }
+
+        double TocScrollableHeight()
+            => FindDescendant<ScrollViewer>(list) is { } sv ? sv.ScrollableHeight : 0;
+
+        /// <summary>
+        /// 吸顶卷头必须与视口顶部实际所在的行一致（用已实现容器的真实位置判断，避免虚拟化估算偏差）；
+        /// 视口顶恰好落在真实卷头上时由真实卷头接管。顶部行未实现或已滚出内容区都算错误。
+        /// </summary>
+        bool TopContentMatchesSticky(double offset)
+        {
+            var items = Reader.TocItems;
+            if (items.Count == 0) return true;
+            int idx = -1;
+            double y = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (list.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem row) continue;
+                double ry = row.TranslatePoint(new Point(0, 0), list).Y;
+                if (ry <= 1.5 && ry + row.ActualHeight > 1.5)
+                {
+                    idx = i;
+                    y = ry;
+                    break;
+                }
+            }
+            if (idx < 0) return false;   // 视口顶部没有真实行：滚动越界或空白
+            if (items[idx] is TocGroupVm header)
+            {
+                if (Math.Abs(y) <= 1.5)
+                    return sticky.Visibility != Visibility.Visible && RealHeaderAtTop(header);
+                return sticky.Visibility == Visibility.Visible && ReferenceEquals(sticky.Content, header);
+            }
+            if (items[idx] is ChapterItemVm ch && ch.GroupIndex >= 0
+                && ch.GroupIndex < Reader.TocGroups.Count)
+                return sticky.Visibility == Visibility.Visible
+                       && ReferenceEquals(sticky.Content, Reader.TocGroups[ch.GroupIndex]);
+            return true;
+        }
+
+        string DescribeSticky(string label, int chapterIndex, bool expectVisible)
+        {
+            var expected = GroupOf(chapterIndex);
+            bool visible = sticky.Visibility == Visibility.Visible;
+            var content = sticky.Content as TocGroupVm;
+            bool ok = expected is null
+                ? !visible
+                : expectVisible
+                    ? visible && ReferenceEquals(content, expected)
+                    : !visible;
+            return $"{label}: 期望={expected?.Title ?? "无"} 吸顶={(visible ? content?.Title ?? "?" : "隐藏")} "
+                   + $"{(ok ? "OK" : "FAIL")}";
+        }
+
         string DescribeToc(string label, int expectedChapter, bool expectScrolled)
         {
-            int index = list.SelectedIndex;
-            double offset = FindDescendant<ScrollViewer>(list)?.VerticalOffset ?? -1;
+            var scroller = FindDescendant<ScrollViewer>(list);
+            double offset = scroller?.VerticalOffset ?? -1;
             double viewport = list.ActualHeight;
             bool visible = false;
             double rowTop = 0, rowBottom = 0;
-            if (list.SelectedItem is not null
-                && list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem) is ListBoxItem row)
+            if (list.SelectedItem is ChapterItemVm selected
+                && list.ItemContainerGenerator.ContainerFromItem(selected) is ListBoxItem row)
             {
                 var p = row.TranslatePoint(new Point(0, 0), list);
                 rowTop = p.Y;
                 rowBottom = p.Y + row.ActualHeight;
-                visible = rowTop >= -0.5 && rowBottom <= viewport + 0.5;
+                double stickyHeight = sticky.Visibility == Visibility.Visible ? sticky.ActualHeight : 0;
+                visible = rowTop >= stickyHeight - 0.5 && rowBottom <= viewport + 0.5;
             }
+            int index = (list.SelectedItem as ChapterItemVm)?.Index ?? -1;
             bool offsetOk = expectScrolled ? offset > 0 : offset < 0.5;
-            bool ok = index == expectedChapter && visible && offsetOk;
+            bool topOk = TopContentMatchesSticky(offset);
+            double total = RowTop(Reader.TocItems.Count);
+            // 虚拟化像素滚动的可滚动高度按已实现行估算，滚动器自身可能多出 2px 余量，留 4px 容差
+            bool noBlank = offset <= Math.Max(0, total - viewport) + 4;
+            bool ok = index == expectedChapter && visible && offsetOk && topOk && noBlank;
             return $"{label}: 选中={index}(expect {expectedChapter}) offset={offset:0} 视口高={viewport:0} "
-                   + $"当前行=[{rowTop:0},{rowBottom:0}] 可见={(visible ? "是" : "否")} {(ok ? "OK" : "FAIL")}";
+                   + $"当前行=[{rowTop:0},{rowBottom:0}] 可见={(visible ? "是" : "否")} "
+                   + $"顶部={(topOk ? "正确" : "错误")} 无空白={(noBlank ? "是" : "否")} {(ok ? "OK" : "FAIL")}";
         }
     }
 

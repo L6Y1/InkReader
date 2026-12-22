@@ -4,9 +4,81 @@
              xmlns:controls="clr-namespace:InkReader.App.Controls"
              xmlns:settings="clr-namespace:InkReader.App.Views.Settings"
              xmlns:views="clr-namespace:InkReader.App.Views"
+             xmlns:vm="clr-namespace:InkReader.App.ViewModels"
              xmlns:conv="clr-namespace:InkReader.App.Converters">
     <UserControl.Resources>
         <conv:EmptyCountToVisibilityConverter x:Key="EmptyCount"/>
+
+        <!-- 卷头内容（列表内卷头与吸顶卷头共用）：12 高箭头 + 6 间距 + 12.5 SemiBold 卷名，单行省略 -->
+        <DataTemplate x:Key="TocGroupHeaderTemplate" DataType="{x:Type vm:TocGroupVm}">
+            <Grid Height="34" Margin="12,0,12,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="12" Height="12"
+                      Data="{StaticResource Ico.ChevD}" VerticalAlignment="Center"
+                      Visibility="{Binding IsExpanded, Converter={StaticResource Bool2Vis}}"/>
+                <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="12" Height="12"
+                      Data="{StaticResource Ico.ChevR}" VerticalAlignment="Center"
+                      Visibility="{Binding IsCollapsed, Converter={StaticResource Bool2Vis}}"/>
+                <TextBlock Grid.Column="2" Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+        </DataTemplate>
+
+        <!-- 目录列表中的卷头行：整行按钮，键盘 Tab 可达，Enter / Space 切换折叠 -->
+        <DataTemplate DataType="{x:Type vm:TocGroupVm}">
+            <Button Style="{StaticResource TocGroupRowButton}"
+                    Content="{Binding}" ContentTemplate="{StaticResource TocGroupHeaderTemplate}"
+                    Command="{Binding DataContext.ToggleTocGroupCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                    CommandParameter="{Binding}"/>
+        </DataTemplate>
+
+        <!-- 目录章节行 -->
+        <DataTemplate DataType="{x:Type vm:ChapterItemVm}">
+            <Grid>
+                <Rectangle Width="3" RadiusX="2" RadiusY="2"
+                           Fill="{DynamicResource Ink.Accent}"
+                           HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                           Margin="-12,9,0,9"
+                           Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                <TextBlock Text="{Binding Title}" FontSize="13.5"
+                           VerticalAlignment="Center" Margin="0,0,44,0"
+                           TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource Ink.Text}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                    <Setter Property="Foreground"
+                                            Value="{DynamicResource Ink.Accent}"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding PageCount}" FontSize="11"
+                           HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource Ink.Text2}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                    <Setter Property="Foreground"
+                                            Value="{DynamicResource Ink.Accent}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </DataTemplate>
     </UserControl.Resources>
     <!-- 抽屉（覆盖式浮层，宽 322，250ms 推入）：遮罩 + 抽屉面板。
          遮罩和面板放在同一个视图里，保证它们的层级顺序与迁移前一致（面板在阅读页之上、提示消息之下）。 -->
@@ -80,58 +152,25 @@
                 </Border>
 
                 <Grid Margin="12,8,12,16">
-                    <!-- 目录 -->
+                    <!-- 目录：单层虚拟化列表 + 吸顶卷头（列表滚动时由代码后置驱动，与卷头共用模板） -->
                     <Grid x:Name="PanelToc"
                           DataContext="{Binding Reader}"
                           Visibility="{Binding DataContext.IsTocPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}">
+                        <!-- 滚动单位用像素、虚拟化用 Standard：条目的容器样式按类型选择（卷头 34 / 章节 38 / 补白），
+                             回收模式不会给复用容器重新套样式，会沿用它第一次承载的条目高度 -->
                         <ListBox x:Name="ChapterList" Margin="0"
-                                 ItemContainerStyle="{StaticResource TocRow}"
-                                 ItemsSource="{Binding Chapters}"
-                                 SelectedItem="{Binding SelectedChapter, Mode=TwoWay}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Rectangle Width="3" RadiusX="2" RadiusY="2"
-                                                   Fill="{DynamicResource Ink.Accent}"
-                                                   HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                                                   Margin="-12,9,0,9"
-                                                   Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                        <TextBlock Text="{Binding Title}" FontSize="13.5"
-                                                   VerticalAlignment="Center" Margin="0,0,44,0"
-                                                   TextTrimming="CharacterEllipsis">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground"
-                                                            Value="{DynamicResource Ink.Text}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                            <Setter Property="Foreground"
-                                                                    Value="{DynamicResource Ink.Accent}"/>
-                                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                        <TextBlock Text="{Binding PageCount}" FontSize="11"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground"
-                                                            Value="{DynamicResource Ink.Text2}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                            <Setter Property="Foreground"
-                                                                    Value="{DynamicResource Ink.Accent}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                 ItemsSource="{Binding TocItems}"
+                                 SelectedItem="{Binding SelectedChapter, Mode=TwoWay}"
+                                 ScrollViewer.CanContentScroll="True"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Standard"
+                                 VirtualizingPanel.ScrollUnit="Pixel"/>
+                        <Button x:Name="TocStickyHeader" VerticalAlignment="Top" HorizontalAlignment="Stretch"
+                                Height="34" Panel.ZIndex="2" Visibility="Collapsed"
+                                Style="{StaticResource TocGroupRowButton}"
+                                ContentTemplate="{StaticResource TocGroupHeaderTemplate}"
+                                Command="{Binding ToggleTocGroupCommand}"
+                                CommandParameter="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                     </Grid>
 
                     <!-- 书签 -->

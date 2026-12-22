@@ -167,6 +167,9 @@
 ### 列表滚动
 
 28. **隐藏的列表不能只靠 `SelectionChanged` 里的 `ScrollIntoView` 跟随当前项**。目录面板随抽屉关闭是 `Collapsed`，当前章通常在目录隐藏期间更新，此时对 `ListBox` 调用 `ScrollIntoView` 不生效，重新打开后列表停在第一章。要在面板真正变为可见并完成布局后再补一次滚动（`DrawerView` 监听 `IsTocPanelVisible`，用 `DispatcherPriority.Loaded` 排在绑定与布局之后）；`SelectionChanged` 里只在 `ChapterList.IsVisible` 时滚动，覆盖抽屉内点选其它章。探针 `diag-toc.txt` 会检查当前章容器是否落在列表视口内以及滚动偏移。
+29. **按条目类型切换容器样式的虚拟化列表要用 `Standard` 虚拟化，不能用回收模式**。`ItemContainerStyleSelector` 只在容器第一次生成时选样式，`VirtualizationMode=Recycling` 复用的容器不会重新套样式：目录里卷头（34）与章节行（38）的高度会互换（CHG-20261221-03 实测：打开目录 / 切回目录后滚动偏移停在半途、顶部吸顶卷头错误）。目录 `ChapterList` 因此固定用 `VirtualizationMode=Standard`。另外像素滚动下 `ScrollableHeight` 先按已实现的行估算（混合行高时未实现的卷头还会按章节行高 38 估算），`ScrollToVerticalOffset` 会被夹到估算值、落点也会偏几像素；定位到远端时必须等布局完成后核对偏移并重试，到达后再按对齐条目的真实容器位置校正（`DrawerView.ApplyTocScrollTarget`，最多 6 次）；吸顶判定也优先用已实现容器的真实位置（`FindTopTocIndex` / `ContainerTop`），不要只看固定行高累计值。
+30. **列表里的特殊行（如卷头）不要靠 `ListBox` 选中来响应点击**。卷头是 34 高的 `ListBoxItem`，点它会被列表选成 `SelectedItem`，经双向绑定改掉 `CurrentChapter`。目录在 `PreviewMouseLeftButtonDown` 里找到卷头行内的 `Button`、直接执行 `ToggleTocGroupCommand` 并吃掉事件；列表内的卷头按钮与吸顶卷头绑定同一个命令（探针 `diag-toc.txt` 会断言两个按钮的 `Command` 是同一实例、`CommandParameter` 都是该卷）。
+31. **目录列表不插入任何补白行：滚动范围必须等于内容高度；收起定位等布局后再算并夹在可滚动范围内**。不要为了让最后一章贴顶而在末尾加「视口 − 34 − 38」的补白行，也不要为了把收起卷头推到底部而在开头加顶部留白行——两者都计入 `ListBox` 滚动范围，会把可滚动高度撑大于内容高度，滚动时上下露出大片空白（CHG-20261221-03 两轮实测：第二轮补白 + `TocLead` 被用户打回，第三轮全部移除）。目录条目只保留卷头与章节行；打开定位时内容足够则当前章贴吸顶卷头下方，靠近末尾则滚到列表最底、当前章完整可见；收起当前卷时在 `DispatcherPriority.Loaded` 后累计行高，把 `x` 卷头目标偏移夹在 `[0, 列表总高 − 视口高]` 内（`clamp(卷头顶部 + 34 − 视口, 0, 最大偏移)`）：前序内容够一屏时贴底，不足或全部收起时自然停在顶部，不补留白、不出现顶部空白。
 
 ## 9. 工程规则
 

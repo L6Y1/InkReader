@@ -47,7 +47,9 @@ public sealed class ChapterIndexCache(AppDatabase db)
         int bomLength = reader.GetInt32(2);
         string json = reader.GetString(3);
 
-        var index = Serialization.ChapterIndexSerializer.Deserialize(json);
+        // 旧版本缓存（缺少分组 / 版本号）直接按未命中处理，由打开流程重建并覆盖
+        if (!Serialization.ChapterIndexSerializer.TryDeserialize(json, out var index) || index is null)
+            return null;
         var encoding = Encoding.GetEncoding(encName);
         var detection = new EncodingDetectionResult(encoding, encName, bomLength > 0, bomLength, "缓存");
         return new CachedIndex(detection, index);
