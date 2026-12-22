@@ -34,7 +34,6 @@ public partial class SearchViewModel(Func<BookContext?> bookProvider) : Observab
         Results.Clear();
         StatusText = "搜索中…";
         int generation = ++_generation;
-        var chapters = book.Index.Chapters;
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -46,7 +45,7 @@ public partial class SearchViewModel(Func<BookContext?> bookProvider) : Observab
                 {
                     var result = new SearchResultVm
                     {
-                        ChapterTitle = chapters[hit.ChapterIndex].Title,
+                        ChapterTitle = book.Index.QualifiedTitle(hit.ChapterIndex),
                         Excerpt = ReaderViewModel.CollapseSpaces(hit.Excerpt),
                         Keyword = keyword,
                         GlobalOffset = hit.GlobalCharOffset,

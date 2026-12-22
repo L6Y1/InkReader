@@ -1,4 +1,4 @@
-#if DEBUG
+﻿#if DEBUG
 using System.IO;
 using System.Text;
 using InkReader.Data.Services;
@@ -15,9 +15,21 @@ internal static class ProbeTestData
     public const string MainBookTitle = "灯下漫记";
 
     /// <summary>主测试书的章数。探针会跳到第 4 章检查正文排版，并按百分比定位到后面的章。</summary>
-    public const int MainBookChapters = 30;
+    public const int MainBookChapters = 40;
 
     private const int MainBookCharsPerChapter = 2600;
+
+    /// <summary>
+    /// 主测试书按 18 / 6 / 16 章分成三卷，用于目录卷分组、吸顶与折叠检查：
+    /// 第一卷足够长，可验证连续收起第二、三卷时由第一卷章节填满页面；
+    /// 第三卷够长，保证无补白时仍能把第二卷中段、第三卷卷头滚到视口顶部。
+    /// </summary>
+    public static readonly (int Start, string Title)[] Volumes =
+    [
+        (0, "第一卷 雾起寒江"),
+        (18, "第二卷 山雨欲来"),
+        (24, "第三卷 长夜将晓"),
+    ];
 
     private static readonly string[] ChapterTitles =
     [
@@ -25,6 +37,7 @@ internal static class ProbeTestData
         "远客", "春水", "蝉鸣", "落叶", "炉火", "初雪", "年关", "灯会",
         "归途", "海雾", "灯塔", "星子", "晨光", "茶凉", "纸鸢", "石桥",
         "晚钟", "麦浪", "虫声", "竹影", "月色", "尾声",
+        "旧信", "灯影", "晨雾", "归人", "长夜", "初晴", "河岸", "梨雪", "清风", "远山",
     ];
 
     private static readonly string[] Sentences =
@@ -65,13 +78,15 @@ internal static class ProbeTestData
 
         await RegisterAsync(library, WriteBook(dir, "纸上随笔", 5, 900));
         await RegisterAsync(library, WriteBook(dir, "山河旧事", 8, 1200));
-        await RegisterAsync(library, WriteBook(dir, MainBookTitle, MainBookChapters, MainBookCharsPerChapter));
+        await RegisterAsync(library, WriteBook(dir, MainBookTitle, MainBookChapters, MainBookCharsPerChapter,
+            Volumes));
     }
 
     private static async Task RegisterAsync(LibraryService library, string path)
         => await library.OpenBookAsync(path);
 
-    private static string WriteBook(string dir, string title, int chapters, int charsPerChapter)
+    private static string WriteBook(string dir, string title, int chapters, int charsPerChapter,
+        IReadOnlyList<(int Start, string Title)>? volumes = null)
     {
         string path = Path.Combine(dir, title + ".txt");
         var sb = new StringBuilder();
@@ -79,6 +94,9 @@ internal static class ProbeTestData
         int sentence = 0;
         for (int c = 0; c < chapters; c++)
         {
+            if (volumes is not null)
+                foreach (var (start, volumeTitle) in volumes)
+                    if (start == c) sb.Append(volumeTitle).Append("\n\n");
             sb.Append("第").Append(ChineseNumber(c + 1)).Append("章 ").Append(ChapterTitles[c]).Append('\n');
             int written = 0;
             while (written < charsPerChapter)

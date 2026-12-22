@@ -100,6 +100,15 @@ public partial class ReaderViewModel : ObservableObject
 
     public ObservableCollection<ChapterItemVm> Chapters { get; } = [];
 
+    /// <summary>目录列表的展示行：有卷分组时为「卷头 + 展开组的章节」，平铺时就是全部章节。</summary>
+    public ObservableCollection<object> TocItems { get; } = [];
+
+    private readonly List<TocGroupVm> _tocGroups = [];
+    private readonly HashSet<int> _collapsedGroups = [];
+
+    /// <summary>本书的卷分组（无分组时为空）。折叠状态只在本次打开期间保留。</summary>
+    public IReadOnlyList<TocGroupVm> TocGroups => _tocGroups;
+
     public ObservableCollection<BookmarkVm> Bookmarks { get; } = [];
 
     // ---- 当前书与当前页 ----
@@ -323,6 +332,84 @@ public partial class ReaderViewModel : ObservableObject
         PendingChapterJump = JumpToChapterAsync(value.Index);
     }
 
+    /// <summary>点击卷头：收起 / 展开该组；只增删该组的章节行，不改变当前章和阅读位置。</summary>
+    [RelayCommand]
+    private void ToggleTocGroup(TocGroupVm? group)
+    {
+        if (group is null) return;
+        int pos = TocItems.IndexOf(group);
+        if (pos < 0) return;
+
+        if (group.IsExpanded)
+        {
+            group.IsExpanded = false;
+            _collapsedGroups.Add(group.GroupIndex);
+            while (pos + 1 < TocItems.Count
+                   && TocItems[pos + 1] is ChapterItemVm next
+                   && next.GroupIndex == group.GroupIndex)
+                TocItems.RemoveAt(pos + 1);
+        }
+        else
+        {
+            group.IsExpanded = true;
+            _collapsedGroups.Remove(group.GroupIndex);
+            int insertAt = pos + 1;
+            int end = Math.Min(group.StartChapter + group.ChapterCount, Chapters.Count);
+            for (int i = group.StartChapter; i < end; i++)
+                TocItems.Insert(insertAt++, Chapters[i]);
+        }
+
+        SyncTocSelection();
+    }
+
+    /// <summary>目录行折叠状态变化后，把选中项同步回当前章（当前章被收起时清空选中）。</summary>
+    private void SyncTocSelection()
+    {
+        int current = Session.Current?.ChapterIndex ?? -1;
+        bool visible = current >= 0 && current < Chapters.Count && IsChapterVisibleInToc(current);
+        _suppressChapterSelection = true;
+        SelectedChapter = visible ? Chapters[current] : null;
+        _suppressChapterSelection = false;
+    }
+
+    private bool IsChapterVisibleInToc(int chapterIndex)
+        => chapterIndex >= 0 && chapterIndex < Chapters.Count
+           && (Chapters[chapterIndex].GroupIndex < 0
+               || !_collapsedGroups.Contains(Chapters[chapterIndex].GroupIndex));
+
+    /// <summary>按索引的分组信息搭建目录展示行；没有卷分组的书直接平铺。</summary>
+    private void BuildToc()
+    {
+        TocItems.Clear();
+        _tocGroups.Clear();
+        _collapsedGroups.Clear();
+
+        var index = Session.Book?.Index;
+        if (index is null) return;
+        if (!index.HasGroups)
+        {
+            foreach (var chapter in Chapters) TocItems.Add(chapter);
+            return;
+        }
+
+        foreach (var source in index.Groups)
+        {
+            var group = new TocGroupVm
+            {
+                GroupIndex = source.Index,
+                Title = source.Title,
+                IsImplicit = source.IsImplicit,
+                StartChapter = source.StartChapter,
+                ChapterCount = source.ChapterCount,
+            };
+            _tocGroups.Add(group);
+            TocItems.Add(group);
+            int end = Math.Min(source.StartChapter + source.ChapterCount, Chapters.Count);
+            for (int i = source.StartChapter; i < end; i++)
+                TocItems.Add(Chapters[i]);
+        }
+    }
+
     /// <summary>
     /// 目录里选中章之后正在进行的跳章任务。绑定触发的跳章无法等待，
     /// 这里留下任务供测试和探针对齐时序；跳章失败时写崩溃日志。
@@ -381,7 +468,13 @@ public partial class ReaderViewModel : ObservableObject
         BookTitle = Path.GetFileNameWithoutExtension(path);
         Chapters.Clear();
         foreach (var chapter in Session.Chapters)
-            Chapters.Add(new ChapterItemVm { Index = chapter.Index, Title = chapter.Title });
+            Chapters.Add(new ChapterItemVm
+            {
+                Index = chapter.Index,
+                Title = chapter.Title,
+                GroupIndex = chapter.GroupIndex,
+            });
+        BuildToc();
         await LoadBookmarksAsync();
         if (!Session.IsOpen) return false;   // 打开过程中用户已经返回书架
 
@@ -435,6 +528,9 @@ public partial class ReaderViewModel : ObservableObject
         Session.Close();
         IsBookOpen = false;
         Chapters.Clear();
+        TocItems.Clear();
+        _tocGroups.Clear();
+        _collapsedGroups.Clear();
         Bookmarks.Clear();
         _resumeOffset = null;
         HideJumpBack();
@@ -468,7 +564,8 @@ public partial class ReaderViewModel : ObservableObject
         UpdateChapterEstimates();
 
         _suppressChapterSelection = true;
-        SelectedChapter = chapter >= 0 && chapter < Chapters.Count ? Chapters[chapter] : null;
+        SelectedChapter = chapter >= 0 && chapter < Chapters.Count && IsChapterVisibleInToc(chapter)
+            ? Chapters[chapter] : null;
         _suppressChapterSelection = false;
 
         ProgressPercent = page?.Percent ?? 0;
@@ -732,13 +829,14 @@ public partial class ReaderViewModel : ObservableObject
         var bookmarks = await _library.GetBookmarksAsync(_bookId);
         foreach (var b in bookmarks)
         {
-            var chapter = book.Index.Chapters[Math.Clamp(b.ChapterIndex, 0, book.Index.Chapters.Count - 1)];
+            int chapterIndex = Math.Clamp(b.ChapterIndex, 0, book.Index.Chapters.Count - 1);
+            var chapter = book.Index.Chapters[chapterIndex];
             double percent = book.Index.TotalChars > 0
                 ? (chapter.CharOffset + b.CharOffset) * 100.0 / book.Index.TotalChars : 0;
             Bookmarks.Add(new BookmarkVm
             {
                 Id = b.Id,
-                Title = chapter.Title,
+                Title = book.Index.QualifiedTitle(chapterIndex),
                 Excerpt = b.Excerpt is { Length: > 0 } excerpt ? CollapseSpaces(excerpt) : "（无摘要）",
                 Meta = $"{percent:0}% · {b.CreatedAt.LocalDateTime:MM-dd HH:mm}",
                 GlobalOffset = chapter.CharOffset + b.CharOffset,

@@ -1,0 +1,316 @@
+using System.Text;
+using InkReader.Core.Chaptering;
+using InkReader.Core.IO;
+using Xunit;
+
+namespace InkReader.Core.Tests;
+
+public class ChapterStructureTests
+{
+    private static ChapterIndex Index(string text)
+    {
+        using var tf = new TempFile();
+        tf.WriteAllText(text, new UTF8Encoding(false));
+        return BookLoader.Open(tf.Path).Index;
+    }
+
+    [Theory]
+    [InlineData("一二三", 123)]
+    [InlineData("一〇二", 102)]
+    [InlineData("二〇二四", 2024)]
+    [InlineData("十二", 12)]
+    [InlineData("二十", 20)]
+    [InlineData("一百零二", 102)]
+    [InlineData("一千二百三十四", 1234)]
+    [InlineData("两千零一十", 2010)]
+    [InlineData("两万零五", 20005)]
+    [InlineData("一万零三", 10003)]
+    [InlineData("壹佰零贰", 102)]
+    [InlineData("廿一", 21)]
+    [InlineData("卅", 30)]
+    [InlineData("０１２", 12)]
+    [InlineData("123", 123)]
+    [InlineData("零", 0)]
+    public void Numerals_Parse(string raw, int expected)
+    {
+        Assert.True(ChapterNumerals.TryParse(raw, out int value));
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("12.5")]
+    [InlineData("1-2")]
+    [InlineData("")]
+    [InlineData("abc")]
+    public void Numerals_Invalid_ReturnFalse(string raw)
+    {
+        Assert.False(ChapterNumerals.TryParse(raw, out _));
+    }
+
+    [Fact]
+    public void Headings_RecognizeUnitsNumeralsAndSpecialEntries()
+    {
+        string text =
+            "第一卷 启程\n\n" +
+            "第1章 开始\n正文。\n\n" +
+            "第１２章 全角\n正文。\n\n" +
+            "第一百零三回 大写回目\n正文。\n\n" +
+            "第壹佰零肆章 大写数字\n正文。\n\n" +
+            "第二〇二话 逐位数字\n正文。\n\n" +
+            "第12.5章 解析失败仍是标题\n正文。\n\n" +
+            "番外 灯下\n正文。\n\n" +
+            "请假条\n正文。\n\n" +
+            "完本感言\n正文。\n";
+
+        var index = Index(text);
+
+        Assert.Equal(new[]
+        {
+            "第1章 开始", "第１２章 全角", "第一百零三回 大写回目", "第壹佰零肆章 大写数字",
+            "第二〇二话 逐位数字", "第12.5章 解析失败仍是标题", "番外 灯下", "请假条", "完本感言",
+        }, index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(1, index.Chapters[0].Number);
+        Assert.Equal(12, index.Chapters[1].Number);
+        Assert.Equal(103, index.Chapters[2].Number);
+        Assert.Equal(ChapterUnit.Hui, index.Chapters[2].Unit);
+        Assert.Equal(104, index.Chapters[3].Number);
+        Assert.Equal(202, index.Chapters[4].Number);
+        Assert.Equal(ChapterUnit.Hua, index.Chapters[4].Unit);
+        Assert.Null(index.Chapters[5].Number);
+        Assert.Equal(ChapterUnit.Zhang, index.Chapters[5].Unit);
+        Assert.Null(index.Chapters[6].Number);
+        Assert.Null(index.Chapters[6].Unit);
+
+        Assert.Single(index.Groups);
+        Assert.Equal("第一卷 启程", index.Groups[0].Title);
+        Assert.False(index.Groups[0].IsImplicit);
+        Assert.Equal(9, index.Groups[0].ChapterCount);
+        Assert.All(index.Chapters, c => Assert.Equal(0, c.GroupIndex));
+    }
+
+    [Fact]
+    public async Task FullVolumes_GroupChapters_AndExcludeVolumeHeadingsFromBody()
+    {
+        string text =
+            "第一卷 雾起\n\n" +
+            "第一章 甲\n卷一正文一。\n\n" +
+            "第二章 乙\n卷一正文二。\n\n" +
+            "第二卷 山雨\n" +
+            "第三章 丙\n卷二正文。\n";
+
+        var index = Index(text);
+
+        Assert.True(index.HasGroups);
+        Assert.Equal(2, index.Groups.Count);
+        Assert.Equal(new[] { "第一卷 雾起", "第二卷 山雨" }, index.Groups.Select(g => g.Title).ToArray());
+        Assert.Equal(new[] { 0, 2 }, index.Groups.Select(g => g.StartChapter).ToArray());
+        Assert.Equal(new[] { 2, 1 }, index.Groups.Select(g => g.ChapterCount).ToArray());
+        Assert.Equal(3, index.Chapters.Count);
+        Assert.Equal(new[] { "第一章 甲", "第二章 乙", "第三章 丙" }, index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(new[] { 0, 0, 1 }, index.Chapters.Select(c => c.GroupIndex).ToArray());
+
+        Assert.Equal("第一卷 雾起 · 第一章 甲", index.QualifiedTitle(0));
+        Assert.Equal("第二卷 山雨 · 第三章 丙", index.QualifiedTitle(2));
+
+        // 卷头行不进入可阅读正文：上一卷最后一章到卷头为止，下一章从自身标题开始
+        using var tf = new TempFile();
+        tf.WriteAllText(text, new UTF8Encoding(false));
+        var ctx = BookLoader.Open(tf.Path);
+        string ch2 = await ctx.LoadChapterTextAsync(1);
+        Assert.Contains("卷一正文二", ch2);
+        Assert.DoesNotContain("第二卷 山雨", ch2);
+        string ch3 = await ctx.LoadChapterTextAsync(2);
+        Assert.StartsWith("第三章 丙", ch3);
+    }
+
+    [Fact]
+    public void PartialVolumes_LeadingChapters_GoToImplicitGroup_AndKeepOrder()
+    {
+        string text =
+            "楔子\n开篇正文。\n\n" +
+            "第一章 未分卷甲\n正文。\n\n" +
+            "第二章 未分卷乙\n正文。\n\n" +
+            "第一卷 正卷\n\n" +
+            "第三章 卷一甲\n正文。\n\n" +
+            "第四章 卷一乙\n正文。\n\n" +
+            "第二卷 卷二\n\n" +
+            "第五章 卷二甲\n正文。\n";
+
+        var index = Index(text);
+
+        Assert.Equal(3, index.Groups.Count);
+        Assert.True(index.Groups[0].IsImplicit);
+        Assert.Equal("未分卷", index.Groups[0].Title);
+        Assert.Equal(3, index.Groups[0].ChapterCount);
+        Assert.Equal("第一卷 正卷", index.Groups[1].Title);
+        Assert.Equal("第二卷 卷二", index.Groups[2].Title);
+        Assert.Equal(new[] { 0, 0, 0, 1, 1, 2 }, index.Chapters.Select(c => c.GroupIndex).ToArray());
+        Assert.Equal(6, index.Chapters.Count);
+
+        // 未分卷章节不加卷名前缀；原文卷分组加前缀
+        Assert.Equal("第一章 未分卷甲", index.QualifiedTitle(1));
+        Assert.Equal("第一卷 正卷 · 第三章 卷一甲", index.QualifiedTitle(3));
+    }
+
+    [Fact]
+    public void EmptyVolumes_ProduceNoGroup_AndDoNotShiftChapterOwnership()
+    {
+        string text =
+            "第一卷 空卷甲\n\n" +
+            "第二卷 空卷乙\n\n" +
+            "第一卷 实体\n\n" +
+            "第一章 甲\n正文。\n\n" +
+            "第三卷 末尾空卷\n";
+
+        var index = Index(text);
+
+        Assert.Single(index.Groups);
+        Assert.Equal("第一卷 实体", index.Groups[0].Title);
+        Assert.Equal(0, index.Groups[0].StartChapter);
+        Assert.Equal(1, index.Groups[0].ChapterCount);
+        Assert.Equal("第一卷 实体 · 第一章 甲", index.QualifiedTitle(0));
+    }
+
+    [Fact]
+    public void NoVolumes_StayFlat_NoGroups()
+    {
+        var index = Index("第一章 甲\n正文。\n\n第二章 乙\n正文。\n");
+        Assert.False(index.HasGroups);
+        Assert.Empty(index.Groups);
+        Assert.All(index.Chapters, c => Assert.Equal(-1, c.GroupIndex));
+        Assert.Equal("第一章 甲", index.QualifiedTitle(0));
+    }
+
+    [Fact]
+    public void DuplicateTitles_AreKept_InFileOrder_WithDistinctIndexes()
+    {
+        string text =
+            "第一卷 甲\n\n" +
+            "第一章 无题\n正文一。\n\n" +
+            "番外\n正文二。\n\n" +
+            "番外\n正文三。\n\n" +
+            "第一章 无题\n正文四。\n";
+
+        var index = Index(text);
+
+        Assert.Equal(4, index.Chapters.Count);
+        Assert.Equal(new[] { "第一章 无题", "番外", "番外", "第一章 无题" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(new[] { 0, 1, 2, 3 }, index.Chapters.Select(c => c.Index).ToArray());
+        Assert.Equal(1, index.Chapters[0].Number);
+        Assert.Null(index.Chapters[1].Number);
+        Assert.Null(index.Chapters[2].Number);
+        Assert.Equal(1, index.Chapters[3].Number);
+        Assert.All(index.Chapters, c => Assert.True(c.CharLength > 0));
+    }
+
+    [Fact]
+    public void VolumeHeadingFollowedImmediatelyByChapter_WithoutBlankLine_IsRecognized()
+    {
+        string text = "第一卷 起\n第一章 甲\n正文。\n\n第二章 乙\n正文。\n";
+        var index = Index(text);
+        Assert.Single(index.Groups);
+        Assert.Equal(2, index.Chapters.Count);
+        Assert.Equal("第一章 甲", index.Chapters[0].Title);
+        Assert.Equal("第二章 乙", index.Chapters[1].Title);
+    }
+
+    [Fact]
+    public void CombinedVolumeAndChapterHeading_OnSameLine_SplitsIntoVolumeAndChapter()
+    {
+        string text =
+            "第一卷 雾起\n\n" +
+            "第一章 甲\n正文一。\n\n" +
+            "第二卷 山雨第六百四十八章至木灵婴\n正文二。\n\n" +
+            "第六百四十九章预兆\n正文三。\n\n" +
+            "第二卷 山雨第六百五十章灭族（上）\n正文四。\n";
+
+        var index = Index(text);
+
+        Assert.Equal(2, index.Groups.Count);
+        Assert.Equal(new[] { "第一卷 雾起", "第二卷 山雨" }, index.Groups.Select(g => g.Title).ToArray());
+        Assert.Equal(new[] { "第一章 甲", "第六百四十八章 至木灵婴", "第六百四十九章 预兆", "第六百五十章 灭族（上）" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(new[] { 0, 1, 1, 1 }, index.Chapters.Select(c => c.GroupIndex).ToArray());
+        Assert.Equal(new[] { 1, 648, 649, 650 }, index.Chapters.Select(c => c.Number!.Value).ToArray());
+        Assert.Equal("第二卷 山雨 · 第六百四十八章 至木灵婴", index.QualifiedTitle(1));
+    }
+
+    [Fact]
+    public void MissingChapterMarker_AfterSameVolumePrefix_IsRescuedAsChapter_AndRepeatedVolumeHeadersKeepOneGroup()
+    {
+        string text =
+            "第十卷 魔界之战\n\n" +
+            "第一千八百七十四章 甲\n正文一。\n\n" +
+            "第十卷 魔界之战1875\n正文二。\n\n" +
+            "第十卷 魔界之战人魔之战（二）\n正文三。\n\n" +
+            "第十卷\n\n" +
+            "第一千八百七十五章 乙\n正文四。\n";
+
+        var index = Index(text);
+
+        Assert.Single(index.Groups);
+        Assert.Equal("第十卷 魔界之战", index.Groups[0].Title);
+        Assert.Equal(4, index.Groups[0].ChapterCount);
+        Assert.Equal(new[] { "第一千八百七十四章 甲", "1875", "人魔之战（二）", "第一千八百七十五章 乙" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.All(index.Chapters, c => Assert.Equal(0, c.GroupIndex));
+        Assert.All(index.Chapters, c => Assert.True(c.CharLength > 0));
+    }
+
+    [Fact]
+    public void SentenceLikeVolumeLines_AreNotHeadings_ShortChapterTitleWithPeriodIsKept()
+    {
+        string text =
+            "第一卷 雾起\n\n" +
+            "第一章 甲\n正文一。\n\n" +
+            "    第三卷内容至此，也修炼完成。\n\n" +
+            "第一部作品以男性视角写成。\n\n" +
+            "第一千一百三十九章神念附灵。\n正文二。\n";
+
+        var index = Index(text);
+
+        Assert.Single(index.Groups);
+        Assert.Equal("第一卷 雾起", index.Groups[0].Title);
+        Assert.Equal(new[] { "第一章 甲", "第一千一百三十九章 神念附灵。" },
+            index.Chapters.Select(c => c.Title).ToArray());
+        Assert.Equal(new[] { 0, 0 }, index.Chapters.Select(c => c.GroupIndex).ToArray());
+    }
+
+    [Fact]
+    public void ChapterTitles_NormalizeSingleSpace_BetweenNumberAndTitle()
+    {
+        string text =
+            "第一卷 原样卷头\n\n" +
+            "第一章山边小村\n正文一。\n\n" +
+            "第二章　　全角与多个空格\n正文二。\n\n" +
+            "第三章\n正文三。\n\n" +
+            "第四章 已有单个空格\n正文四。\n\n" +
+            "第五章   半角多个空格\n正文五。\n\n" +
+            "番外 灯下\n正文六。\n";
+
+        var index = Index(text);
+
+        Assert.Equal(new[] { "第一卷 原样卷头" }, index.Groups.Select(g => g.Title).ToArray());
+        Assert.Equal(new[]
+        {
+            "第一章 山边小村", "第二章 全角与多个空格", "第三章",
+            "第四章 已有单个空格", "第五章 半角多个空格", "番外 灯下",
+        }, index.Chapters.Select(c => c.Title).ToArray());
+    }
+
+    [Fact]
+    public void ArabicAndChineseNumbers_MixedInOneBook_AllRecognized()
+    {
+        string text =
+            "第1章 甲\n正文。\n\n" +
+            "第2章 乙\n正文。\n\n" +
+            "第三章 丙\n正文。\n\n" +
+            "第十回 丁\n正文。\n\n" +
+            "第１１节 戊\n正文。\n";
+        var index = Index(text);
+        Assert.Equal(new[] { 1, 2, 3, 10, 11 }, index.Chapters.Select(c => c.Number!.Value).ToArray());
+        Assert.Equal(new[] { ChapterUnit.Zhang, ChapterUnit.Zhang, ChapterUnit.Zhang, ChapterUnit.Hui, ChapterUnit.Jie },
+            index.Chapters.Select(c => c.Unit!.Value).ToArray());
+    }
+}

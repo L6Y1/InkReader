@@ -75,6 +75,100 @@ public class ChapterIndexCacheTests
     }
 
     [Fact]
+    public async Task OldCacheFormat_WithoutVersion_IsMiss_AndGetsRebuilt()
+    {
+        using var ws = new TempWorkspace();
+        string path = ws.CreateBook("oldcache.txt", chapters: 5);
+        await using var db = new AppDatabase(ws.DbPath);
+        var books = new BookRepository(db);
+        var cache = new ChapterIndexCache(db);
+
+        long bookId = await books.UpsertAsync(path, "旧缓存", new FileInfo(path).Length, 0, null);
+        // 模拟升级前写入的缓存：没有 Version / Groups 字段
+        await using (var cmd = db.Connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                INSERT INTO chapter_index_cache (book_id, file_stamp, encoding_name, bom_length, chapters_json)
+                VALUES ($book, $stamp, 'utf-8', 0, $json);
+                """;
+            cmd.Parameters.AddWithValue("$book", bookId);
+            cmd.Parameters.AddWithValue("$stamp", FileStamp.Compute(path));
+            cmd.Parameters.AddWithValue("$json",
+                "{\"TotalChars\":100,\"FileLength\":100,\"IsVirtual\":false,\"Chapters\":[]}");
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        Assert.Null(await cache.TryGetAsync(bookId, path));
+
+        // 重新索引并写回新格式后可以命中
+        var det = EncodingDetector.Detect(path);
+        var ctx = BookLoader.Open(path, det);
+        await cache.SaveAsync(bookId, path, det, ctx.Index);
+        var cached = await cache.TryGetAsync(bookId, path);
+        Assert.NotNull(cached);
+        Assert.Equal(ctx.Index.Chapters.Count, cached.Value.Index.Chapters.Count);
+    }
+
+    [Fact]
+    public async Task PreviousVersionCache_IsMiss_AndGetsRebuilt()
+    {
+        using var ws = new TempWorkspace();
+        string path = ws.CreateBook("v2cache.txt", chapters: 5);
+        await using var db = new AppDatabase(ws.DbPath);
+        var books = new BookRepository(db);
+        var cache = new ChapterIndexCache(db);
+
+        long bookId = await books.UpsertAsync(path, "旧版缓存", new FileInfo(path).Length, 0, null);
+        // 模拟上一版（Version = 3）写入的缓存：结构相同但标题空格规则旧，必须按未命中重建
+        await using (var cmd = db.Connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                INSERT INTO chapter_index_cache (book_id, file_stamp, encoding_name, bom_length, chapters_json)
+                VALUES ($book, $stamp, 'utf-8', 0, $json);
+                """;
+            cmd.Parameters.AddWithValue("$book", bookId);
+            cmd.Parameters.AddWithValue("$stamp", FileStamp.Compute(path));
+            cmd.Parameters.AddWithValue("$json",
+                "{\"Version\":3,\"TotalChars\":100,\"FileLength\":100,\"IsVirtual\":false,\"Chapters\":[],\"Groups\":[]}");
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        Assert.Null(await cache.TryGetAsync(bookId, path));
+    }
+
+    [Fact]
+    public async Task Serializer_RoundTrip_PreservesGroupsAndUnitNumber()
+    {
+        string text =
+            "第一卷 雾起\n\n第一章 甲\n正文一。\n\n" +
+            "第一百零二章 乙\n正文二。\n";
+        using var ws = new TempWorkspace();
+        string path = Path.Combine(ws.Dir, "volumes.txt");
+        File.WriteAllText(path, text);
+
+        await using var db = new AppDatabase(ws.DbPath);
+        var books = new BookRepository(db);
+        var cache = new ChapterIndexCache(db);
+        long bookId = await books.UpsertAsync(path, "分卷", 1, 0, null);
+
+        var det = EncodingDetector.Detect(path);
+        var ctx = BookLoader.Open(path, det);
+        Assert.Single(ctx.Index.Groups);
+        await cache.SaveAsync(bookId, path, det, ctx.Index);
+
+        var cached = await cache.TryGetAsync(bookId, path);
+        Assert.NotNull(cached);
+        var restored = cached.Value.Index;
+        Assert.Single(restored.Groups);
+        Assert.Equal("第一卷 雾起", restored.Groups[0].Title);
+        Assert.Equal(2, restored.Groups[0].ChapterCount);
+        Assert.Equal(0, restored.Chapters[0].GroupIndex);
+        Assert.Equal(1, restored.Chapters[0].Number);
+        Assert.Equal(102, restored.Chapters[1].Number);
+        Assert.Equal("第一卷 雾起 · 第一章 甲", restored.QualifiedTitle(0));
+    }
+
+    [Fact]
     public async Task Serializer_RoundTrip_PreservesVirtualChapters()
     {
         using var ws = new TempWorkspace();
