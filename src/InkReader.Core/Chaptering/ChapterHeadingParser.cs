@@ -14,7 +14,7 @@ public static class ChapterHeadingParser
     public static bool TryParse(string line, out ChapterHeadingInfo info)
     {
         info = default;
-        string text = line.Trim();
+        string text = StripDecoration(line);
         if (text.Length == 0 || !FirstChars.Contains(text[0])) return false;
 
         try
@@ -95,6 +95,26 @@ public static class ChapterHeadingParser
     }
 
     /// <summary>
+    /// 去掉标题两侧的装饰符并去首尾空白（如「===第一章 标题===」「***第十章***」「## 第二十章 ##」）。
+    /// 只处理成对出现在两侧、或单侧连续两个及以上的装饰符，避免把「- 第一章」这类正文列表符号当成装饰。
+    /// </summary>
+    public static string StripDecoration(string line)
+    {
+        string t = line.Trim();
+        int start = 0;
+        int end = t.Length;
+        while (start < end && IsDecorationChar(t[start])) start++;
+        while (end > start && IsDecorationChar(t[end - 1])) end--;
+        if (start == 0 && end == t.Length) return t;
+        if (start == end) return t; // 整行都是装饰符
+        bool bothSides = start > 0 && end < t.Length;
+        if (!bothSides && start < 2 && t.Length - end < 2) return t;
+        return t[start..end].Trim();
+    }
+
+    private static bool IsDecorationChar(char c) => c is '=' or '*' or '#' or '~' or '_' or '-' or '－' or '—' or '─';
+
+    /// <summary>
     /// 章号标记（如「第六百四十八章」）与章名之间统一一个半角空格：
     /// 无空格时补一个，已有空白（半角 / 全角 / 多个）收成一个；没有章名时只保留章号标记。
     /// </summary>
@@ -125,6 +145,7 @@ public static class ChapterHeadingParser
         if (t.Length == 0) return false;
         if (LooksLikeSentence(tail)) return true;
         if (t[0] == '是') return true;
+        if (IsVolumeEndMarker(t)) return true;
         if (t.StartsWith("总结", StringComparison.Ordinal)
             || t.StartsWith("感言", StringComparison.Ordinal)
             || t.StartsWith("小结", StringComparison.Ordinal)
@@ -132,6 +153,18 @@ public static class ChapterHeadingParser
             || t.StartsWith("后记", StringComparison.Ordinal))
             return true;
         return t[^1] is '。' or '！' or '!' or '？' or '?';
+    }
+
+    /// <summary>
+    /// 卷尾标记行（如「第X部完）」「第X部完结」「第X卷 结束」）：卷后缀本身只是「完 / 完结 / 结束 / 终」，
+    /// 不是卷名，不能建卷分组。带括号的卷名（「第一卷（完）」「第二卷(完)」）仍算卷头。
+    /// </summary>
+    private static bool IsVolumeEndMarker(string t)
+    {
+        if (t[0] is not ('完' or '终' or '结'))
+            return false;
+        string s = t.TrimEnd('）', ')', '】', ']', '》', '」', '。', '.', '！', '!', '…', '~', '～', ' ', '\u3000');
+        return s is "完" or "完结" or "结束" or "终" or "终了" or "完本";
     }
 
     private static ChapterUnit UnitOf(char unit) => unit switch

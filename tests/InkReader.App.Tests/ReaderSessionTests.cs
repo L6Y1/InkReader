@@ -19,10 +19,14 @@ public class ReaderSessionTests : IDisposable
     {
         public int Calls { get; private set; }
 
+        /// <summary>最近一次分页传入的「正文首行重复标题」跳过行（供测试核对装饰标题也被识别）。</summary>
+        public string? LastSkipTitle { get; private set; }
+
         public IReadOnlyList<PageSlice> Paginate(CleanedChapter chapter, int chapterIndex, string? skipLeadingTitle,
             IReadOnlySet<int>? expandedNotes = null)
         {
             Calls++;
+            LastSkipTitle = skipLeadingTitle;
             string chapterText = chapter.Text;
             var pages = new List<PageSlice>();
             if (chapterText.Length == 0)
@@ -325,6 +329,24 @@ public class ReaderSessionTests : IDisposable
         Assert.Equal(0, session.Current!.ChapterIndex);
         Assert.Equal("第一章 启程", session.Current.ChapterTitle);
         Assert.Equal(ReaderSession.CacheCapacity, session.CachedChapterCount);
+    }
+
+    [Fact]
+    public async Task FirstPage_DecoratedHeadingLine_IsSkippedAsDuplicatedTitle()
+    {
+        string path = Path.Combine(_dir, "decorated.txt");
+        File.WriteAllText(path,
+            "===第一章 晨雾===\n正文一，晨雾未散。\n\n" +
+            "===第二章 启程===\n正文二。\n", new System.Text.UTF8Encoding(false));
+        var book = BookLoader.Open(path);
+        Assert.Equal("第一章 晨雾", book.Index.Chapters[0].Title);
+
+        var session = CreateSession();
+        await OpenReadyAsync(session, book);
+        Assert.Equal("===第一章 晨雾===", _pagers.Last().LastSkipTitle);
+
+        await session.GoToChapterAsync(1);
+        Assert.Equal("===第二章 启程===", _pagers.Last().LastSkipTitle);
     }
 
     [Fact]

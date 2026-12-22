@@ -537,6 +537,12 @@ public sealed class ReaderSession
                     return trimmed;
                 if (string.Equals(_titleCleanerSafe(trimmed).Trim(), displayTitle.Trim(), StringComparison.Ordinal))
                     return trimmed;
+                // 装饰标题（如「===第一章 标题===」）：去掉两侧装饰符后再与显示标题比较
+                string bare = ChapterHeadingParser.StripDecoration(trimmed);
+                if (!string.Equals(bare, trimmed, StringComparison.Ordinal)
+                    && (string.Equals(bare, displayTitle.Trim(), StringComparison.Ordinal)
+                        || string.Equals(_titleCleanerSafe(bare).Trim(), displayTitle.Trim(), StringComparison.Ordinal)))
+                    return trimmed;
                 return null;
             }
             if (nl < 0) break;

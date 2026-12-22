@@ -71,7 +71,9 @@ public sealed class ChapterIndexer
             bool acceptedHeading = false;
             bool acceptedVolume = false;
 
-            if (!blank && text.Length <= MaxHeadingLength &&
+            // 带装饰符的标题（如「===第一章 标题===」）按去掉装饰后的文字判断长度
+            string candidate = blank ? string.Empty : ChapterHeadingParser.StripDecoration(text);
+            if (!blank && candidate.Length <= MaxHeadingLength &&
                 ChapterHeadingParser.TryParse(text, out var heading))
             {
                 if (!RequireBlankLineBeforeHeading || prevBlank)
@@ -336,18 +338,29 @@ public sealed class ChapterIndexer
     /// <summary>去掉标点空白后的正文二元组 Dice 相似度阈值。</summary>
     private const double DuplicateBodySimilarity = 0.8;
 
+    /// <summary>丢掉紧邻重复标题行后，前一个标题下剩余正文（去掉标题本身）允许的最大去标点字符数。</summary>
+    private const int InlineRepeatMaxBodyChars = 20;
+
     /// <summary>
     /// 查找重复章节：书名相同、正文近乎相同（如同一章被错误地拼进前后两处）的副本从索引中去掉，
     /// 只保留位置正确的一份；被去重副本的整段正文作为边界截断，不归入前后章节。
+    /// 另外处理两类结构性噪声：
+    /// ① 装饰标题后紧跟一行重复的纯标题（如「===第一百七十章（求票）===」+「第一百七十章」）——丢掉前一个标题，章节从重复标题行开始；
+    /// ② 连续编号中间插入的外来章节（如站点推广的另一本书章节）——整段移除。
     /// </summary>
     private static void MarkDuplicateChapters(List<ScanItem> items, string filePath, Encoding encoding,
         long fileLength, List<ScanItem> dropped, CancellationToken ct)
     {
         var chapters = new List<ScanItem>();
         var ends = new List<long>();
+        var volumeOffsets = new List<long>();
         for (int m = 0; m < items.Count; m++)
         {
-            if (items[m].IsVolume) continue;
+            if (items[m].IsVolume)
+            {
+                volumeOffsets.Add(items[m].ByteOffset);
+                continue;
+            }
             chapters.Add(items[m]);
             long end = m + 1 < items.Count ? items[m + 1].ByteOffset : fileLength;
             ends.Add(end);
@@ -380,6 +393,20 @@ public sealed class ChapterIndexer
                 return bodies[i] = NormalizeForCompare(encoding.GetString(buf, 0, read));
             }
 
+            // ① 装饰标题后紧跟一行重复标题：前一个标题下几乎没有正文时，丢掉前一个标题（连同其装饰行），
+            //    章节从重复标题行开始，正文里不再夹带重复标题
+            for (int i = 0; i + 1 < chapters.Count; i++)
+            {
+                if (chapters[i].Dropped) continue;
+                int j = i + 1;
+                while (j < chapters.Count && chapters[j].Dropped) j++;
+                if (j >= chapters.Count) break;
+                if (!IsInlineRepeatedHeading(chapters[i], chapters[j], titles[i], Body(i))) continue;
+                chapters[i].Dropped = true;
+                dropped.Add(chapters[i]);
+            }
+
+            // ② 同名同文重复副本
             for (int i = 0; i < chapters.Count; i++)
             {
                 if (chapters[i].Dropped) continue;
@@ -399,11 +426,46 @@ public sealed class ChapterIndexer
                     if (drop == i) break;
                 }
             }
+
+            // ③ 连续编号中间插入的外来章节（推广/广告章节）：前后两章同单位且编号连续（p → p+1），
+            //    中间的章节却是同单位的「第一章」，且中间没有卷头，整段不属于本书
+            for (int i = 1; i + 1 < chapters.Count; i++)
+            {
+                if (chapters[i].Dropped) continue;
+                var cur = chapters[i];
+                if (cur.Number != 1 || cur.Unit is null) continue;
+                ScanItem? prev = null, next = null;
+                for (int k = i - 1; k >= 0; k--)
+                    if (!chapters[k].Dropped) { prev = chapters[k]; break; }
+                for (int k = i + 1; k < chapters.Count; k++)
+                    if (!chapters[k].Dropped) { next = chapters[k]; break; }
+                if (prev is null || next is null) continue;
+                if (prev.Unit != cur.Unit || next.Unit != cur.Unit) continue;
+                if (prev.Number is not { } pn || pn < 2 || next.Number != pn + 1) continue;
+                if (volumeOffsets.Any(v => v > prev.ByteOffset && v < next.ByteOffset)) continue;
+                cur.Dropped = true;
+                dropped.Add(cur);
+            }
         }
         finally
         {
             fs?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// 两个相邻标题是否是「装饰标题 + 紧随其后的重复纯标题」：单位与编号相同、标题归一化后互为前缀，
+    /// 且前一个标题下（去掉标题自身）几乎没有正文。
+    /// </summary>
+    private static bool IsInlineRepeatedHeading(ScanItem a, ScanItem b, string normalizedTitleA, string normalizedBodyA)
+    {
+        if (a.Unit is null || a.Unit != b.Unit) return false;
+        if (a.Number is null || a.Number != b.Number) return false;
+        if (normalizedBodyA.Length - normalizedTitleA.Length > InlineRepeatMaxBodyChars) return false;
+        string tb = NormalizeForCompare(b.Title);
+        if (normalizedTitleA.Length == 0 || tb.Length == 0) return false;
+        return normalizedTitleA.StartsWith(tb, StringComparison.Ordinal)
+               || tb.StartsWith(normalizedTitleA, StringComparison.Ordinal);
     }
 
     private static string NormalizeForCompare(string text)

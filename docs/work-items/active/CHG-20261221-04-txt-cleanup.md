@@ -355,7 +355,7 @@
 ## 实施结果
 
 ### 代码落地
-- Core（`src/InkReader.Core/Cleanup/`）：`CleanupRule` / `BuiltinCleanupRules` / `CleanupProfile` / `CleanupEngine` / `CleanupRuleTester` / `CleanupBookScanner` / `CleanedChapter` / `TextMap`；`StreamSearcher` 支持删除区间过滤。Core 测试 187 个全过（含新增 `CleanupTests` 与作者话规则 / 迁移用例）。
+- Core（`src/InkReader.Core/Cleanup/`）：`CleanupRule` / `BuiltinCleanupRules` / `CleanupProfile` / `CleanupEngine` / `CleanupRuleTester` / `CleanupBookScanner` / `CleanedChapter` / `TextMap`；`StreamSearcher` 支持删除区间过滤。Core 测试 197 个全过（含新增 `CleanupTests` 与作者话规则 / 迁移用例）。
 - App 阅读与搜索：`SpokenChapterText`、`ReaderSession`（净化分页、`ReloadCleanupAsync`、`ToggleNoteAsync`、`CurrentPageText / SpokenText / SpokenOffset / RawOffset`、`IsNoteExpanded`、`TryFindNoteAt`）、`PageView`（`VisualLineKind` 行高 / 字号 / 前景、折叠条绘制、`TryHitNote` 热区 ≥32、`MakeBox` 共享度量）、`WpfTextPager` / `WpfChapterPager`、`ReaderViewModel`（标题清洗、目录 / 书签 / 搜索章名刷新、打开提示后缀、云端朗读 `SpokenChapterText` + `MapLinesToRaw`、系统朗读可见正文）、`SearchViewModel`（`OnCleanupChanged` 清空结果并提示）。
 - App 设置：`CleanupViewModel`、`CleanupRuleEditorViewModel`、`SettingsViewModel`（`Page.Cleanup`、三级编辑返回 / `Esc` 分级）、`CleanupPanelView.xaml(.cs)`、`SettingsHomeView.xaml`（`SetLinkClean` + 待确认药丸）、`SettingsPanelView.xaml`（`SubClean`）、`SettingsStore` 键 `cleanup.master` / `cleanup.global` / `cleanup.book.{bookId}`。
 - 测试：`CleanupSettingsTests` 13 个、`ReaderCleanupTests` 9 个、`PageSelectionTests` 新增 2 个折叠条测试；既有 App 测试全过（App 合计 313 个）。`PageSelectionTests.CreatePageWithNote` 的 `PagePadding` 调整为左右不对称 `(0,0,100,0)`，使版心右边界在 300、x=390 落在版心外。
@@ -372,7 +372,7 @@
 - `bash tools/verify.sh` 四关全绿：
   - 第 1 关 编译（`-warnaserror`）：0 警告 0 错误；
   - 第 2 关 架构规则：通过，`MainWindow.xaml.cs` 123 行（上限 150）；
-  - 第 3 关 全量测试：Speech 210 + Core 187 + Data 19 + App 313 = 729 个全过，0 失败；
+  - 第 3 关 全量测试：Speech 210 + Core 197 + Data 19 + App 315 = 741 个全过，0 失败；
   - 第 4 关 走查探针：13 个诊断文件齐全，诊断内容无 `FAIL`，无 `probe-error.txt`，正式数据库与正式朗读缓存未被修改；`diag-cleanup.txt` 45 项全 OK（含 ⑭：启用规则后重新打开书，打开耗时约 20ms、统计后台就绪）。
 - 探针新增：`ProbeTestData` 生成 8 章净化测试书 `雾港手记`（水印行、导航行、行内域名、翻页残句、连续重复段、两段作者话、求月票标题后缀、章首 / 章尾各一条候选水印）；`UiProbe.DumpCleanupAsync` 覆盖未确认、设置入口、确认卡勾选、暂不启用 / 重新选择、总开关警告、启用所选与重排锚定、统计 / 候选 / 规则列表、规则编辑（预览 / 无效正则 / 超时 / 恢复默认 / 放弃修改 / 新建 / 保存 / 删除 / 恢复内置默认）、候选启用与忽略、总开关关闭与重开、阅读页折叠条与展开收起（含热区与朗读可见正文）、搜索（被删词 0 处 / 作者话命中 / 自动展开高亮 / 规则变化清空）、夜间主题。
 - 新增截图：`17-cleanup-home-pending.png`、`17b-cleanup-confirm.png`、`17c-cleanup-skipped.png`、`17d-cleanup-warning.png`、`18-cleanup-managed.png`、`18b-cleanup-rules.png`、`18c-cleanup-master-off.png`、`19-cleanup-editor-builtin.png`、`19b-cleanup-editor-new-empty.png`、`19c-cleanup-editor-invalid.png`、`19d-cleanup-editor-timeout.png`、`20-reader-note-folded.png`、`20b-reader-note-expanded.png`、`21-search-deleted-empty.png`、`21b-search-note-results.png`、`21c-search-note-expanded.png`、`22-cleanup-panel-night.png`、`22b-reader-note-night.png`（位于 `artifacts/verify/`）。
@@ -493,4 +493,4 @@
 - 2026-12-22 用户验收反馈 1 项：启用规则后打开书约 2 秒（见缺陷 1），已修复并复跑 `bash tools/verify.sh` 四关全绿，待用户复测。
 - 2026-12-22 用户验收反馈 2 项：作者话规则漏识别小写 `ps：` 与章末卷尾总结区块（见缺陷 2），已修复并复跑 `bash tools/verify.sh` 四关全绿，待用户复测。
 - 2026-12-22 用户验收反馈 3 项：「月末总结 / 第X卷总结」作者话块未识别（见缺陷 3）；标题 / 卷头误判见 CHG-20261221-03 缺陷记录。已修复并复跑 `bash tools/verify.sh` 四关全绿（725 测试），待用户复测。
-- 2026-12-22 用户验收反馈 4 项：作者话开头后被中间段落截断、未延续到章末（见缺陷 4）；第228章前后重复出现下一卷第一章见 CHG-20261221-03 缺陷记录。已修复并复跑 `bash tools/verify.sh` 四关全绿（729 测试），待用户复测。
+- 2026-12-22 用户验收反馈 4 项：作者话开头后被中间段落截断、未延续到章末（见缺陷 4）；源文件重复拼接的章节问题见 CHG-20261221-03 缺陷记录。已修复并复跑 `bash tools/verify.sh` 四关全绿（741 测试），待用户复测。

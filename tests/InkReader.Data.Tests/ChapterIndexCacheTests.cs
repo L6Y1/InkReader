@@ -119,7 +119,7 @@ public class ChapterIndexCacheTests
         var cache = new ChapterIndexCache(db);
 
         long bookId = await books.UpsertAsync(path, "旧版缓存", new FileInfo(path).Length, 0, null);
-        // 模拟上一版（Version = 5）写入的缓存：结构相同但缺少重复章节去重，必须按未命中重建
+        // 模拟上一版（Version = 6）写入的缓存：结构相同但缺少装饰标题 / 内嵌重复标题 / 外来插入章节清理，必须按未命中重建
         await using (var cmd = db.Connection.CreateCommand())
         {
             cmd.CommandText = """
@@ -129,7 +129,7 @@ public class ChapterIndexCacheTests
             cmd.Parameters.AddWithValue("$book", bookId);
             cmd.Parameters.AddWithValue("$stamp", FileStamp.Compute(path));
             cmd.Parameters.AddWithValue("$json",
-                "{\"Version\":5,\"TotalChars\":100,\"FileLength\":100,\"IsVirtual\":false,\"Chapters\":[],\"Groups\":[]}");
+                "{\"Version\":6,\"TotalChars\":100,\"FileLength\":100,\"IsVirtual\":false,\"Chapters\":[],\"Groups\":[]}");
             await cmd.ExecuteNonQueryAsync();
         }
 
