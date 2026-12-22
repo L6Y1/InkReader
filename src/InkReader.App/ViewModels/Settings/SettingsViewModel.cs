@@ -77,6 +77,12 @@ public partial class SettingsViewModel : ObservableObject
         Running = new RunningHeadSettings(store);
         TapZones = new TapZonesSettings(store);
         Voice = new TtsSettings(store, tts);
+        Cleanup = new CleanupViewModel(store, messenger);
+        Cleanup.Editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(CleanupRuleEditorViewModel.IsOpen) or "")
+                OnPropertyChanged(nameof(IsCleanupEditorOpen));
+        };
         if (speech is not null) VoicePanel = new VoiceSettingsViewModel(speech, messenger);
         Themes = ReaderThemes.All.Select(t => new ThemeItemVm
         {
@@ -92,6 +98,9 @@ public partial class SettingsViewModel : ObservableObject
     public TapZonesSettings TapZones { get; }
 
     public TtsSettings Voice { get; }
+
+    /// <summary>设置 · 正文净化（规则确认、编辑、本书统计、候选水印与折叠作者话开关）。</summary>
+    public CleanupViewModel Cleanup { get; }
 
     /// <summary>设置 · 朗读（朗读方式 / 在线服务与密钥 / 默认音色 / 缓存）。</summary>
     public VoiceSettingsViewModel? VoicePanel { get; }
@@ -109,6 +118,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         var values = await _store.LoadAsync();
         Load(values);
+        await Cleanup.LoadAsync();
     }
 
     public void Load(SettingsStore.Values values)
@@ -394,7 +404,7 @@ public partial class SettingsViewModel : ObservableObject
 
     // ---- 二级面板导航 ----
 
-    public enum Page { Home, Typography, Voice, TapZones }
+    public enum Page { Home, Typography, Voice, TapZones, Cleanup }
 
     /// <summary>设置 · 朗读设置的二级页签（规范 v2.9 决策 4·B：语音服务 / 音色与缓存）。</summary>
     public enum VoiceTab { Service, Voices }
@@ -405,10 +415,22 @@ public partial class SettingsViewModel : ObservableObject
     public bool IsTypographyOpen => _page == Page.Typography;
     public bool IsVoiceOpen => _page == Page.Voice;
     public bool IsTapZonesOpen => _page == Page.TapZones;
+    public bool IsCleanupOpen => _page == Page.Cleanup;
+
+    /// <summary>正文净化的三级规则编辑视图正在显示（Esc 先退到规则列表）。</summary>
+    public bool IsCleanupEditorOpen => _page == Page.Cleanup && Cleanup.IsOpenEditor;
 
     [RelayCommand] private void OpenTypography() => ShowPage(Page.Typography);
     [RelayCommand]
     private void OpenVoice() => OpenVoicePanel();
+
+    /// <summary>打开正文净化二级面板（进入时总是回到规则列表，不保留上次打开的编辑视图）。</summary>
+    [RelayCommand]
+    private void OpenCleanup()
+    {
+        if (Cleanup.IsOpenEditor) Cleanup.Editor.Close();
+        ShowPage(Page.Cleanup);
+    }
 
     /// <summary>
     /// 打开设置 · 朗读二级面板（设置首页入口与朗读页签「打开设置」共用）：
@@ -423,7 +445,14 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand] private void OpenTapZones() => ShowPage(Page.TapZones);
-    [RelayCommand] private void BackToHome() => ShowPage(Page.Home);
+
+    /// <summary>返回条：正文净化在规则编辑打开时先回规则列表（不直接回设置首页）。</summary>
+    [RelayCommand]
+    private void BackToHome()
+    {
+        if (_page == Page.Cleanup && Cleanup.HandleEditorBack()) return;
+        ShowPage(Page.Home);
+    }
 
     // ---- 朗读设置二级页签（语音服务 / 音色与缓存，规范 v2.9 决策 4·B） ----
 
@@ -460,8 +489,26 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>切换页签时回到设置首页。</summary>
-    public void CloseSubPage() => ShowPage(Page.Home);
+    /// <summary>切换页签时回到设置首页（正文净化编辑区打开时一并收起，不弹确认框）。</summary>
+    public void CloseSubPage()
+    {
+        if (_page == Page.Cleanup && Cleanup.IsOpenEditor) Cleanup.Editor.Close();
+        ShowPage(Page.Home);
+    }
+
+    /// <summary>
+    /// Esc 分级退出的设置段：正文净化规则编辑打开时退到规则列表（可能弹「放弃未保存的修改？」）。
+    /// 返回 true 表示已处理，调用方不要再关二级面板。
+    /// </summary>
+    public bool HandleEscape()
+    {
+        if (_page == Page.Cleanup && Cleanup.IsOpenEditor)
+        {
+            Cleanup.Editor.RequestClose();
+            return true;
+        }
+        return false;
+    }
 
     private void ShowPage(Page page)
     {
@@ -471,6 +518,8 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTypographyOpen));
         OnPropertyChanged(nameof(IsVoiceOpen));
         OnPropertyChanged(nameof(IsTapZonesOpen));
+        OnPropertyChanged(nameof(IsCleanupOpen));
+        OnPropertyChanged(nameof(IsCleanupEditorOpen));
     }
 
     // ---- 恢复默认排版 ----

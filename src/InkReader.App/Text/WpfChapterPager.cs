@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using InkReader.App.ViewModels;
+using InkReader.Core.Cleanup;
 using InkReader.Core.Paging;
 
 namespace InkReader.App.Text;
@@ -31,8 +32,9 @@ public sealed class WpfChapterPager : IChapterPager
     /// <summary>每行的像素高度，探针用它核对分页器的度量。</summary>
     public double LineHeight => _inner.LineHeight;
 
-    public IReadOnlyList<PageSlice> Paginate(string chapterText, int chapterIndex, string? skipLeadingTitle)
-        => _inner.Paginate(chapterText, chapterIndex, skipLeadingTitle);
+    public IReadOnlyList<PageSlice> Paginate(CleanedChapter chapter, int chapterIndex, string? skipLeadingTitle,
+        IReadOnlySet<int>? expandedNotes = null)
+        => _inner.Paginate(chapter, chapterIndex, skipLeadingTitle, expandedNotes);
 
     /// <summary>把一页的切片转换成视觉行，供版心控件绘制。</summary>
     public static IReadOnlyList<VisualLine>? Layout(PageSlice slice) => WpfTextPager.GetLayout(slice);

@@ -19,8 +19,11 @@ public sealed class PageView : Control
     private double _paragraphGap;
     private double _letterSpacing;
 
-    /// <summary>字距路径的单字符绘制缓存（键 = 字符；字体 / 字号 / 字距 / 前景变化时整体失效）。</summary>
-    private readonly Dictionary<char, (FormattedText Glyph, double Width)> _charCache = [];
+    /// <summary>字距路径的单字符绘制缓存（键 = 字符 + 字号；字体 / 字距 / 前景变化时整体失效）。</summary>
+    private readonly Dictionary<(char C, double Size), (FormattedText Glyph, double Width)> _charCache = [];
+
+    /// <summary>折叠条 / 标题条的最小点击热区高度（与点击区触控目标同量级）。</summary>
+    internal const double MinNoteHitHeight = 32;
 
     static PageView()
     {
@@ -213,6 +216,28 @@ public sealed class PageView : Control
         set => SetValue(HighlightBrushProperty, value);
     }
 
+    /// <summary>折叠条 / 标题条的圆角底色（跟随主题的次级表面色）。</summary>
+    public static readonly DependencyProperty NoteBackgroundBrushProperty = DependencyProperty.Register(
+        nameof(NoteBackgroundBrush), typeof(Brush), typeof(PageView),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public Brush? NoteBackgroundBrush
+    {
+        get => (Brush?)GetValue(NoteBackgroundBrushProperty);
+        set => SetValue(NoteBackgroundBrushProperty, value);
+    }
+
+    /// <summary>折叠条 / 展开作者话正文的文字色（比正文字色浅一档）。</summary>
+    public static readonly DependencyProperty NoteForegroundBrushProperty = DependencyProperty.Register(
+        nameof(NoteForegroundBrush), typeof(Brush), typeof(PageView),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnLayoutInvalidated));
+
+    public Brush? NoteForegroundBrush
+    {
+        get => (Brush?)GetValue(NoteForegroundBrushProperty);
+        set => SetValue(NoteForegroundBrushProperty, value);
+    }
+
     // ---- 选中文字（规范 v2.5 §3.10）：拖选后右键「从这里开始听」 ----
 
     /// <summary>选中区起点（页内源坐标，-1 表示没有选中）。</summary>
@@ -251,8 +276,12 @@ public sealed class PageView : Control
     /// <summary>是否有选中内容（右键菜单只在这种情况下出现）。</summary>
     public bool HasSelection => SelectionStart >= 0 && SelectionLength > 0;
 
-    /// <summary>页面里的一段视觉行：行、行首 x、行顶 y（绘制与命中测试共用一套几何）。</summary>
-    private readonly record struct LineBox(VisualLine Line, double X, double Y);
+    /// <summary>
+    /// 页面里的一段视觉行：行、行首 x、行顶 y、行高，以及本行实际使用的字号与字距
+    /// （正文 / 作者话折叠条 / 展开作者话正文各按同一套缩放口径）。
+    /// 绘制与命中测试共用这一套几何。
+    /// </summary>
+    private readonly record struct LineBox(VisualLine Line, double X, double Y, double Height, double FontSize, double LetterSpacing);
 
     /// <summary>设置选中区（页内源坐标）；长度为 0 等于取消选中。</summary>
     public void SetSelection(int start, int length)
@@ -291,8 +320,49 @@ public sealed class PageView : Control
 
         foreach (var box in LayoutBoxes(lines, ContentLeft, padT, bottom))
         {
-            if (point.Y < box.Y || point.Y >= box.Y + _lineHeight) continue;
+            if (point.Y < box.Y || point.Y >= box.Y + box.Height) continue;
+            // 折叠条 / 标题条不可选中：点在它上面不算命中正文
+            if (!box.Line.IsSelectableText || box.Line.SourceStart < 0) return false;
             sourceIndex = box.Line.SourceStart + CharIndexAt(box, point.X, dpi);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 把页内一点换算成作者话序号：落在折叠条或展开标题条（含热区）上返回 true。
+    /// 热区横向铺满版心、纵向至少 <see cref="MinNoteHitHeight"/>。
+    /// </summary>
+    public bool TryHitNote(Point point, out int noteIndex)
+    {
+        noteIndex = -1;
+        if (PageLines is not { Count: > 0 } lines) return false;
+        if (ActualWidth <= 0 || ActualHeight <= 0) return false;
+        EnsureLayout();
+        if (_typeface is null) return false;
+
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double padT = PagePadding.Top + HeaderReserve(dpi);
+        double bottom = ActualHeight - PagePadding.Bottom;
+        if (point.Y < padT || point.Y >= bottom) return false;
+
+        double left = ContentLeft;
+        double right = left + ContentWidth;
+        if (point.X < left || point.X > right) return false;
+
+        foreach (var box in LayoutBoxes(lines, left, padT, bottom))
+        {
+            if (!box.Line.IsNoteToggle || box.Line.Note < 0) continue;
+            double top = box.Y;
+            double height = box.Height;
+            if (height < MinNoteHitHeight)
+            {
+                double extra = (MinNoteHitHeight - height) / 2;
+                top -= extra;
+                height += extra * 2;
+            }
+            if (point.Y < top || point.Y >= top + height) continue;
+            noteIndex = box.Line.Note;
             return true;
         }
         return false;
@@ -326,6 +396,7 @@ public sealed class PageView : Control
             Rect bounds = Rect.Empty;
             foreach (var box in LayoutBoxes(lines, ContentLeft, padT, bottom))
             {
+                if (!box.Line.IsSelectableText || box.Line.SourceStart < 0) continue;
                 int lineStart = box.Line.SourceStart;
                 int lineEnd = lineStart + box.Line.Text.Length;
                 int ovStart = Math.Max(SelectionStart, lineStart);
@@ -335,11 +406,11 @@ public sealed class PageView : Control
                 int prefix = ovStart - lineStart;
                 int ovLen = ovEnd - ovStart;
                 double offsetX = prefix > 0
-                    ? TextLayoutEngine.Measure(box.Line.Text.Substring(0, prefix), _typeface, FontSize, dpi, _letterSpacing)
+                    ? TextLayoutEngine.Measure(box.Line.Text.Substring(0, prefix), _typeface, box.FontSize, dpi, box.LetterSpacing)
                     : 0;
-                double width = TextLayoutEngine.Measure(box.Line.Text.Substring(prefix, ovLen), _typeface, FontSize, dpi)
-                               + Math.Max(0, ovLen - 1) * _letterSpacing;
-                var run = new Rect(box.X + offsetX, box.Y, width, _lineHeight);
+                double width = TextLayoutEngine.Measure(box.Line.Text.Substring(prefix, ovLen), _typeface, box.FontSize, dpi)
+                               + Math.Max(0, ovLen - 1) * box.LetterSpacing;
+                var run = new Rect(box.X + offsetX, box.Y, width, box.Height);
                 bounds = bounds.IsEmpty ? run : Rect.Union(bounds, run);
             }
             return bounds;
@@ -426,12 +497,19 @@ public sealed class PageView : Control
         if (PageLines is { Count: > 0 } lines)
         {
             var brush = Foreground ?? Brushes.Black;
+            var noteBrush = NoteForegroundBrush ?? brush;
             foreach (var box in LayoutBoxes(lines, ContentLeft, padT, padT + maxH))
             {
+                if (box.Line.IsNoteToggle)
+                {
+                    DrawNoteToggle(dc, box, dpi);
+                    continue;
+                }
                 // 先选中底色、再命中高亮、最后文字：两种底色都不压字
                 DrawRunBackground(dc, box, SelectionStart, SelectionLength, SelectionBrush, dpi);
                 DrawRunBackground(dc, box, HighlightStart, HighlightLength, HighlightBrush, dpi);
-                DrawLine(dc, box.Line.Text, box.X, box.Y, dpi, brush);
+                var lineBrush = box.Line.Kind == VisualLineKind.NoteBody ? noteBrush : brush;
+                DrawLine(dc, box.Line.Text, box.X, box.Y, dpi, lineBrush, box.FontSize, box.LetterSpacing, box.Height, null);
             }
         }
         else
@@ -449,25 +527,54 @@ public sealed class PageView : Control
                + FontSize * 1.6;
     }
 
-    /// <summary>视觉行 → 行框（含缩进与段间距）。绘制与命中测试都必须用这一套坐标。</summary>
+    /// <summary>视觉行 → 行框（含缩进、行高与段间距）。绘制与命中测试都必须用这一套坐标。</summary>
     private List<LineBox> LayoutBoxes(IReadOnlyList<VisualLine> lines, double padL, double padT, double bottom)
     {
         var boxes = new List<LineBox>(lines.Count);
         double y = padT;
         foreach (var line in lines)
         {
-            if (y + _lineHeight > bottom) break;
-            boxes.Add(new LineBox(line, padL + line.Indent, y));
-            y += _lineHeight;
+            var box = MakeBox(line, padL + line.Indent, y);
+            if (y + box.Height > bottom) break;
+            boxes.Add(box);
+            y += box.Height;
             if (line.ParagraphEnd) y += _paragraphGap;
         }
         return boxes;
+    }
+
+    /// <summary>按行种类取字号 / 行高 / 字距（与 <see cref="WpfTextPager"/> 同口径）。</summary>
+    private LineBox MakeBox(VisualLine line, double x, double y)
+        => line.Kind switch
+        {
+            VisualLineKind.NoteBar or VisualLineKind.NoteHeader
+                => new LineBox(line, x, y, WpfTextPager.NoteBarHeightFor(_lineHeight),
+                    FontSize * WpfTextPager.NoteBarFontScale, _letterSpacing * WpfTextPager.NoteBarFontScale),
+            VisualLineKind.NoteBody
+                => new LineBox(line, x, y, WpfTextPager.NoteBodyLineHeightFor(_lineHeight),
+                    FontSize * WpfTextPager.NoteBodyFontScale, _letterSpacing * WpfTextPager.NoteBodyFontScale),
+            _ => new LineBox(line, x, y, _lineHeight, FontSize, _letterSpacing),
+        };
+
+    /// <summary>绘制作者话折叠条 / 展开标题条：版心通宽的圆角底 + 小一号的单行文字。</summary>
+    private void DrawNoteToggle(DrawingContext dc, LineBox box, double dpi)
+    {
+        if (NoteBackgroundBrush is { } bg)
+        {
+            dc.DrawRoundedRectangle(bg, null,
+                new Rect(ContentLeft, box.Y, ContentWidth, box.Height), 6, 6);
+        }
+        var fg = NoteForegroundBrush ?? Foreground ?? Brushes.Black;
+        double pad = WpfTextPager.NoteBarPadX;
+        double maxTextWidth = Math.Max(0, ContentWidth - pad * 2);
+        DrawLine(dc, box.Line.Text, box.X + pad, box.Y, dpi, fg, box.FontSize, box.LetterSpacing, box.Height, maxTextWidth);
     }
 
     /// <summary>按源坐标计算命中区间在本行内的部分并画底色（高亮与选中共用）。</summary>
     private void DrawRunBackground(DrawingContext dc, LineBox box, int start, int length, Brush? brush, double dpi)
     {
         if (brush is null || start < 0 || length <= 0) return;
+        if (!box.Line.IsSelectableText || box.Line.SourceStart < 0) return;
 
         string text = box.Line.Text;
         int lineStart = box.Line.SourceStart;
@@ -481,13 +588,13 @@ public sealed class PageView : Control
         // 字距路径：前缀推进 = 自然宽 + 前缀字符数 × 字距（与 DrawLine 的推进一致）；
         // 命中宽度不含末字符的追加字距（视觉上底色贴住最后一个字形即可）
         double offsetX = prefix > 0
-            ? TextLayoutEngine.Measure(text.Substring(0, prefix), _typeface!, FontSize, dpi, _letterSpacing)
+            ? TextLayoutEngine.Measure(text.Substring(0, prefix), _typeface!, box.FontSize, dpi, box.LetterSpacing)
             : 0;
-        double width = TextLayoutEngine.Measure(text.Substring(prefix, ovLen), _typeface!, FontSize, dpi)
-                      + Math.Max(0, ovLen - 1) * _letterSpacing;
+        double width = TextLayoutEngine.Measure(text.Substring(prefix, ovLen), _typeface!, box.FontSize, dpi)
+                      + Math.Max(0, ovLen - 1) * box.LetterSpacing;
 
         dc.DrawRoundedRectangle(brush, null,
-            new Rect(box.X + offsetX, box.Y + 1.5, width, _lineHeight - 3), 3, 3);
+            new Rect(box.X + offsetX, box.Y + 1.5, width, Math.Max(1, box.Height - 3)), 3, 3);
     }
 
     /// <summary>点在一行内 → 该行第几个字（按半字宽取最近的字缝）。</summary>
@@ -499,7 +606,7 @@ public sealed class PageView : Control
         double acc = 0;
         for (int i = 0; i < text.Length; i++)
         {
-            double w = TextLayoutEngine.Measure(text[i].ToString(), _typeface!, FontSize, dpi) + _letterSpacing;
+            double w = TextLayoutEngine.Measure(text[i].ToString(), _typeface!, box.FontSize, dpi) + box.LetterSpacing;
             if (x < box.X + acc + w / 2) return i;
             acc += w;
         }
@@ -547,10 +654,10 @@ public sealed class PageView : Control
                 if (y + _lineHeight > padT + maxH) { overflow = true; break; }
                 double x = padL + line.Indent;
                 var mapped = new VisualLine(line.Text, offset + leading + line.SourceStart, line.Indent);
-                var box = new LineBox(mapped, x, y);
+                var box = MakeBox(mapped, x, y);
                 DrawRunBackground(dc, box, SelectionStart, SelectionLength, SelectionBrush, dpi);
                 DrawRunBackground(dc, box, HighlightStart, HighlightLength, HighlightBrush, dpi);
-                DrawLine(dc, line.Text, x, y, dpi, brush);
+                DrawLine(dc, line.Text, x, y, dpi, brush, FontSize, _letterSpacing, _lineHeight, null);
                 y += _lineHeight;
                 if (li == lines.Count - 1 && hasNewline) y += _paragraphGap;
             }
@@ -575,26 +682,39 @@ public sealed class PageView : Control
         _letterSpacing = FontSize * LetterSpacingEms;
     }
 
-    /// <summary>绘制一行正文：字距为 0 走整行 FormattedText；大于 0 逐字符推进（与折行度量同口径）。</summary>
-    private void DrawLine(DrawingContext dc, string text, double x, double y, double dpi, Brush brush)
+    /// <summary>
+    /// 绘制一行文字：字距为 0 走整行 FormattedText；大于 0 逐字符推进（与折行度量同口径）。
+    /// <paramref name="maxWidth"/> 有值时限制为单行并在溢出时省略（折叠条用）。
+    /// </summary>
+    private void DrawLine(DrawingContext dc, string text, double x, double y, double dpi, Brush brush,
+        double fontSize, double letterSpacing, double lineHeight, double? maxWidth)
     {
-        if (_letterSpacing <= 0)
+        if (letterSpacing <= 0)
         {
-            var ft = TextLayoutEngine.Create(text, _typeface!, FontSize, dpi, brush);
-            dc.DrawText(ft, new Point(x, y + Math.Max(0, (_lineHeight - ft.Height) / 2)));
+            var ft = TextLayoutEngine.Create(text, _typeface!, fontSize, dpi, brush);
+            if (maxWidth is { } mw && mw > 0)
+            {
+                ft.MaxTextWidth = mw;
+                ft.MaxLineCount = 1;
+                ft.Trimming = TextTrimming.CharacterEllipsis;
+            }
+            dc.DrawText(ft, new Point(x, y + Math.Max(0, (lineHeight - ft.Height) / 2)));
             return;
         }
 
+        double limit = maxWidth is { } m ? x + m : double.PositiveInfinity;
         foreach (char c in text)
         {
-            if (!_charCache.TryGetValue(c, out var entry))
+            var key = (c, fontSize);
+            if (!_charCache.TryGetValue(key, out var entry))
             {
-                var glyph = TextLayoutEngine.Create(c.ToString(), _typeface!, FontSize, dpi, brush);
+                var glyph = TextLayoutEngine.Create(c.ToString(), _typeface!, fontSize, dpi, brush);
                 entry = (glyph, glyph.WidthIncludingTrailingWhitespace);
-                _charCache[c] = entry;
+                _charCache[key] = entry;
             }
-            dc.DrawText(entry.Glyph, new Point(x, y + Math.Max(0, (_lineHeight - entry.Glyph.Height) / 2)));
-            x += entry.Width + _letterSpacing;
+            if (x + entry.Width > limit) break;
+            dc.DrawText(entry.Glyph, new Point(x, y + Math.Max(0, (lineHeight - entry.Glyph.Height) / 2)));
+            x += entry.Width + letterSpacing;
         }
     }
 }

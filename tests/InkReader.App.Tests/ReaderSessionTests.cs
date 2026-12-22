@@ -1,4 +1,5 @@
 using InkReader.App.ViewModels;
+using InkReader.Core.Cleanup;
 using InkReader.Core.IO;
 using InkReader.Core.Paging;
 using Xunit;
@@ -18,9 +19,11 @@ public class ReaderSessionTests : IDisposable
     {
         public int Calls { get; private set; }
 
-        public IReadOnlyList<PageSlice> Paginate(string chapterText, int chapterIndex, string? skipLeadingTitle)
+        public IReadOnlyList<PageSlice> Paginate(CleanedChapter chapter, int chapterIndex, string? skipLeadingTitle,
+            IReadOnlySet<int>? expandedNotes = null)
         {
             Calls++;
+            string chapterText = chapter.Text;
             var pages = new List<PageSlice>();
             if (chapterText.Length == 0)
             {
@@ -30,7 +33,9 @@ public class ReaderSessionTests : IDisposable
             for (int start = 0, index = 0; start < chapterText.Length; start += PageSize, index++)
             {
                 int length = Math.Min(PageSize, chapterText.Length - start);
-                pages.Add(new PageSlice(chapterIndex, index, start, chapterText.Substring(start, length)));
+                // 页切片的 StartCharOffset 是原文坐标：净化下标经映射换回原文
+                pages.Add(new PageSlice(chapterIndex, index, chapter.Map.ToRaw(start),
+                    chapterText.Substring(start, length)));
             }
             return pages;
         }

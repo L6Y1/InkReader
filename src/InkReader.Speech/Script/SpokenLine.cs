@@ -12,8 +12,17 @@ public sealed record SpokenLine(
     SpeechEmotion Emotion = SpeechEmotion.Unspecified,
     int EmotionIntensity = Emotions.DefaultIntensity)
 {
-    /// <summary>这段文字在章节中的结束位置；<see cref="ChapterOffset"/> 未知时为 -1。</summary>
-    public int EndOffset => ChapterOffset < 0 ? -1 : ChapterOffset + Text.Length;
+    /// <summary>
+    /// 这段文字在章节中的结束位置（右开）；<see cref="ChapterOffset"/> 未知时为 -1。
+    /// 由调用方把脚本偏移映射回原文坐标时写入 <see cref="ChapterEndOffset"/>（含被删除 / 折叠的原文区间），
+    /// 未写入时退回「起点 + 文本长度」。
+    /// </summary>
+    public int EndOffset => ChapterOffset < 0
+        ? -1
+        : ChapterEndOffset > ChapterOffset ? ChapterEndOffset : ChapterOffset + Text.Length;
+
+    /// <summary>映射回原文坐标后的结束位置；-1 表示未映射。</summary>
+    public int ChapterEndOffset { get; init; } = -1;
 }
 
 /// <summary>角色列表里的一项（朗读页签与设置里的默认音色都用它）。</summary>

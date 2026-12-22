@@ -22,6 +22,7 @@ internal sealed class TestHost : IDisposable
     private readonly List<Messages.OpenDrawer> _drawers = [];
     private readonly List<Messages.OpenBook> _openBooks = [];
     private readonly List<string> _openedTitles = [];
+    private readonly List<Messages.Confirm> _confirms = [];
     private int _backToShelf;
 
     private TestHost()
@@ -35,6 +36,7 @@ internal sealed class TestHost : IDisposable
         Messenger.Register<Messages.OpenBook>(this, (_, m) => _openBooks.Add(m));
         Messenger.Register<Messages.ReaderOpened>(this, (_, m) => _openedTitles.Add(m.WindowTitle));
         Messenger.Register<Messages.BackToShelf>(this, (_, _) => _backToShelf++);
+        Messenger.Register<Messages.Confirm>(this, (_, m) => _confirms.Add(m));
     }
 
     public static async Task<TestHost> CreateAsync()
@@ -49,6 +51,16 @@ internal sealed class TestHost : IDisposable
     public IReadOnlyList<Messages.OpenBook> OpenBooks => _openBooks;
     public IReadOnlyList<string> OpenedTitles => _openedTitles;
     public int BackToShelfCount => _backToShelf;
+
+    /// <summary>应用发出的二次确认请求（标题 / 正文 / 按钮文案 / 确认回调）。</summary>
+    public IReadOnlyList<Messages.Confirm> Confirms => _confirms;
+
+    /// <summary>点击最近一条确认框的确认按钮。</summary>
+    public void AcceptLastConfirm()
+    {
+        var confirm = _confirms[^1];
+        confirm.OnOk();
+    }
 
     public SettingsStore CreateStore() => new(Library);
 

@@ -17,6 +17,40 @@ internal static class ProbeTestData
     /// <summary>主测试书的章数。探针会跳到第 4 章检查正文排版，并按百分比定位到后面的章。</summary>
     public const int MainBookChapters = 40;
 
+    // ---- 正文净化测试书（CHG-20261221-04）：每章结构一致，便于核对统计与候选 ----------
+
+    /// <summary>净化测试书名。每章都带水印行、导航行、行内域名、翻页残句、重复段、作者话与标题后缀。</summary>
+    public const string CleanupBookTitle = "雾港手记";
+
+    public const int CleanupBookChapters = 8;
+
+    public const string CleanupWatermarkLine = "天才一秒记住本站地址：www.biquge.cc";
+    public const string CleanupNavLine = "上一章 返回目录 下一章";
+    public const string CleanupNotePs = "PS：今天两更，求月票！";
+    public const string CleanupNoteAuthor = "作者有话说：明天有事请假一天，后天恢复更新。";
+    public const string CleanupDuplicatePara = "灯下读信，字迹被烛光晃得忽明忽暗，他把信纸折好收进怀里，起身去关窗。";
+    public const string CleanupPageBreakParagraph = "远处钟声响起，夜色渐深，他吹熄了灯。（本章未完，点击下一页继续阅读）";
+    public const string CleanupPageBreakClean = "远处钟声响起，夜色渐深，他吹熄了灯。";
+    public const string CleanupInlineParagraph = "少年缓步而行，晨雾未散，石板路上泛着薄薄的光，他数着窗外的灯，一盏一盏，数到第七盏的时候睡着了（www.biquge.cc），才听见远处传来钟声。";
+    public const string CleanupInlineClean = "少年缓步而行，晨雾未散，石板路上泛着薄薄的光，他数着窗外的灯，一盏一盏，数到第七盏的时候睡着了，才听见远处传来钟声。";
+    public const string CleanupCandidateStart = "落霞书阁 全本免费阅读";
+    public const string CleanupCandidateEnd = "书友群 627183 欢迎加入";
+    public const string CleanupBookKeyword = "少年缓步而行";
+
+    /// <summary>作者话两段合并为一处后的非空白字数（折叠条「N 字」口径）。</summary>
+    public static readonly int CleanupNoteChars = NonWhitespaceCount(CleanupNotePs + CleanupNoteAuthor);
+
+    private static readonly string[] CleanupChapterTitles =
+        ["雾港", "灯影", "旧信", "雨夜", "渡口", "山行", "归途", "尾声"];
+
+    private static int NonWhitespaceCount(string text)
+    {
+        int n = 0;
+        foreach (char c in text)
+            if (!char.IsWhiteSpace(c)) n++;
+        return n;
+    }
+
     private const int MainBookCharsPerChapter = 2600;
 
     /// <summary>
@@ -78,8 +112,44 @@ internal static class ProbeTestData
 
         await RegisterAsync(library, WriteBook(dir, "纸上随笔", 5, 900));
         await RegisterAsync(library, WriteBook(dir, "山河旧事", 8, 1200));
+        await RegisterAsync(library, WriteCleanupBook(dir));
         await RegisterAsync(library, WriteBook(dir, MainBookTitle, MainBookChapters, MainBookCharsPerChapter,
             Volumes));
+    }
+
+    /// <summary>生成正文净化测试书：登记在主测试书之前，主测试书仍然排在书架第一位。</summary>
+    private static string WriteCleanupBook(string dir)
+    {
+        string path = Path.Combine(dir, CleanupBookTitle + ".txt");
+        var sb = new StringBuilder();
+        for (int c = 0; c < CleanupBookChapters; c++)
+        {
+            string num = ChineseNumber(c + 1);
+            if (c > 0) sb.Append('\n');
+            sb.Append("第").Append(num).Append("章 ").Append(CleanupChapterTitles[c]).Append("（求月票）\n");
+            sb.Append(CleanupCandidateStart).Append('\n');
+            sb.Append(CleanupWatermarkLine).Append('\n');
+            sb.Append(CleanupNavLine).Append('\n');
+            sb.Append(CleanupInlineParagraph).Append('\n');
+            sb.Append(CleanupDuplicatePara).Append('\n');
+            sb.Append(CleanupDuplicatePara).Append('\n');
+            // 中段补足正文：让作者话落到后续页，探针可验证展开 / 收起后的位置锚定；
+            // 句子按章轮换，避免相邻段重复或触发候选学习。
+            for (int i = 0; i < 7; i++)
+            {
+                int idx = (c * 5 + i * 3) % Sentences.Length;
+                sb.Append(Sentences[idx])
+                    .Append(Sentences[(idx + 1) % Sentences.Length])
+                    .Append(Sentences[(idx + 2) % Sentences.Length]).Append('\n');
+            }
+            sb.Append(CleanupNotePs).Append('\n');
+            sb.Append(CleanupNoteAuthor).Append('\n');
+            sb.Append(CleanupPageBreakParagraph).Append('\n');
+            sb.Append("这一章的收尾句各不相同，").Append(num).Append("章独有。\n");
+            sb.Append(CleanupCandidateEnd).Append('\n');
+        }
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        return path;
     }
 
     private static async Task RegisterAsync(LibraryService library, string path)

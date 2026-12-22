@@ -47,6 +47,7 @@ public partial class ReaderViewModel : ObservableObject
     private long? _resumeOffset;
     private PagerSpec? _pagerSpec;
     private bool _suppressChapterSelection;
+    private bool _suppressCleanupReload;
     private (long Global, int Chapter, int Page)? _jumpBackFrom;
     private (long Global, int Chapter, int Page)? _dragStart;
 
@@ -66,9 +67,13 @@ public partial class ReaderViewModel : ObservableObject
         _audioPlayer = audioPlayer;
 
         Session = new ReaderSession(WpfChapterPager.Create);
+        // 净化只在阅读会话加载章节时发生：规则或总开关变化后由 Cleanup.Changed 触发重排
+        Session.ChapterCleaner = raw => _settings.Cleanup.CleanChapter(raw);
+        Session.TitleCleaner = raw => _settings.Cleanup.CleanTitle(raw);
         Session.Changed += OnSessionChanged;
 
-        Search = new SearchViewModel(() => Session.Book);
+        Search = new SearchViewModel(() => Session.Book, () => _settings.Cleanup.Engine, ChapterDisplayTitle);
+        _settings.Cleanup.Changed += OnCleanupChanged;
         Speech = new SpeechPanelViewModel(this, speechSettings, messenger);
         _isCloudMode = speechSettings?.Mode == TtsReadMode.Cloud;
         if (speechSettings is not null)
@@ -397,7 +402,8 @@ public partial class ReaderViewModel : ObservableObject
             var group = new TocGroupVm
             {
                 GroupIndex = source.Index,
-                Title = source.Title,
+                // 卷名同样只做显示清洗；隐含分组是切出来的占位块，不套标题规则
+                Title = source.IsImplicit ? source.Title : CleanTitleForDisplay(source.Title),
                 IsImplicit = source.IsImplicit,
                 StartChapter = source.StartChapter,
                 ChapterCount = source.ChapterCount,
@@ -466,12 +472,31 @@ public partial class ReaderViewModel : ObservableObject
         HideJumpBack();
 
         BookTitle = Path.GetFileNameWithoutExtension(path);
+
+        // 先挂载当前书的净化配置（本书规则与忽略表），再建目录、加载书签与分页：
+        // 挂载会触发 Cleanup.Changed，此处由 _suppressCleanupReload 挡掉，避免和打开流程竞争
+        _suppressCleanupReload = true;
+        try
+        {
+            if (Session.IsOpen && Session.Book is { } context)
+                await _settings.Cleanup.AttachBookAsync(_bookId, context, BookTitle);
+        }
+        finally
+        {
+            _suppressCleanupReload = false;
+        }
+        if (!Session.IsOpen)
+        {
+            if (_settings.Cleanup.BookId == _bookId) _settings.Cleanup.DetachBook();
+            return false;   // 打开过程中用户已经返回书架
+        }
+
         Chapters.Clear();
         foreach (var chapter in Session.Chapters)
             Chapters.Add(new ChapterItemVm
             {
                 Index = chapter.Index,
-                Title = chapter.Title,
+                Title = CleanTitleForDisplay(chapter.Title),
                 GroupIndex = chapter.GroupIndex,
             });
         BuildToc();
@@ -493,7 +518,8 @@ public partial class ReaderViewModel : ObservableObject
         }
 
         await RepaginateAsync();
-        _messenger.Send(new Messages.Toast(fromCache ? "章节索引缓存命中，秒开" : "索引完成"));
+        _messenger.Send(new Messages.Toast(
+            (fromCache ? "章节索引缓存命中，秒开" : "索引完成") + _settings.Cleanup.OpenToastSuffix));
         return true;
     }
 
@@ -534,6 +560,7 @@ public partial class ReaderViewModel : ObservableObject
         Bookmarks.Clear();
         _resumeOffset = null;
         HideJumpBack();
+        _settings.Cleanup.DetachBook();
     }
 
     /// <summary>程序退出之前调用：保存进度并释放朗读引擎。</summary>
@@ -775,7 +802,7 @@ public partial class ReaderViewModel : ObservableObject
         var chapters = Session.Chapters;
         if (chapterIndex < 0 || chapterIndex >= chapters.Count)
             return $"第 {chapterIndex + 1} 章";
-        string title = chapters[chapterIndex].Title.Trim();
+        string title = CleanTitleForDisplay(chapters[chapterIndex].Title).Trim();
         int space = title.IndexOf(' ');
         string head = space > 0 ? title[..space] : title;
         return head.StartsWith("第", StringComparison.Ordinal) && head.EndsWith("章", StringComparison.Ordinal)
@@ -836,11 +863,84 @@ public partial class ReaderViewModel : ObservableObject
             Bookmarks.Add(new BookmarkVm
             {
                 Id = b.Id,
-                Title = book.Index.QualifiedTitle(chapterIndex),
+                Title = ChapterDisplayTitle(chapterIndex),
                 Excerpt = b.Excerpt is { Length: > 0 } excerpt ? CollapseSpaces(excerpt) : "（无摘要）",
                 Meta = $"{percent:0}% · {b.CreatedAt.LocalDateTime:MM-dd HH:mm}",
                 GlobalOffset = chapter.CharOffset + b.CharOffset,
             });
+        }
+    }
+
+    // ---- 净化联动 ----
+
+    /// <summary>
+    /// 章节在书签、搜索结果中的展示标题：与目录一致，先按当前规则清洗卷名与章名
+    /// （只改显示，不改章节定位）；未分卷或隐含分组时只显示章名。
+    /// </summary>
+    private string ChapterDisplayTitle(int chapterIndex)
+    {
+        var index = Session.Book?.Index;
+        if (index is null || chapterIndex < 0 || chapterIndex >= index.Chapters.Count) return string.Empty;
+        var chapter = index.Chapters[chapterIndex];
+        string title = CleanTitleForDisplay(chapter.Title);
+        if (chapter.GroupIndex >= 0 && chapter.GroupIndex < index.Groups.Count)
+        {
+            var group = index.Groups[chapter.GroupIndex];
+            if (!group.IsImplicit && !string.IsNullOrEmpty(group.Title))
+                return CleanTitleForDisplay(group.Title) + " · " + title;
+        }
+        return title;
+    }
+
+    /// <summary>标题显示清洗：结果为空或全空白时退回原标题，避免出现空目录行。</summary>
+    private string CleanTitleForDisplay(string? rawTitle)
+    {
+        string raw = rawTitle ?? string.Empty;
+        if (raw.Length == 0) return string.Empty;
+        string cleaned = _settings.Cleanup.CleanTitle(raw);
+        return string.IsNullOrWhiteSpace(cleaned) ? raw : cleaned;
+    }
+
+    private void OnCleanupChanged(object? sender, EventArgs e)
+    {
+        if (_suppressCleanupReload || !Session.IsOpen) return;
+        _ = ApplyCleanupChangedAsync();
+    }
+
+    /// <summary>
+    /// 净化规则或总开关变化：搜索结果作废并提示重新搜索，当前章按新规则重排并保持原文位置，
+    /// 目录 / 书签 / 搜索结果的章名随之刷新。异常只记日志，不向 UI 冒泡。
+    /// </summary>
+    private async Task ApplyCleanupChangedAsync()
+    {
+        try
+        {
+            Search.OnCleanupChanged();
+            await Session.ReloadCleanupAsync();
+            if (!Session.IsOpen) return;
+            RefreshChapterTitles();
+            await LoadBookmarksAsync();
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("Cleanup", ex);
+        }
+    }
+
+    /// <summary>规则变化后刷新目录里的章名与卷名（只通知显示标题，不动章节定位）。</summary>
+    private void RefreshChapterTitles()
+    {
+        var chapters = Session.Chapters;
+        for (int i = 0; i < Chapters.Count && i < chapters.Count; i++)
+            Chapters[i].Title = CleanTitleForDisplay(chapters[i].Title);
+
+        var index = Session.Book?.Index;
+        if (index is null) return;
+        foreach (var group in _tocGroups)
+        {
+            if (group.GroupIndex < 0 || group.GroupIndex >= index.Groups.Count) continue;
+            var source = index.Groups[group.GroupIndex];
+            group.Title = source.IsImplicit ? source.Title : CleanTitleForDisplay(source.Title);
         }
     }
 
@@ -919,6 +1019,31 @@ public partial class ReaderViewModel : ObservableObject
     }
 
     /// <summary>
+    /// 把朗读脚本里的偏移（朗读文本坐标）映射回原文坐标：起点取所在可见段的开头、
+    /// 终点取所在可见段的结尾（被删除 / 折叠的区间不并入）。偏移未知的句子保持 -1。
+    /// </summary>
+    internal static SpokenLine[] MapLinesToRaw(IEnumerable<SpokenLine> lines, SpokenChapterText spoken)
+    {
+        var mapped = new List<SpokenLine>();
+        foreach (var line in lines)
+        {
+            if (line.ChapterOffset < 0)
+            {
+                mapped.Add(line with { ChapterOffset = -1, ChapterEndOffset = -1 });
+                continue;
+            }
+            int start = Math.Clamp(line.ChapterOffset, 0, spoken.Text.Length);
+            int end = Math.Clamp(line.ChapterOffset + line.Text.Length, start, spoken.Text.Length);
+            mapped.Add(line with
+            {
+                ChapterOffset = spoken.RawStartAt(start),
+                ChapterEndOffset = spoken.RawEndAt(end),
+            });
+        }
+        return mapped.ToArray();
+    }
+
+    /// <summary>
     /// 正在进行的朗读循环。命令本身只负责启动和停止，不能 await 整个循环：
     /// AsyncRelayCommand 在执行期间 CanExecute 为 false，顶栏的朗读按钮会被禁用，
     /// 用户没法再点一次停止。任务留在这里，供测试和探针对齐时序。
@@ -965,16 +1090,20 @@ public partial class ReaderViewModel : ObservableObject
 
         while (!ct.IsCancellationRequested && _ttsActive && Session.IsOpen)
         {
-            string text = Session.CurrentPageText();
-            if (text.Length == 0) break;
+            // 只读当前页的可见正文：被删除的片段不在净化文本里，折叠态作者话与折叠条文案不读
+            string text = Session.CurrentPageSpokenText();
 
             if (startGlobal is { } start && Session.Current is { } page)
             {
-                text = TrimToStart(text, page.GlobalOffset, start);
+                // 起点是原文全局偏移；换算成页内可见正文下标再裁掉前半段
+                int local = start <= page.GlobalOffset ? 0 : Session.CurrentPageSpokenOffset(start);
+                text = TrimToLocal(text, local);
                 startGlobal = null;
             }
 
-            await _tts.SpeakUntilEndAsync(text, ct);
+            // 整页都是折叠态作者话（只剩折叠条）时没有可读正文，直接翻到下一页
+            if (text.Length > 0)
+                await _tts.SpeakUntilEndAsync(text, ct);
             if (ct.IsCancellationRequested || !_ttsActive) break;
 
             HideJumpBack();
@@ -985,6 +1114,14 @@ public partial class ReaderViewModel : ObservableObject
                 break;
             }
         }
+    }
+
+    /// <summary>从页内可见正文的指定下标开始保留（系统朗读从选中处开口）。</summary>
+    internal static string TrimToLocal(string pageText, int localIndex)
+    {
+        if (string.IsNullOrEmpty(pageText)) return pageText;
+        int local = Math.Clamp(localIndex, 0, pageText.Length);
+        return pageText[local..];
     }
 
     // ---- 云端分角色朗读 ----
@@ -1000,7 +1137,8 @@ public partial class ReaderViewModel : ObservableObject
         SpokenLine[] Lines,
         IReadOnlyDictionary<string, string> RoleVoices,
         string TierId,
-        IReadOnlyList<FixedRoleVoice> FixedRoles);
+        IReadOnlyList<FixedRoleVoice> FixedRoles,
+        SpokenChapterText Spoken);
 
     /// <summary>
     /// 把「分析角色表 + 本书固定角色表」合成面板条目：旁白与本章出场角色按分析顺序在前，
@@ -1126,12 +1264,16 @@ public partial class ReaderViewModel : ObservableObject
                 IReadOnlyList<string> known)
             {
                 if (index < 0 || index >= chapterCount) return null;
-                string text = await book.LoadChapterTextAsync(index, ct);
-                var script = await services.GetScriptAsync(text, known, ct);
+                string raw = await book.LoadChapterTextAsync(index, ct);
+                // 只把可见正文送进脚本：被删除的片段已不在净化文本里，折叠态作者话整段剔除
+                // （折叠条文案不读，展开的作者话照常读）；脚本偏移随后映射回原文坐标
+                var spoken = SpokenChapterText.Create(
+                    _settings.Cleanup.CleanChapter(raw), note => Session.IsNoteExpanded(index, note));
+                var script = await services.GetScriptAsync(spoken.Text, known, ct);
                 string tier = _speechSettings.TierId;
                 var roster = builder.BuildRoster(script, roles, tier);
-                var lines = builder.Build(script, roster).ToArray();
-                return new ChapterPlan(index, script, roster, lines, roles, tier, fixedSnapshot);
+                var lines = MapLinesToRaw(builder.Build(script, roster), spoken);
+                return new ChapterPlan(index, script, roster, lines, roles, tier, fixedSnapshot, spoken);
             }
 
             // 预取下一章：脚本分析（AI 调用）与本章播放并行；第一句的合成等本章最后一句开始播放再做，
@@ -1209,7 +1351,8 @@ public partial class ReaderViewModel : ObservableObject
                             plan = fetched with
                             {
                                 Roster = roster,
-                                Lines = builder.Build(fetched.Script, roster).ToArray(),
+                                // 预取时已经把偏移映射回原文，这里重建队列要沿用同一份朗读文本映射
+                                Lines = MapLinesToRaw(builder.Build(fetched.Script, roster), fetched.Spoken),
                                 RoleVoices = latest,
                                 TierId = tierNow,
                                 FixedRoles = latestFixed,
@@ -1390,7 +1533,11 @@ public partial class ReaderViewModel : ObservableObject
             // 一律按全书位置比较，不要求当前页和这句同章：换章后的第一句本来就在下一页（下一章），
             // 当前页还在上一章，按同章判断会把跨章跟随整个挡掉（BUG-12）
             long global = Session.Chapters[chapter].CharOffset + line.ChapterOffset;
-            if (!ShouldFollowLine(global, page.GlobalOffset + page.Slice.Text.Length))
+            // 页末用原文覆盖范围的终点：净化后页内可见字数少了，不能再用可见文本长度当原文终点
+            long pageEnd = page.GlobalEndOffset > page.GlobalOffset
+                ? page.GlobalEndOffset
+                : page.GlobalOffset + page.Slice.Text.Length;
+            if (!ShouldFollowLine(global, pageEnd))
                 return;
 
             HideJumpBack();

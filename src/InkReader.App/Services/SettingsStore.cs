@@ -72,6 +72,15 @@ public sealed class SettingsStore : IAsyncDisposable
     /// <summary>豆包平台的每本书固定角色表：与腾讯云的 <see cref="RoleFixedKey"/> 完全分开，切平台不串用。</summary>
     public static string RoleFixedDoubaoKey(long bookId) => $"tts.roles.fixed.doubao.{bookId}";
 
+    /// <summary>正文净化总开关（"1" / "0"，与 cleanup.global 中的 MasterEnabled 同步写入）。</summary>
+    public const string KeyCleanupMaster = "cleanup.master";
+
+    /// <summary>正文净化全局配置（JSON：确认状态、总开关、内置与自建规则）。</summary>
+    public const string KeyCleanupGlobal = "cleanup.global";
+
+    /// <summary>某本书的净化配置键（JSON：本书学习规则与已忽略的候选）。</summary>
+    public static string CleanupBookKey(long bookId) => $"cleanup.book.{bookId}";
+
     public const string KeyPageHeader = "page.header";
     public const string KeyPageFooter = "page.footer";
     public const string KeyPageHfFontSize = "page.hfFontSize";
@@ -272,6 +281,10 @@ public sealed class SettingsStore : IAsyncDisposable
     }
 
     // ---- 保存 ----
+
+    /// <summary>读取一项原始设置（正文净化等 JSON 配置由调用方自行解析）。</summary>
+    public async Task<T?> GetSettingAsync<T>(string key, CancellationToken ct = default)
+        => await library.GetSettingAsync<T>(key, ct);
 
     /// <summary>立即保存一项设置。</summary>
     public async Task SaveAsync(string key, object value, CancellationToken ct = default)

@@ -53,7 +53,7 @@ public sealed class ReaderViewModelTests : IDisposable
         Assert.Same(vm.Chapters[0], vm.SelectedChapter);
         Assert.True(vm.Chapters[0].IsCurrent);
         Assert.Contains("测试书.txt - 墨阅 InkReader", _host.OpenedTitles);
-        Assert.Contains("索引完成", _host.Toasts);
+        Assert.Contains(_host.Toasts, t => t.StartsWith("索引完成"));
     }
 
     [Fact]

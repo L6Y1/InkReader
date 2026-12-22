@@ -65,7 +65,7 @@ probe_fail=0
 # every diagnostic file must be written: a missing file means the probe stopped early
 for f in diag.txt diag-contrast.txt diag-tapzones.txt diag-chrome.txt \
          diag-bottom.txt diag-running.txt diag-typo.txt diag-jumpback.txt diag-tts.txt diag-voice.txt \
-         diag-select.txt diag-toc.txt; do
+         diag-select.txt diag-toc.txt diag-cleanup.txt; do
   if [ ! -f "artifacts/verify/$f" ]; then
     echo "PROBE FAIL: missing $f"
     probe_fail=1

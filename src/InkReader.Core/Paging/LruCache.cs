@@ -48,6 +48,15 @@ public sealed class LruCache<K, V> where K : notnull
         }
     }
 
+    /// <summary>移除一个键（例如某章规则变化后使它的分页失效）。</summary>
+    public bool Remove(K key)
+    {
+        if (!_map.TryGetValue(key, out var node)) return false;
+        _list.Remove(node);
+        _map.Remove(key);
+        return true;
+    }
+
     public void Clear()
     {
         _list.Clear();

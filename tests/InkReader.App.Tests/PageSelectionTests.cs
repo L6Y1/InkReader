@@ -114,4 +114,90 @@ public sealed class PageSelectionTests
             Assert.Equal(string.Empty, page.SelectedText);
         });
     }
+
+    // ---- 作者话折叠条（规范 §3.15 D：轻点切换不进入选择，热区至少 32 高） ----
+
+    /// <summary>正文一行 + 折叠条 + 正文一行。行高 = 18 × 1.5 = 27，折叠条高由分页器同口径给出。</summary>
+    private static PageView CreatePageWithNote(bool expanded = false)
+    {
+        VisualLine[] lines = expanded
+            ?
+            [
+                new VisualLine("▾ 作者话 · 6 字 · 点按收起", -1, 0, Kind: VisualLineKind.NoteHeader, Note: 0),
+                new VisualLine("PS：作者话", 0, 0, ParagraphEnd: true, Kind: VisualLineKind.NoteBody, Note: 0),
+                new VisualLine("六七八九", 7, 0),
+            ]
+            :
+            [
+                new VisualLine("零一二三四五", 0, 0, ParagraphEnd: true),
+                new VisualLine("▸ 作者话 · 6 字 · 点按展开", -1, 0, ParagraphEnd: true, Kind: VisualLineKind.NoteBar, Note: 0),
+                new VisualLine("六七八九", 7, 0),
+            ];
+        var page = new PageView
+        {
+            FontSize = 18,
+            LineSpacing = 1.5,
+            ParagraphIndentMode = ParagraphIndentMode.Source,
+            ParagraphGapEms = 0,
+            LetterSpacingEms = 0,
+            PagePadding = new Thickness(0, 0, 100, 0),
+            MaxContentEms = 72,
+            PageText = "零一二三四五PS：作者话六七八九",
+            PageLines = lines,
+        };
+        page.Measure(new Size(400, 300));
+        page.Arrange(new Rect(0, 0, 400, 300));
+        page.UpdateLayout();
+        return page;
+    }
+
+    [Fact]
+    public void 折叠条可点按命中作者话_但不能被选作文本()
+    {
+        OnSta(() =>
+        {
+            var page = CreatePageWithNote(expanded: false);
+            double lineHeight = 18 * 1.5;
+            double barMidY = lineHeight + WpfTextPager.NoteBarHeightFor(lineHeight) / 2;
+
+            Assert.True(page.TryHitNote(new Point(2, barMidY), out int note));
+            Assert.Equal(0, note);
+            Assert.False(page.TryHitText(new Point(2, barMidY), out _));
+
+            // 正文行：不命中折叠条，仍可选中
+            Assert.False(page.TryHitNote(new Point(2, 10), out _));
+            Assert.True(page.TryHitText(new Point(2, 10), out _));
+            // 折叠条之后的正文行仍可选中
+            double afterBarY = lineHeight + WpfTextPager.NoteBarHeightFor(lineHeight) + 10;
+            Assert.True(page.TryHitText(new Point(2, afterBarY), out int after));
+            Assert.Equal(7, after);
+
+            // 热区只在版心横向范围内
+            Assert.False(page.TryHitNote(new Point(390, barMidY), out _));
+            // 折叠条之外的正文区域不触发切换
+            Assert.False(page.TryHitNote(new Point(2, afterBarY), out _));
+        });
+    }
+
+    [Fact]
+    public void 展开态_标题条可点按切换_作者话正文可选可读()
+    {
+        OnSta(() =>
+        {
+            var page = CreatePageWithNote(expanded: true);
+            double lineHeight = 18 * 1.5;
+            double headerMidY = WpfTextPager.NoteBarHeightFor(lineHeight) / 2;
+            double bodyY = WpfTextPager.NoteBarHeightFor(lineHeight) + WpfTextPager.NoteBodyLineHeightFor(lineHeight) / 2;
+
+            // 标题条：命中切换，不进入选择
+            Assert.True(page.TryHitNote(new Point(2, headerMidY), out int note));
+            Assert.Equal(0, note);
+            Assert.False(page.TryHitText(new Point(2, headerMidY), out _));
+
+            // 作者话正文：可选（小字号、按页内下标给出源位置），不触发切换
+            Assert.True(page.TryHitText(new Point(2, bodyY), out int body));
+            Assert.Equal(0, body);
+            Assert.False(page.TryHitNote(new Point(2, bodyY), out _));
+        });
+    }
 }

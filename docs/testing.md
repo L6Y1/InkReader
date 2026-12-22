@@ -17,7 +17,7 @@ bash tools/verify.sh
 | 1 | `dotnet build InkReader.slnx -c Debug -warnaserror` | 编译成功，0 个警告 |
 | 2 | 架构规则检查 | `Views/` 下的代码后置不引用 `LibraryService`、`AppDatabase`、`BookContext` 和 `InkReader.Data` 命名空间；`src/InkReader.App` 中没有 `async void`；`MainWindow.xaml.cs` 不超过 150 行 |
 | 3 | `dotnet test InkReader.slnx -c Debug --no-build` | 全部测试通过 |
-| 4 | 走查探针（见第 4 节） | 12 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库和朗读缓存没有被修改 |
+| 4 | 走查探针（见第 4 节） | 13 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库和朗读缓存没有被修改 |
 
 探针的输出目录是 `artifacts/verify/`，每次运行前会先清空。`artifacts/` 不纳入版本管理。
 
@@ -64,7 +64,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ### 4.1 截图
 
-截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页（`13-typo-panel.png` 页面页签、`13b-typo-panel-text.png` 正文页签顶部、`13c-typo-panel-paragraph.png` 正文页签滚动到段落卡：段首缩进两选分段与说明）。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。目录相关的截图：`04-drawer-toc.png`（分卷测试书打开后的目录，当前章在第三卷）、`04b-drawer-toc-collapsed.png`（收起当前卷后卷头贴底、前序展开卷章节填充页面）、`04c-drawer-toc-boundary.png`（滚到两卷交界处，吸顶卷头已切换为第三卷）、`04d-drawer-toc-end.png`（滚到列表最末尾，最后一章贴住视口底边、页面无空白）、`04e-drawer-toc-all-collapsed.png`（三卷全部收起：只剩三行卷头从顶部依次紧贴排列、上方无留白、不可滚动）、`09c-drawer-toc-night.png`（夜间主题下的目录）。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`14e-drawer-tts-pick.png`（音色选择子页）、`14f-drawer-tts-doubao-missing.png`（豆包目录未获取：角标 + 缺 API Key 错误条 + 常驻目录提示条）、`14g-drawer-tts-doubao.png`（豆包目录就绪态朗读页签）、`14h-drawer-tts-doubao-pick.png`（豆包单档音色选择子页）、`15-settings-voice.png`（系统朗读，下半个面板收起）、`15b-settings-voice-service.png`（AI 分角色，完整面板）、`15c-settings-voice-night.png`（夜间）、`15d-settings-voice-voices.png`（「音色与缓存」页签：档位短标签 / 语速 / 默认音色三槽 / 缓存块）、`15e-settings-voice-picker.png`（点某一行就地展开的音色选择器）、`15f-settings-voice-tiers.png`（设置 · 朗读的音色档位四选一与说明行）、`15g-settings-voice-tier-large.png`（切到「大模型」档后的默认音色行与 toast）、`15h-settings-voice-doubao.png`（豆包平台未配置：三项凭据 + 目录状态卡）、`15i-settings-voice-doubao-ready.png`（豆包目录已获取）、`15j-settings-voice-doubao-picker.png`（豆包单档默认音色选择器）、`15k-settings-voice-doubao-fail.png`（豆包更新失败保留旧缓存）、`16-select-speak.png`（正文选中一段并浮出「从这里开始听」）。
+截图按顺序编号，包括书架（纸白、夜间、网格、继续阅读）、阅读页、各个抽屉（目录、搜索、设置、点击区、书签、朗读）、底栏、页眉页脚、排版面板和设置内的朗读页（`13-typo-panel.png` 页面页签、`13b-typo-panel-text.png` 正文页签顶部、`13c-typo-panel-paragraph.png` 正文页签滚动到段落卡：段首缩进两选分段与说明）。自渲染截图的尺寸约为界面逻辑尺寸的 1.48 倍（例如 1748 × 1084 的图片），裁剪或放大时按这个比例换算。目录相关的截图：`04-drawer-toc.png`（分卷测试书打开后的目录，当前章在第三卷）、`04b-drawer-toc-collapsed.png`（收起当前卷后卷头贴底、前序展开卷章节填充页面）、`04c-drawer-toc-boundary.png`（滚到两卷交界处，吸顶卷头已切换为第三卷）、`04d-drawer-toc-end.png`（滚到列表最末尾，最后一章贴住视口底边、页面无空白）、`04e-drawer-toc-all-collapsed.png`（三卷全部收起：只剩三行卷头从顶部依次紧贴排列、上方无留白、不可滚动）、`09c-drawer-toc-night.png`（夜间主题下的目录）。朗读相关的截图是 `14-drawer-tts-idle.png`、`14b-drawer-tts-playing.png`、`14c-drawer-tts-night.png`、`14d-drawer-tts-nokey.png`、`14e-drawer-tts-pick.png`（音色选择子页）、`14f-drawer-tts-doubao-missing.png`（豆包目录未获取：角标 + 缺 API Key 错误条 + 常驻目录提示条）、`14g-drawer-tts-doubao.png`（豆包目录就绪态朗读页签）、`14h-drawer-tts-doubao-pick.png`（豆包单档音色选择子页）、`15-settings-voice.png`（系统朗读，下半个面板收起）、`15b-settings-voice-service.png`（AI 分角色，完整面板）、`15c-settings-voice-night.png`（夜间）、`15d-settings-voice-voices.png`（「音色与缓存」页签：档位短标签 / 语速 / 默认音色三槽 / 缓存块）、`15e-settings-voice-picker.png`（点某一行就地展开的音色选择器）、`15f-settings-voice-tiers.png`（设置 · 朗读的音色档位四选一与说明行）、`15g-settings-voice-tier-large.png`（切到「大模型」档后的默认音色行与 toast）、`15h-settings-voice-doubao.png`（豆包平台未配置：三项凭据 + 目录状态卡）、`15i-settings-voice-doubao-ready.png`（豆包目录已获取）、`15j-settings-voice-doubao-picker.png`（豆包单档默认音色选择器）、`15k-settings-voice-doubao-fail.png`（豆包更新失败保留旧缓存）、`16-select-speak.png`（正文选中一段并浮出「从这里开始听」）。正文净化相关的截图是 `17-cleanup-home-pending.png`（设置首页「正文净化」入口与「待确认」药丸）、`17b-cleanup-confirm.png`（内置规则确认卡，7 条默认全选）、`17c-cleanup-skipped.png`（暂不启用后的弱提示）、`17d-cleanup-warning.png`（总开关打开但无启用规则时的警告行）、`18-cleanup-managed.png`（管理态：统计卡 + 候选水印 + 规则列表顶部）、`18b-cleanup-rules.png`（规则列表与恢复默认按钮）、`18c-cleanup-master-off.png`（总开关关闭：规则与命中数保留、正文还原）、`19-cleanup-editor-builtin.png`（编辑内置规则与测试区预览）、`19b-cleanup-editor-new-empty.png`（新建规则空态）、`19c-cleanup-editor-invalid.png`（无效正则）、`19d-cleanup-editor-timeout.png`（匹配超时）、`20-reader-note-folded.png` / `20b-reader-note-expanded.png`（阅读页作者话折叠条与展开态）、`21-search-deleted-empty.png`（被删词搜索 0 处）、`21b-search-note-results.png`（作者话命中列表）、`21c-search-note-expanded.png`（点击命中自动展开并高亮）、`22-cleanup-panel-night.png` / `22b-reader-note-night.png`（夜间主题下的净化面板与折叠条）。
 
 ### 4.2 诊断文件
 
@@ -84,6 +84,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 | `diag-voice.txt` | 设置 · 朗读二级页签（默认语音服务；切到「音色与缓存」后服务页收起）、朗读方式、预设项、密钥掩码行；系统朗读时在线服务块收起、切到 AI 分角色后出现；默认音色槽头 44 高、点行就地展开手风琴（当前档内音色数、档位胶囊 5 个、槽内胶囊行与说明行收起、列表高 228、当前标记一个）、选中后同步并收起、展开时缓存块收起并提示、切档后默认行与选择器跟到新档；豆包平台：凭据区互换与目录状态卡未配置、分组分隔线（含组内 `.set-div.in-group`）几何与交互属性（1px、左右对齐、上下留白 12、不可聚焦不命中）、AccessKey / SecretKey 成对校验与密码框联动、保存成功后的末四位掩码与密码框清空、保存成对密钥自动拉取为 12 个音色的就绪态、拉取中保留旧缓存、手动刷新 toast、失败保留旧缓存（错误色与「重试」）、重试成功、单档默认音色选择器（无胶囊、说明行、目录顺序、搜索与空态无跨档按钮）、选中写库、切回腾讯云恢复四档与腾讯云默认音色且豆包卡收起 |
 | `diag-select.txt` | 正文选中：坐标换算的字符下标、选区文本与右键浮出的「从这里开始听」、从选中处起读的起点（页首 + 选区下标）、顶栏喇叭的默认起点（页首） |
 | `diag-toc.txt` | 目录滚动与卷分组：打开目录、从其它页签切到目录、滚走后重开时，当前章行完整可见、不被吸顶卷头遮挡、列表发生滚动且无空白，顶部吸顶卷头与视口顶部实际所在行一致（内容足够时当前章贴吸顶卷头下方，靠近末尾时停在列表最底可见位置）；回到首屏以内的章时目录停在顶部；吸顶卷头随滚动切换为视口顶部所属卷、真实卷头到顶时由真实卷头接管（吸顶层隐藏）；列表内卷头按钮与吸顶卷头绑定同一命令，收起当前卷后章节行隐藏、选中清空、阅读位置不变、卷头贴底且顶部吸顶显示前序卷，再点展开恢复行与选中；连续收起第二、三卷时第三卷贴底且第二卷紧贴其上方；全部收起时只剩卷头行、从顶部依次紧贴排列、无留白且不可滚动、无吸顶；滚到列表末尾时最后一章贴住视口底边、页面无空白；检查结束后恢复原阅读位置 |
+| `diag-cleanup.txt` | 正文净化：未确认时打开测试书不净化且 toast / 设置入口带待确认；确认卡 7 项全选、勾选联动、暂不启用与重新选择、总开关打开但无启用规则时的警告且不统计；启用所选后四项统计 / 候选条数 / 规则顺序与标签 / meta / 面板宽度；当前章重排保持原文偏移与目录标题清洗；规则编辑的内置字段锁定、测试区预览、恢复此规则默认、无效正则、匹配超时、放弃未保存确认；新建仅本书自建规则、保存与删除、恢复内置默认；候选启用生成仅本书规则并重算统计、忽略后重扫不再出现；关闭总开关搜索作废、正文还原、规则与统计保留、重新打开保持原文位置；阅读页折叠条文案 / 不可选中 / 热区 ≥32 与横向限版心、展开与收起的锚点与朗读可见正文、展开态标题条命中与作者话正文可选；被删词（水印 / 导航 / 翻页残句 / 候选行）搜索 0 处、作者话命中可见、点击自动展开并高亮；停用 / 恢复作者话规则时搜索清空提示与折叠条切换；夜间主题下折叠条与面板令牌；启用规则后重新打开书不等待后台统计（阅读页先可用、已净化、统计随后就绪） |
 
 ### 4.3 编写探针断言时要注意的规则
 
@@ -124,7 +125,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ## 7. 测试数据
 
-- 探针运行时使用自动生成的测试书。`ProbeTestData` 在输出目录的 `testdata/` 中生成 3 本内容固定的测试书：`灯下漫记`（40 章，分三卷：第一卷 18 章、第二卷 6 章、第三卷 16 章「第一卷 雾起寒江 / 第二卷 山雨欲来 / 第三卷 长夜将晓」，探针打开的是这一本，用于目录卷分组、吸顶、收起贴底与末尾滚动检查）、`山河旧事`（8 章，不分卷）、`纸上随笔`（5 章，不分卷）。
+- 探针运行时使用自动生成的测试书。`ProbeTestData` 在输出目录的 `testdata/` 中生成 4 本内容固定的测试书：`灯下漫记`（40 章，分三卷：第一卷 18 章、第二卷 6 章、第三卷 16 章「第一卷 雾起寒江 / 第二卷 山雨欲来 / 第三卷 长夜将晓」，探针打开的是这一本，用于目录卷分组、吸顶、收起贴底与末尾滚动检查）、`雾港手记`（8 章，正文净化走查用：每章含水印行、导航行、行内域名、翻页残句、连续重复段、两段连续作者话、带求月票后缀的标题，以及章首 / 章尾各一条可学习的候选水印）、`山河旧事`（8 章，不分卷）、`纸上随笔`（5 章，不分卷）。
 - 探针使用输出目录中的临时数据库（`artifacts/verify/data/inkreader.db`），每次运行前清空，不读写正式数据库（`%LOCALAPPDATA%\InkReader\inkreader.db`）。`tools/verify.sh` 在运行前后比较正式数据库和它的日志文件，发现变化时返回失败。
 - 朗读缓存同理：探针设置 `INKREADER_PROBE` 时，缓存根目录落在输出目录的 `speech-cache/` 下，正式缓存 `%LOCALAPPDATA%\InkReader\speech-cache` 不会被写入。`tools/verify.sh` 在探针前后比较正式缓存的文件数与总大小，发现变化时返回失败。测试里涉及缓存的用例一律使用临时目录。
 
