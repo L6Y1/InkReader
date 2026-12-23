@@ -10,8 +10,8 @@ namespace InkReader.Data.Serialization;
 /// </summary>
 public static class ChapterIndexSerializer
 {
-    /// <summary>当前索引缓存格式版本（v2 起包含卷分组、单位与编号；v3 为同行卷前缀与重复卷头归并规则；v4 为章节标题章号与章名统一空格）。</summary>
-    public const int CurrentVersion = 4;
+    /// <summary>当前索引缓存格式版本（v2 起包含卷分组、单位与编号；v3 为同行卷前缀与重复卷头归并规则；v4 为章节标题章号与章名统一空格；v5 排除标题 / 卷头叙述句；v6 重复章节去重；v7 装饰符标题与内嵌重复标题、外来插入章节清理；v8 目录规则指纹与逐规则命中数）。</summary>
+    public const int CurrentVersion = 8;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -25,6 +25,8 @@ public static class ChapterIndexSerializer
         public long TotalChars { get; set; }
         public long FileLength { get; set; }
         public bool IsVirtual { get; set; }
+        public string RulesFingerprint { get; set; } = string.Empty;
+        public Dictionary<string, int> RuleHits { get; set; } = [];
         public List<ChapterGroupDto> Groups { get; set; } = [];
         public List<ChapterDto> Chapters { get; set; } = [];
     }
@@ -60,6 +62,8 @@ public static class ChapterIndexSerializer
             TotalChars = index.TotalChars,
             FileLength = index.FileLength,
             IsVirtual = index.IsVirtual,
+            RulesFingerprint = index.RulesFingerprint,
+            RuleHits = new Dictionary<string, int>(index.RuleHits, StringComparer.Ordinal),
             Groups = [.. index.Groups.Select(g => new ChapterGroupDto
             {
                 Index = g.Index,
@@ -112,7 +116,11 @@ public static class ChapterIndexSerializer
             c.Index, c.Title, c.ByteOffset, c.ByteLength, c.CharOffset, c.CharLength, c.IsVirtual,
             c.GroupIndex, c.Unit is { } u && Enum.IsDefined(typeof(ChapterUnit), u) ? (ChapterUnit)u : null,
             c.Number)).ToList();
-        index = ChapterIndex.Reconstruct(chapters, groups, dto.TotalChars, dto.FileLength, dto.IsVirtual);
+        index = ChapterIndex.Reconstruct(chapters, groups, dto.TotalChars, dto.FileLength, dto.IsVirtual,
+            dto.RulesFingerprint ?? string.Empty,
+            dto.RuleHits is null
+                ? null
+                : new Dictionary<string, int>(dto.RuleHits, StringComparer.Ordinal));
         return true;
     }
 }

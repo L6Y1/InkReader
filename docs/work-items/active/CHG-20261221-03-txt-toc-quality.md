@@ -132,7 +132,7 @@
 
 ### 预计改动
 - `src/InkReader.Core/Chaptering/`：新增 `ChapterUnit` / `ChapterHeadingInfo`（`ChapterHeading.cs`）、`ChapterNumerals`（数字归一与解析）、`ChapterHeadingParser`（标题识别）；重写 `ChapterRegexes`（数字 / 单位 / 无编号条目）、`ChapterEntry`（新增 `ChapterGroup` 与 `GroupIndex` / `Unit` / `Number`）、`ChapterIndex`（`Groups` / `HasGroups` / `QualifiedTitle`）、`ChapterIndexer`（卷头单独成项、分组归并、隐含「未分卷」、空卷丢弃、平铺兜底）
-- `src/InkReader.Data/Serialization/ChapterIndexSerializer.cs`、`src/InkReader.Data/Cache/ChapterIndexCache.cs`：缓存格式升级（`Groups` 与条目的 `GroupIndex / Unit / Number`，最终 `CurrentVersion = 4` 含标题空格规则），旧格式 / 旧版本反序列化失败按未命中重建
+- `src/InkReader.Data/Serialization/ChapterIndexSerializer.cs`、`src/InkReader.Data/Cache/ChapterIndexCache.cs`：缓存格式升级（`Groups` 与条目的 `GroupIndex / Unit / Number`，最终 `CurrentVersion = 5`：v4 含标题空格规则，v5 含标题 / 卷头叙述句排除），旧格式 / 旧版本反序列化失败按未命中重建
 - `src/InkReader.App/ViewModels/ItemViewModels.cs`、`ReaderViewModel.cs`、`SearchViewModel.cs`：`TocItems`（卷头 / 章节混合序列，无任何补白行）、`TocGroupVm`、`ToggleTocGroupCommand` 与当前章可见性；书签与搜索结果的章标题改用 `ChapterIndex.QualifiedTitle`
 - `src/InkReader.App/Themes/Styles.xaml`、`Views/DrawerView.xaml`、`DrawerView.xaml.cs`、`Views/TocItemStyleSelector.cs`：卷头行 / 章节行容器样式与卷头按钮样式；列卷头吸顶（滚动监听 + 真实容器位置判定 + 真实卷头接管）；打开 / 切回目录定位当前章（扣除卷头高、像素滚动偏移与容器位置校正）；点击卷头折叠（列表内与吸顶共用命令），收起定位夹在内容可滚动范围内，不加补白
 - `src/InkReader.App/Diagnostics/ProbeTestData.cs`、`UiProbe.cs`：主测试书分 3 卷（18 / 6 / 16 章，共 40 章）；`DumpTocScrollAsync` 覆盖定位、吸顶、收起贴底、连续收起、全部收起与滚到末尾，并产出目录折叠 / 交界 / 末尾 / 全部收起截图
@@ -159,7 +159,7 @@ Core（`src/InkReader.Core/Chaptering/`）
 - `ChapterIndexer.cs`（重写）：无参构造，改用 `ChapterHeadingParser`。卷头为独立的扫描项，不产生 `ChapterEntry` 也不进入可阅读章节序列（前一章长度在卷头行处截断）；卷头之后的章标题不受「前面必须空行」限制；同行带卷前缀的章节先登记卷项（与章节同一偏移，不截断自身），章节标题只保留去掉卷前缀后的部分。归并规则：卷头按卷号归并——与当前卷同号（同单位、同编号）的卷头视为同一卷，不拆卷，也不改变已成立的卷名；同号且整行在当前卷名之后还有文字（如「第十卷魔界之战1875」「第十卷魔界之战人魔之战（二）」）时作为缺章标记的章节收下，标题取剩余部分；卷名与当前卷不一致（或不同号）的卷头先挂起，遇其后的第一个章节才成立新组，连续卷头只保留最后一个（空卷丢弃），末尾没有章节的卷头丢弃；首个卷头前的章节归隐含「未分卷」组；完全没有生效的原文卷时目录平铺（`GroupIndex = -1`、`Groups` 为空）。无任何标题时仍走虚拟分章「全文 / 片段 N」。
 
 Data（`src/InkReader.Data/`）
-- `Serialization/ChapterIndexSerializer.cs`：`CurrentVersion = 4`（v2 结构增加卷分组、单位与编号；v3 为同行卷前缀与重复卷头归并规则；v4 为章节标题章号与章名统一空格，旧版缓存失效重建），DTO 增加 `Version`、`Groups`、`GroupIndex / Unit / Number`；版本不符或 JSON 异常返回 false。
+- `Serialization/ChapterIndexSerializer.cs`：`CurrentVersion = 7`（v2 结构增加卷分组、单位与编号；v3 为同行卷前缀与重复卷头归并规则；v4 为章节标题章号与章名统一空格；v5 为标题 / 卷头叙述句排除；v6 为重复章节去重；v7 为装饰符标题 / 部尾标记 / 内嵌重复标题 / 外来插入章节清理，旧版缓存失效重建），DTO 增加 `Version`、`Groups`、`GroupIndex / Unit / Number`；版本不符或 JSON 异常返回 false。
 - `Cache/ChapterIndexCache.cs`：反序列化失败视为未命中并重建。
 
 App
@@ -226,6 +226,18 @@ App
 - 修复：删除 `TocTail` / `TocLead` 两行留白与对应 `TocSpacerVm`、`TocSpacerRow`、`SpacerStyle`，目录条目只保留卷头与章节行，滚动范围严格等于内容高度；打开目录定位当前章改为「内容足够时停在吸顶卷头正下方，靠近末尾时滚到列表最底、当前章完整可见」，不再补末尾空白；收起当前卷定位偏移夹在 `[0, 列表总高 − 视口]` 内，前序内容足够一屏时贴底、不足或全部收起时自然停在顶部，不补顶部留白；吸顶判定改用已实现容器的真实位置（`FindTopTocIndex` / `ContainerTop`），定位时按真实容器位置校正 2px 以上的估算偏差（`_tocAlignItem` / `_tocAlignY`）。
 - 新增 / 更新测试与探针：`TocGroupsTests.TocRows_HaveNoSpacerRows_WhenAllGroupsCollapsed_AndExpandRestoresOrder`（替代原 `TocLeadSpacer` 测试，目录行数均去掉补白行）；探针测试书扩充为 18 / 6 / 16 章（共 40 章）以在无补白时仍可测试滚动到第二卷中段、第三卷卷头；`diag-toc.txt` 改为校验顶部与视口实际内容一致、无空白，⑥b2 校验全部收起从顶部紧贴排列且不可滚动，⑥c 校验最后一章贴底；截图 `04d` / `04e` 更新为无空白形态。
 - 复验：`bash tools/verify.sh` 四关全绿（2026-12-22，634 测试）。
+
+### 2026-12-22 用户验收反馈：正文叙述句被误判为章标题 / 卷头
+
+- 现象（《大奉打更人》）：①「尾声里，她跌坐在许七安怀里。」被识别为章节标题（顶栏与章标题显示这句正文，章节在此被错误切开）；同类正文句还有「番外对后记是一种补充。」「番外会有的，至于内容大家可以期待一下。」。② 卷尾总结里的「第一卷是京察风云！」被识别为卷头，目录多出伪卷分组；同类还有「第三卷结束了。」以及卷尾作者话标题「第二卷总结」（《戴冠之孽》）。
+- 根因：`ChapterRegexes.Special` 只按「尾声 / 番外 / 后记…」前缀匹配、未检查后半段，长 15 字的叙述句也落入 20 字上限；卷 / 部行的 `LooksLikeSentence` 只认「句号且较长 / 带逗号」，对「是…！」「…结束了。」「第二卷总结」这类短句或无句号叙述句放行。
+- 修复：
+  - `Special` 正则加 `kw` 分组，`ChapterHeadingParser` 对关键词后的尾部复用 `LooksLikeSentence` 判断（尾部含句号且较长 / 带句内标点时不算标题）；「尾声」「尾声（上）」「番外一:劫后」「请假条」「完本感言」等仍正常识别。
+  - 卷 / 部行在同行卷章（`EmbeddedChapter`）处理之后新增 `LooksLikeVolumeSentence`：尾部以「是」起句、以句末标点（。！？!?）收尾，或以「总结 / 感言 / 小结 / 汇报 / 后记」开头时不算卷头；「第一卷 启程」「第一卷（完）」「第三卷」「第二卷(完)」「第五卷名震一方第六百四十八章至木灵婴」「第十卷魔界之战一千八百零五章一抓,一拳,一掌」等真实卷头 / 同行卷章保持识别。
+  - 章节索引缓存 `CurrentVersion` 4→5，旧缓存按未命中重建。
+- 新增测试：`ChapterStructureTests.SentencesStartingWithHeadingWords_AreNotHeadings`（9 条误判样本）、`RealHeadings_StillRecognized`（10 条正例）、`ProseSentencesAndVolumeTailNotes_DoNotCreateFakeChaptersOrGroups`（索引器集成：不生成伪章节、不生成伪卷分组）；`ChapterIndexCacheTests.PreviousVersionCache_IsMiss_AndGetsRebuilt` 改为 v4 缓存未命中。
+- 真实书复核（只读）：《大奉打更人》重新索引 984 章、0 个卷分组（伪卷消失），不再出现「尾声里…」「番外对后记…」伪章节，3 个 `番外` 章节保留；6 本样书全文扫描新规则下仅有真实卷头（如「第一卷（完）」「第三卷」）与真实番外标题命中。
+- 复验：`bash tools/verify.sh` 四关全绿（2026-12-22，725 测试；Core 183 / Data 19 / App 313 / Speech 210）。
 
 ## 用户验收步骤
 
@@ -418,4 +430,54 @@ App
 5. 翻到只有「第X章」没有章名的章节（若书中有）或「第五章  多个空格」的自建 TXT
 6. 预期：无章名的标题只显示章号；多个空格 / 全角空格都收成一个半角空格
 
+### 场景 O：正文叙述句不误判为章标题 / 卷头
+1. 打开含「第一卷是京察风云！」「第三卷结束了。」「第二卷总结」「尾声里，她跌坐在许七安怀里。」「番外对后记是一种补充。」这类正文句的 TXT（如《大奉打更人》或自建样书），确认应用已重新编译启动（旧缓存按 v5 自动重建）
+2. 预期：目录总章数为原书真实章数，不出现以上句子为章标题；目录不出现由「第一卷是京察风云！」「第三卷结束了。」「第二卷总结」生成的卷分组；阅读页用目录跳转与翻页正常
+3. 预期：「尾声」「尾声（上）」「番外一:劫后」「番外 灯下」「请假条」「完本感言」「第一卷 启程」「第一卷（完）」「第三卷」等真实标题仍被识别
+4. 对《大奉打更人》的「月末总结 / 卷尾总结」章节，整块总结文字（含前面的 ps 段落）按一条作者话折叠，不再被拆成伪标题（详见 CHG-20261221-04 缺陷 3）
+5. 打开《大奉打更人》的目录到第两百二十七 / 两百二十八章附近，确认应用已重新编译启动（旧缓存按 v6 自动重建）：目录顺序为「第两百二十七章 备胎们的回信」「第两百二十八章 抚恤金(本卷终)」「第一章 监正的馈赠」「第二章 诈尸」，第228章前后只保留一条「第一章 监正的馈赠」；从第227章逐页读到章末，不会出现重复的第一章正文。
+
+### 场景 P：装饰符标题与源文件结构噪声
+1. 打开标题两侧带装饰符的 TXT 样书（如 `===第X章 标题===`，多个「部」各自从第一章重新编号）。确认应用已重新编译启动（旧缓存按 v7 自动重建）。
+2. 预期：目录显示完整章节，标题不带 `===` 装饰；「第X部完）」这类部尾标记不生成伪卷分组（原文没有卷 / 部标题行时目录平铺）。
+3. 预期：装饰标题下紧跟一行重复的纯标题时，该章只出现一次且内容完整（装饰标题行不把一章拆成两半），正文可从标题后正常翻页。
+4. 预期：连续编号中间插入的外来章节（如前后连续章号之间夹着一章「第一章 ……」）不进入目录与正文流（整段移除，不显示 / 不搜索 / 不朗读）；源文件中该段自带的站点占位文字属于原文件内容，并非导入错误。
+5. 预期：各「部」重新从「第一章」开始的章节全部保留、顺序正确、各自可点击跳转（不被误判为重复或外来插入）。
+
+### 2026-12-22 用户验收反馈：源文件重复拼接导致同一章在目录出现两次
+
+- 现象（《大奉打更人》）：目录在第两百二十七章之后、第两百二十八章之前先出现一条「第一章 监正的馈赠（大章求月票）」，第228章之后又出现一条「第一章 监正的馈赠(大章求月票)」，同一章前后各一条。
+- 根因：原 TXT 本身拼接有误——第227章末尾误插入了下一卷第一章的整章副本（与正确位置的第228章后那章正文几乎相同，仅标点略有差异），索引器此前把所有标题行都当成独立章节，没有做同名同文去重。
+- 修复：
+  - `ChapterIndexer.MarkDuplicateChapters`（在卷分组前执行）：相邻 30 章窗口内，标题去空白 / 标点并兼容全角半角后相同、正文去标点空白后长度均 ≥120 字且字符二元组 Dice 相似度 ≥0.8 的章节视为重复副本。
+  - 保留哪一份：优先丢弃「删掉它后前后章节编号连续（同单位且 `next.Number == prev.Number + 1`）」的那份，否则保留先出现的一份——第227章后的副本删掉后 227→228 连续，是插错位置的那份；第228章后那份删掉后 228→第二章 不连续，保留。
+  - 被丢弃副本整段不归入前后章节（前一章在副本起始处截断），不显示、不搜索、不朗读；正文不同的同名章节（如分卷后重新从第一章开始、多个「番外」）不受影响（受最小正文长度与相似度阈值保护）。
+  - 章节索引缓存 `CurrentVersion` 5→6，旧缓存按未命中重建。
+- 新增测试：`ChapterStructureTests.DuplicateChapterBlock_OutOfPlaceCopy_Dropped_AndCutFromPreviousChapter`（插错位置副本被丢弃、保留正确一份、第227章不含副本正文）、`DuplicateChapterBlock_BackToBack_OnlyOneCopyKept`（连续重复只留一份）、`SameTitleChapters_WithDifferentBodies_AreAllKept`（分卷重编的同名不同文不误删）；`ChapterIndexCacheTests.PreviousVersionCache_IsMiss_AndGetsRebuilt` 改为 v5 缓存未命中。
+- 真实书复核（只读）：《大奉打更人》原文件共含 47 组同名同文重复副本（多为「161 → 163 → 162 → 163 → 164」这类错位重插，正文相似度均 ≥0.9），去重后重新索引 937 章（此前 984 章）；目标位置为 `[229] 第两百二十七章 备胎们的回信` → `[230] 第两百二十八章 抚恤金(本卷终)` → `[231] 第一章 监正的馈赠` → `[232] 第二章 诈尸`，仅一条第一章；第227章正文不含副本段落。
+- 复验：`bash tools/verify.sh` 四关全绿（2026-12-22，729 测试；Core 187 / Data 19 / App 313 / Speech 210）。
+
+### 2026-12-22 用户验收反馈：标题带装饰符的 TXT 导入后目录几乎为空、正文乱套
+
+- 现象：某本标题带装饰符的 TXT（章节标题写作 `===第X章 标题===`）导入后目录只剩「第X部完)」一个分组和少数几条章节，无法按章阅读；修复目录后，阅读页页首标题下又出现一行原始装饰标题（如 `===第X章 标题===`）。
+- 根因（均为源文件排版特征未被识别）：
+  - 章节标题两侧带装饰符（`===第一章 标题===`），`ChapterHeadingParser` 要求行首即「第 / 序 / 番…」，装饰符导致全部章节标题漏识别；
+  - 部尾标记「第X部完）」被 `第X部` 正则当成卷头（后缀「完）」既不触发句末标点、也不在卷尾词表）；
+  - 个别章节的装饰标题下又紧跟一行重复的纯标题（`===第X章 标题（求票）===` 下一行 `第X章标题`），会被切成两章；
+  - 盗版站把另一本书的推广段（「第一章 ……」及大量正文行）插进相邻章节之间，作为章节会进目录并占据一章；
+  - 正文首行重复章标题的跳过逻辑只比较原文 / 清洗后的标题，带 `===` 装饰的标题行与页首显示标题不相等，未被跳过而直接渲染进正文。
+- 修复：
+  - `ChapterHeadingParser.StripDecoration`：解析前去掉标题两侧装饰符（`=` `*` `#` `~` `_` `-` `—` 等；需两侧成对或单侧连续 ≥2 个，避免误伤正文「- 第一章」）；标题、卷头均按去装饰后的文字生成，`ChapterIndexer` 的标题长度判断也改为按去装饰后的文字。
+  - `ChapterHeadingParser.IsVolumeEndMarker`：卷 / 部后缀以「完 / 完结 / 结束 / 终 / 完本」开头且其余仅为括号标点的行不算卷头；「第一卷（完）」「第二卷(完)」等带括号卷名仍算卷头。
+  - `ChapterIndexer.MarkDuplicateChapters` 增加两步：① 相邻两章同单位同编号、标题归一化后互为前缀且前一章（去掉自身标题）正文不超过 20 字时，丢掉前一个装饰标题项——章节从重复标题行开始，装饰行不残留到上一章；② 连续编号 p → p+1（同单位、p ≥ 2、中间无卷头）之间夹着的同单位「第一章」视为外来插入章节，整段移除（不显示、不搜索、不朗读）；各「部」正常重开第一章时后一章编号为 2 而非 p+1，不受影响。
+  - `ReaderSession.FindLeadingHeading` 比较正文首个非空行前先经 `ChapterHeadingParser.StripDecoration` 去两侧装饰符：去装饰后等于显示标题（或清洗后等于显示标题）的装饰标题行同样视为重复标题并交给分页器跳过，正文不再出现 `===…===` 行。
+  - 章节索引缓存 `CurrentVersion` 6→7，旧缓存自动重建。
+- 新增测试（`ChapterStructureTests`）：`DecoratedHeadings_AreRecognized_WithDecorationsStripped`、`DecoratedVolumeHeading_IsRecognized_AndDecoratedNotesAreNot`、`VolumeEndMarkers_AreNotVolumeHeadings`、`InlineRepeatedTitleLine_AfterDecoratedHeading_DoesNotSplitChapter`、`InsertedForeignChapter_BetweenConsecutiveNumbers_IsRemoved`、`LegitRestartAtPartBoundary_IsKept`，以及叙述句用例补充「第X部完）」「===第X部总结兼请假===」等装饰行；`ChapterIndexCacheTests` 上一版本用例改为 v6 缓存未命中；`ReaderSessionTests.FirstPage_DecoratedHeadingLine_IsSkippedAsDuplicatedTitle`（装饰标题行作为 skipLeadingTitle 传给分页器，首章与跳章均生效）、`WpfTextPagerTests.Paginate_SkipLeadingTitle_DecoratedHeadingLineNotLaidOut`（跳过后正文布局中无 `===` 行、正文从首段开始）。
+- 真实书只读复核：一本带装饰符标题的 TXT 重新索引后装饰章节标题全部识别（标题不带 `===`）、0 个伪分组；部尾标记不成卷头；装饰标题下重复纯标题的章节不再拆章且正文首行装饰标题被跳过；相邻章节之间插入的外来推广章节已从目录与正文流移除（源文件自带的站点占位与推广前言仍留在原章内）。
+- 复验：`bash tools/verify.sh` 四关全绿（2026-12-22，741 测试；Core 197 / Data 19 / App 315 / Speech 210），13 个诊断文件无 `FAIL`、无 `probe-error.txt`。
+
 ## 验收记录
+
+- 2026-12-22：用户验收反馈的标题 / 卷头误判已修复（见缺陷记录第 4 条），`bash tools/verify.sh` 四关全绿（725 测试），待用户复测。
+- 2026-12-22：用户验收反馈的重复章节问题已修复（见缺陷记录「源文件重复拼接导致同一章在目录出现两次」），`bash tools/verify.sh` 四关全绿（729 测试），待用户复测。
+- 2026-12-22：装饰符标题等导入问题已修复（见缺陷记录最后一条），`bash tools/verify.sh` 四关全绿（741 测试），待用户复测。

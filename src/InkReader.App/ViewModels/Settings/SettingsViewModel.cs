@@ -1,4 +1,4 @@
-﻿using System.Windows.Media;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -77,7 +77,18 @@ public partial class SettingsViewModel : ObservableObject
         Running = new RunningHeadSettings(store);
         TapZones = new TapZonesSettings(store);
         Voice = new TtsSettings(store, tts);
-        if (speech is not null) VoicePanel = new VoiceSettingsViewModel(speech, messenger);
+        Replacement = new ReplacementViewModel(store, messenger);
+        Replacement.Editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(ReplacementRuleEditorViewModel.IsOpen) or "")
+                OnPropertyChanged(nameof(IsReplacementEditorOpen));
+        };
+        Toc = new TocRulesViewModel(store, messenger);
+        Toc.Editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(TocRuleEditorViewModel.IsOpen) or "")
+                OnPropertyChanged(nameof(IsTocEditorOpen));
+        };        if (speech is not null) VoicePanel = new VoiceSettingsViewModel(speech, messenger);
         Themes = ReaderThemes.All.Select(t => new ThemeItemVm
         {
             Theme = t,
@@ -92,6 +103,12 @@ public partial class SettingsViewModel : ObservableObject
     public TapZonesSettings TapZones { get; }
 
     public TtsSettings Voice { get; }
+
+    /// <summary>设置 · 目录规则（全局 / 本书规则、当前书命中统计与规则编辑）。</summary>
+    public TocRulesViewModel Toc { get; }
+
+    /// <summary>设置 · 替换净化（原正文净化：全局 / 本书规则、确认、本书统计、候选水印）。</summary>
+    public ReplacementViewModel Replacement { get; }
 
     /// <summary>设置 · 朗读（朗读方式 / 在线服务与密钥 / 默认音色 / 缓存）。</summary>
     public VoiceSettingsViewModel? VoicePanel { get; }
@@ -109,6 +126,8 @@ public partial class SettingsViewModel : ObservableObject
     {
         var values = await _store.LoadAsync();
         Load(values);
+        await Replacement.LoadAsync();
+        await Toc.LoadAsync();
     }
 
     public void Load(SettingsStore.Values values)
@@ -394,7 +413,7 @@ public partial class SettingsViewModel : ObservableObject
 
     // ---- 二级面板导航 ----
 
-    public enum Page { Home, Typography, Voice, TapZones }
+    public enum Page { Home, Typography, Voice, TapZones, Toc, Replacement }
 
     /// <summary>设置 · 朗读设置的二级页签（规范 v2.9 决策 4·B：语音服务 / 音色与缓存）。</summary>
     public enum VoiceTab { Service, Voices }
@@ -405,10 +424,34 @@ public partial class SettingsViewModel : ObservableObject
     public bool IsTypographyOpen => _page == Page.Typography;
     public bool IsVoiceOpen => _page == Page.Voice;
     public bool IsTapZonesOpen => _page == Page.TapZones;
+    public bool IsTocOpen => _page == Page.Toc;
+    public bool IsReplacementOpen => _page == Page.Replacement;
+
+    /// <summary>目录规则的三级规则编辑视图正在显示（Esc 先退到规则列表）。</summary>
+    public bool IsTocEditorOpen => _page == Page.Toc && Toc.IsOpenEditor;
+
+    /// <summary>替换净化的三级规则编辑视图正在显示（Esc 先退到规则列表）。</summary>
+    public bool IsReplacementEditorOpen => _page == Page.Replacement && Replacement.IsOpenEditor;
 
     [RelayCommand] private void OpenTypography() => ShowPage(Page.Typography);
     [RelayCommand]
     private void OpenVoice() => OpenVoicePanel();
+
+    /// <summary>打开目录规则二级面板（进入时总是回到规则列表，不保留上次打开的编辑视图）。</summary>
+    [RelayCommand]
+    private void OpenToc()
+    {
+        if (Toc.IsOpenEditor) Toc.Editor.Close();
+        ShowPage(Page.Toc);
+    }
+
+    /// <summary>打开替换净化二级面板（进入时总是回到规则列表，不保留上次打开的编辑视图）。</summary>
+    [RelayCommand]
+    private void OpenReplacement()
+    {
+        if (Replacement.IsOpenEditor) Replacement.Editor.Close();
+        ShowPage(Page.Replacement);
+    }
 
     /// <summary>
     /// 打开设置 · 朗读二级面板（设置首页入口与朗读页签「打开设置」共用）：
@@ -423,7 +466,15 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand] private void OpenTapZones() => ShowPage(Page.TapZones);
-    [RelayCommand] private void BackToHome() => ShowPage(Page.Home);
+
+    /// <summary>返回条：目录规则 / 替换净化在规则编辑打开时先回规则列表（不直接回设置首页）。</summary>
+    [RelayCommand]
+    private void BackToHome()
+    {
+        if (_page == Page.Toc && Toc.HandleEditorBack()) return;
+        if (_page == Page.Replacement && Replacement.HandleEditorBack()) return;
+        ShowPage(Page.Home);
+    }
 
     // ---- 朗读设置二级页签（语音服务 / 音色与缓存，规范 v2.9 决策 4·B） ----
 
@@ -460,8 +511,32 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>切换页签时回到设置首页。</summary>
-    public void CloseSubPage() => ShowPage(Page.Home);
+    /// <summary>切换页签时回到设置首页（规则编辑区打开时一并收起，不弹确认框）。</summary>
+    public void CloseSubPage()
+    {
+        if (_page == Page.Toc && Toc.IsOpenEditor) Toc.Editor.Close();
+        if (_page == Page.Replacement && Replacement.IsOpenEditor) Replacement.Editor.Close();
+        ShowPage(Page.Home);
+    }
+
+    /// <summary>
+    /// Esc 分级退出的设置段：目录规则 / 替换净化的规则编辑打开时退到规则列表（可能弹「放弃未保存的修改？」）。
+    /// 返回 true 表示已处理，调用方不要再关二级面板。
+    /// </summary>
+    public bool HandleEscape()
+    {
+        if (_page == Page.Toc && Toc.IsOpenEditor)
+        {
+            Toc.Editor.RequestClose();
+            return true;
+        }
+        if (_page == Page.Replacement && Replacement.IsOpenEditor)
+        {
+            Replacement.Editor.RequestClose();
+            return true;
+        }
+        return false;
+    }
 
     private void ShowPage(Page page)
     {
@@ -471,6 +546,10 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTypographyOpen));
         OnPropertyChanged(nameof(IsVoiceOpen));
         OnPropertyChanged(nameof(IsTapZonesOpen));
+        OnPropertyChanged(nameof(IsTocOpen));
+        OnPropertyChanged(nameof(IsReplacementOpen));
+        OnPropertyChanged(nameof(IsTocEditorOpen));
+        OnPropertyChanged(nameof(IsReplacementEditorOpen));
     }
 
     // ---- 恢复默认排版 ----

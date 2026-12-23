@@ -1,8 +1,8 @@
 # 实现约定（Conventions）
 
-> 记录当前仍然有效的实现规则：排版语义、自绘控件、点击区、边栏、底栏、页眉页脚、版本号、WPF 实现注意事项、MVVM、朗读。
+> 记录当前仍然有效的实现规则：排版语义、自绘控件、点击区、边栏、底栏、页眉页脚、版本号、WPF 实现注意事项、MVVM、朗读、规则库。
 > 修改代码前先读本文档。遇到新的、以后还会用到的实现规则时，补充到对应的小节；一次性的问题不要记录在这里。
-> 最后更新：2026-12-21。
+> 最后更新：2026-12-23。
 
 ## 1. 排版语义照 CSS 口径
 
@@ -248,3 +248,15 @@
 8. **二级页签只改呈现，不落库**。`SettingsViewModel.VoiceTab { Service, Voices }` 同时只亮一个布尔属性（`IsVoiceServiceTab / IsVoiceVoicesTab`，`_syncingVoiceTab` 防回环）；`SelectVoiceTab` 只改页签，`OpenVoicePanel(tab)` 才进页面并 `Reload` + 自动检查豆包目录；抽屉直达用 `OpenDrawer(DrawerTab.Settings, "voice" | "voices")`，不带参数一律回设置首页（§11.32）。
 9. **令牌与控件默认值**。新语义色一律走 `Ink.AccentFill / OnFill / Card / Field / Track / ScrollThumb / Ok / OkSoft / Warn / WarnSoft / Danger / DangerSoft`（`ReaderThemes` 四套主题给值，`Styles.xaml` 给默认值），不要在 XAML 里写死色值；按钮按用途选 `PrimaryButton / SecondaryButton / QuietButton / DangerButton / SubActButton / IconButton / IconToggle` 或 `SegRadio / LhRadio / MiniSegRadio / OutlineAccentButton`；隐式 `Button` 的 `HorizontalContentAlignment / VerticalContentAlignment` 已居中，隐式 `ProgressBar` 高 4px（书籍进度条等特例显式覆盖）。
 10. **1px 分隔线与小尺寸几何在探针里按物理像素断言**。窗口开启 `UseLayoutRounding`，非 100% 缩放下 1 DIP 会舍入成整物理像素（125% 时 1px = 0.8 DIP），探针判断高度/越界时用 `1 / DpiScale` 做下界或容差，不要写死 1.0 或 0.5 DIP。
+
+## 13. 规则库（目录规则 / 替换净化）实现约定
+
+1. **匹配口径只有一套**。目录规则与替换净化的测试区复用真实执行路径（`TocRuleEngine.TryMatchCore(strict)` / `ReplacementRuleTester`），正则统一经 `RegexSafety` 编译（`CultureInvariant`、200ms 超时、整行锚定 `\A(?:…)\z`、统一错误文案「正则表达式无效：…」）。严格模式负责把超时 / 模板错误报给测试区并禁用保存；运行期遇到超时 / 非法正则 / 非法模板只跳过或回落整行原文，不阻断索引与阅读。
+2. **规则对象不保存范围，归属看所在配置**。`TocRule` / `ReplacementRule` 都没有 `Scope / BookId`：存在全局配置即全局规则，存在本书配置即本书规则；执行顺序固定「本书规则（列表顺序）→ 全局规则（内置按固定顺序 → 自建按创建顺序）」，先命中先生效。界面页签只是呈现状态（`IsGlobalTab / IsBookTab` 不落库），每个页签显示的集合由 `TocProfiles.RulesForGlobalTab / RulesForBookTab` 与 `ReplacementProfiles` 对应方法给出，不要用 `Scope` 过滤。
+3. **内置规则按 id 固定，保护与默认值不落盘**。内置规则的类型、适用范围不可编辑（点选被禁用的另一项时把选中态拨回原值，不能只 `return`，否则两个单选框会同时选中）；防误判守卫由 `BuiltinTocRules.GuardOf(rule)`（`Origin == Builtin` 且 id 匹配）提供；恢复内置默认只重置内置规则并全部启用，全局自建与本书规则不受影响。内置作者话 / 尾注正则的修订号（`BuiltinRevision`，当前 4）只用于把等于旧默认值的已存正则升级到新默认，用户自定义正则保留。
+4. **规则指纹必须覆盖影响识别的全部启用规则字段**。`TocRuleEngine.Fingerprint` 对有序启用规则的 `Id / Kind / Pattern / TitleTemplate / Guard` 计算 SHA-256，禁用规则不参与；`ChapterIndex.RulesFingerprint` 写入索引缓存（`ChapterIndexSerializer.CurrentVersion = 8`），`ChapterIndexCache.TryGetAsync` 指纹不一致即按未命中重建。给 `TocRule` 增加会影响标题结果的字段时，必须同步指纹计算与测试，否则改了规则仍会命中旧缓存。
+5. **规则变化即时生效走后台重建，顺序固定**。`TocRulesViewModel.Changed` / `ReplacementViewModel.Changed` 由阅读页订阅：目录规则变化时 `ReaderViewModel` 做 250ms 防抖（代数 + `CancellationTokenSource` 取消旧任务），锚点取 `Session.Current.GlobalOffset`（页首原文偏移），依次：`ReindexBookAsync` → 按全局字符偏移重映射并写回书签 → `ReaderSession.ReplaceIndexAsync` → 重建目录行 / 加载书签 / 清空搜索并提示「目录规则已变更，请重新搜索」→ `Toc.BindIndex` → 立即保存进度 → toast「目录已更新：N 章 · M 卷」。失败保留旧目录并 toast「重新识别失败：…」；切书 / 关书 / 新规则到来取消旧任务。替换净化的规则变化只重排当前章并提示「替换净化设置已变更，请重新搜索」，不重建索引。
+6. **规则编辑器状态**。`HasUnsavedChanges` 基于打开时的快照（名称 / 类型或作用对象 / 正则 / 模板或替换值 / 适用范围），返回与 `Esc` 据此决定是否弹「放弃未保存的修改？」；示例输入 150ms 防抖（`PendingTest` 供测试对齐，关闭 / 保存时取消）；`CanSave` 由名称非空 + 正则可编译（重复段落折叠可空）+ 测试区未处于错误态共同决定，测试区错误（无效正则 / 超时 / 模板无效）时隐藏预览并禁用保存。
+7. **样式只维护一份**。目录规则与替换净化两个面板的卡片、分段、复选、规则行、小按钮、文字按钮样式统一放在 `Views/settings/RulePanelStyles.xaml`（合并进 `App.xaml`），新面板只引用 `RulePanelStyles.xaml` 的 key 或复用全局 `Styles.xaml` 控件样式，不在面板内复制第二套本地样式；颜色一律走 `Ink.*` 动态资源，保证四套主题自动跟随。
+8. **探针里的规则保存提示与重建提示分开断言**。有打开的书时保存目录规则会立刻触发后台重建，250ms 后的「正在重新识别目录…」会覆盖刚出现的「规则已保存」toast：在 `await editor.SaveAsync()` 返回后先读 `_shell.ToastMessage == "规则已保存"`，再 `await Reader.PendingTocRebuild` 对齐重建完成并断言「目录已更新：N 章 · M 卷」。
+9. **设置面板滚动条是浮层，不占布局宽度**。`SettingsPanelView` 的 `PanelSet` 使用 `Styles.xaml` 的 `OverlayScrollViewer`（滚动条与内容同格、靠右并向右越出 6px 落在抽屉右侧留白），并显式 `HorizontalScrollBarVisibility="Disabled"`；二级面板直接作为 `PanelSet` 内容的兄弟视图，不要在外层再套一层占位滚动条。判断内容宽度按「滚动区 `ActualWidth` − 12（左右各 6 边距）」并在「有滚动条 / 无滚动条」两种状态之间比较，不要用 `ViewportWidth`（浮层后它等于内容宽，旧实现下才扣掉 10px，测不出宽度跳变）。模板里 `PART_VerticalScrollBar` / `PART_HorizontalScrollBar` 的 `Value` 绑定源 `VerticalOffset` / `HorizontalOffset` 是只读依赖属性，`ScrollBar.Value` 默认双向绑定，必须写 `Mode=OneWay`，否则 XAML 解析抛 `XamlParseException`（启动即崩在 `window.Show()` 的模板实例化）。

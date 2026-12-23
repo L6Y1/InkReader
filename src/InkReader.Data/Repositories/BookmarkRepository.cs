@@ -59,6 +59,18 @@ public sealed class BookmarkRepository(AppDatabase db)
         return list;
     }
 
+    /// <summary>目录重建后按新的章序号与章内偏移更新书签位置（保持同一段原文）。</summary>
+    public async Task UpdatePositionAsync(long bookmarkId, int chapterIndex, long charOffset,
+        CancellationToken ct = default)
+    {
+        await using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE bookmark SET chapter_index = $ch, char_offset = $off WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", bookmarkId);
+        cmd.Parameters.AddWithValue("$ch", chapterIndex);
+        cmd.Parameters.AddWithValue("$off", charOffset);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task RemoveAsync(long bookmarkId, CancellationToken ct = default)
     {
         await using var cmd = db.Connection.CreateCommand();

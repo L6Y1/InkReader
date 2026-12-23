@@ -63,7 +63,9 @@
                                Background="{Binding DataContext.Settings.Theme.BackgroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                Foreground="{Binding DataContext.Settings.Theme.ForegroundBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                HighlightBrush="{Binding DataContext.Settings.Theme.AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                               SelectionBrush="{Binding DataContext.Settings.Theme.SelectionBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                               SelectionBrush="{Binding DataContext.Settings.Theme.SelectionBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                               NoteBackgroundBrush="{DynamicResource Ink.Surface2}"
+                               NoteForegroundBrush="{DynamicResource Ink.Text2}">
                 <controls:PageView.RenderTransform>
                     <TranslateTransform x:Name="PageShift"/>
                 </controls:PageView.RenderTransform>

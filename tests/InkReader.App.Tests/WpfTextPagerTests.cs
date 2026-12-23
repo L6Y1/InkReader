@@ -25,6 +25,20 @@ public class WpfTextPagerTests
     }
 
     [Fact]
+    public void Paginate_SkipLeadingTitle_DecoratedHeadingLineNotLaidOut()
+    {
+        // 装饰标题：正文首行是「===第一章 标题===」，与页首标题重复，不再排版进正文
+        var pager = CreatePager();
+        string chapter = "===第一章 晨雾===\n正文一，晨雾未散。\n\n正文二。\n";
+        var pages = pager.Paginate(chapter, 0, "===第一章 晨雾===");
+
+        var lines = pages.SelectMany(p => WpfTextPager.GetLayout(p) ?? []).Select(l => l.Text).ToList();
+        Assert.DoesNotContain(lines, t => t.Contains("===", StringComparison.Ordinal));
+        Assert.Contains(lines, t => t.Contains("正文一", StringComparison.Ordinal));
+        Assert.Contains(lines, t => t.Contains("正文二", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Paginate_PagesCoverWholeChapter()
     {
         string chapter = BuildChapter();

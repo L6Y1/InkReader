@@ -1,18 +1,5 @@
 namespace InkReader.Core.Chaptering;
 
-/// <summary>章节结构单位：章 / 回 / 节 / 话 / 篇 / 集是章节条目，卷 / 部是分组单位。</summary>
-public enum ChapterUnit
-{
-    Zhang,
-    Hui,
-    Jie,
-    Hua,
-    Pian,
-    Ji,
-    Juan,
-    Bu,
-}
-
 /// <summary>
 /// 标题行识别结果。
 /// IsVolume 为 true 表示分组头（卷 / 部），Title 为整行文本，Unit / Number 是该卷的单位与编号；

@@ -64,10 +64,14 @@ public partial class ReaderView : UserControl
 
     private bool _selecting;          // 左键按在正文上，可能进入拖选
     private bool _selectionExtended;  // 本次拖动真的拉出了选区
-    private bool _suppressTap;        // 本次点击是拖选，不执行九宫格动作
+    private bool _suppressTap;        // 本次点击是拖选 / 作者话折叠条轻点，不执行九宫格动作
     private int _selectionAnchor;     // 起点字符下标（页内源坐标）
     private Point _selectionOrigin;   // 起点（PageView 坐标）
     private bool _speakSelectionShown;
+
+    // 作者话折叠条：按下时记下序号，抬起仍是轻点才切换展开（拖出阈值即作废）
+    private int _pendingNote = -1;
+    private Point _noteOrigin;
 
     private ReaderViewModel? _vm;
 
@@ -476,11 +480,22 @@ public partial class ReaderView : UserControl
         _selecting = false;
         _selectionExtended = false;
         _suppressTap = false;
+        _pendingNote = -1;
         HideSpeakSelection();
 
         if (_vm is not { IsBookOpen: true } || Page.PageLines is not { Count: > 0 }) return;
 
         Point point = e.GetPosition(Page);
+
+        // 作者话折叠条 / 展开标题条：按下只记序号，抬起仍是轻点才切换展开；不进入拖选、不翻页
+        if (Page.TryHitNote(point, out int note))
+        {
+            Page.ClearSelection();
+            _pendingNote = note;
+            _noteOrigin = point;
+            return;
+        }
+
         if (!Page.TryHitText(point, out int index))
         {
             Page.ClearSelection();   // 点在正文外：按普通点击处理，顺手清掉选中
@@ -495,6 +510,21 @@ public partial class ReaderView : UserControl
 
     private void OnPageMouseMove(object sender, MouseEventArgs e)
     {
+        if (_pendingNote >= 0)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _pendingNote = -1;
+            }
+            else
+            {
+                Point p = e.GetPosition(Page);
+                if (Math.Abs(p.X - _noteOrigin.X) >= SelectionDragThreshold ||
+                    Math.Abs(p.Y - _noteOrigin.Y) >= SelectionDragThreshold)
+                    _pendingNote = -1;   // 从折叠条上拖走：不算轻点
+            }
+            return;
+        }
         if (!_selecting || e.LeftButton != MouseButtonState.Pressed) return;
 
         Point point = e.GetPosition(Page);
@@ -516,11 +546,32 @@ public partial class ReaderView : UserControl
 
     private void OnPageMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (_pendingNote >= 0)
+        {
+            int note = _pendingNote;
+            _pendingNote = -1;
+            _suppressTap = true;   // 折叠条轻点已由这里处理，九宫格不再响应
+            _ = ToggleNoteSafeAsync(note);
+            return;
+        }
         if (!_selecting) return;
         _selecting = false;
 
         if (_selectionExtended) _suppressTap = true;   // 这次是拖选，别当成翻页
         else Page.ClearSelection();
+    }
+
+    /// <summary>切换作者话展开 / 收起（异常写崩溃日志，不让 UI 事件线程中断）。</summary>
+    private async Task ToggleNoteSafeAsync(int note)
+    {
+        try
+        {
+            if (_vm is not null) await _vm.Session.ToggleNoteAsync(note);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("Cleanup", ex);
+        }
     }
 
     /// <summary>右键：落在选区里才浮出操作按钮；落在选区外等于「取消选中」。</summary>
@@ -592,7 +643,7 @@ public partial class ReaderView : UserControl
             return;
         }
 
-        long start = (_vm.CurrentPage?.GlobalOffset ?? 0) + Page.SelectionStart;
+        long start = _vm.Session.CurrentPageRawOffset(Page.SelectionStart);
         HideSpeakSelection();
         Page.ClearSelection();
         await _vm.StartSpeechFromAsync(start);

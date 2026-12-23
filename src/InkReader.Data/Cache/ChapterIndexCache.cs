@@ -27,9 +27,12 @@ public readonly record struct CachedIndex(EncodingDetectionResult Detection, Cha
 /// </summary>
 public sealed class ChapterIndexCache(AppDatabase db)
 {
-    /// <summary>缓存命中时返回编码与重建的索引；未命中或文件已变更返回 null。</summary>
+    /// <summary>
+    /// 缓存命中时返回编码与重建的索引；未命中、文件已变更或目录规则指纹不一致返回 null。
+    /// <paramref name="expectedRulesFingerprint"/> 为 null 时不校验指纹（仅用于直接读取缓存的测试）。
+    /// </summary>
     public async Task<CachedIndex?> TryGetAsync(long bookId, string filePath,
-        CancellationToken ct = default)
+        string? expectedRulesFingerprint = null, CancellationToken ct = default)
     {
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
@@ -49,6 +52,10 @@ public sealed class ChapterIndexCache(AppDatabase db)
 
         // 旧版本缓存（缺少分组 / 版本号）直接按未命中处理，由打开流程重建并覆盖
         if (!Serialization.ChapterIndexSerializer.TryDeserialize(json, out var index) || index is null)
+            return null;
+        // 目录规则变化后旧索引不可复用：指纹必须与当前生效规则一致
+        if (expectedRulesFingerprint is not null
+            && !string.Equals(index.RulesFingerprint, expectedRulesFingerprint, StringComparison.Ordinal))
             return null;
         var encoding = Encoding.GetEncoding(encName);
         var detection = new EncodingDetectionResult(encoding, encName, bomLength > 0, bomLength, "缓存");

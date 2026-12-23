@@ -8,7 +8,10 @@ namespace InkReader.App.ViewModels;
 public partial class ChapterItemVm : ObservableObject
 {
     public int Index { get; init; }
-    public required string Title { get; init; }
+
+    /// <summary>目录行显示的章标题（按当前净化规则清洗后的标题，可随规则变化刷新）。</summary>
+    [ObservableProperty]
+    private string _title = string.Empty;
 
     /// <summary>所属卷分组下标；-1 表示本书平铺（无卷分组）。</summary>
     public int GroupIndex { get; init; } = -1;
@@ -26,7 +29,11 @@ public partial class ChapterItemVm : ObservableObject
 public partial class TocGroupVm : ObservableObject
 {
     public int GroupIndex { get; init; }
-    public required string Title { get; init; }
+
+    /// <summary>卷标题（可随净化规则变化刷新）。</summary>
+    [ObservableProperty]
+    private string _title = string.Empty;
+
     public bool IsImplicit { get; init; }
     public int StartChapter { get; init; }
     public int ChapterCount { get; init; }
