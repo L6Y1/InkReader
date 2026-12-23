@@ -130,7 +130,7 @@
             </Border>
 
             <!-- 页签：全局规则 | 本书规则 -->
-            <Border Style="{StaticResource SegTrack}" Margin="6,0,6,10">
+            <Border x:Name="ReplaceTabHost" Style="{StaticResource SegTrack}" Margin="6,0,6,10">
                 <UniformGrid Rows="1">
                     <RadioButton x:Name="ReplaceTabGlobal" GroupName="ReplaceTab"
                                  Style="{StaticResource RuleSeg}" Content="全局规则"

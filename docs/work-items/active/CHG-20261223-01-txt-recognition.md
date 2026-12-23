@@ -50,6 +50,7 @@
 - 作者话折叠规则识别 `作者说：…`、`请假条：…`、`卷后语：…` / `卷尾语：…` 等非正文段落并折叠为一条（如 `▸ 作者话 · N 字 · 点按展开`），点开可读；旧版已确认规则自动升级到新默认正则，手动改过正则的保留
 - 旧版配置迁移：升级后首次打开，替换净化的确认状态、总开关、自建全局规则、仅本书自建规则、本书学习规则、已忽略候选均保留且归入对应页签
 - 四套主题（纸白 / 护眼 / 羊皮纸 / 夜间）下两个面板的页签、规则行、标签、编辑器与测试区可读；既有分页、目录、搜索、朗读、点击区行为不回归
+- 设置面板的滚动条浮在抽屉右侧留白内、不占布局宽度：切换「全局规则 / 本书规则」页签或列表变长 / 变短时，页签与卡片的宽度保持一致，不因右侧滚动条出现或消失而变宽变窄
 - 自动化验证（`bash tools/verify.sh`）四关全部通过，探针新增目录规则诊断文件且既有诊断无 FAIL
 
 ## 需要确认的问题
@@ -563,8 +564,8 @@ sealed class ReplacementBookProfile {
 - **替换净化（Core.Replacement，原 Cleanup）**：`Cleanup/` → `Replacement/` 整体改名（6 个类型 + 命名空间）；`ReplacementRule` 去掉 `Scope / BookId`；`ReplacementProfiles` 拆分 `ReplacementGlobalProfile`（`BuiltinRevision = 4`）与 `ReplacementBookProfile`，`ResolveActive` 顺序「本书（学习 → 自建）→ 全局（内置 → 自建）」；`BuiltinReplacementRules` 作者话正则扩展（请假条 / 请假申请 / 请假通知、卷后语 / 卷尾语 / 卷末语 / 卷后记 / 卷尾闲话 / 卷末闲话 / 卷后总结 / 卷后说明 / 卷尾说明、写在卷末、作者君有话说等）并保留历史默认用于自动升级；新增 `ReplacementLegacyMigration.cs`（旧 `cleanup.*` 只读迁移，旧全局中 `Scope = Book` 的自建规则按 `BookId` 拆入各本书配置）。
 - **App 视图模型**：新增 `TocRulesViewModel` / `TocRuleEditorViewModel`（两页签、规则行 meta 命中统计、编辑校验、150ms 防抖测试、未保存修改确认、恢复内置 / 恢复此规则默认、本书规则随书载入、`Changed` 事件）；`CleanupViewModel` / `CleanupRuleEditorViewModel` → `ReplacementViewModel` / `ReplacementRuleEditorViewModel`（全局 / 本书两个规则集合、确认卡与候选卡按页签显示、新建默认跟随页签、自建规则改范围在全局与本书间移动）；`SettingsViewModel` 新增 `Toc` / `Page.Toc` / `IsTocOpen` / `IsTocEditorOpen` / `OpenTocCommand`，`Cleanup` 系列改名 `Replacement`，`BackToHome` / `CloseSubPage` / `HandleEscape` 支持两个面板的编辑态分级。
 - **阅读联动**：`ReaderViewModel.OpenBookAsync` 打开书时经规则解析器载入本书规则并 `BindIndex`；`OnTocRulesChanged` → 250ms 防抖 `DebounceRebuildTocAsync` → `RebuildTocAsync`（toast「正在重新识别目录…」→ `ReindexBookAsync` → 书签按全局偏移重映射并写回 → `Session.ReplaceIndexAsync(newBook, anchor)` → 重建目录 / 书签 / 搜索提示 / 命中统计 → 立即保存进度 → toast「目录已更新：N 章 · M 卷」；失败 toast「重新识别失败：…」并保留旧目录）；`ReaderSession.ReplaceIndexAsync`；`SearchViewModel.IndexChangedStatus` / `OnIndexChanged`；`ReplacementChangedStatus = "替换净化设置已变更，请重新搜索"`。
-- **视图与样式**：新增 `RulePanelStyles.xaml`（合并进 `App.xaml`）、`TocRulesPanelView.xaml(.cs)`；`CleanupPanelView` → `ReplacementPanelView` 重写为两页签 + 编辑器绑定；`SettingsHomeView` 5 个入口（新增「目录规则」、替换净化更名与副标题 / 待确认药丸）；`SettingsPanelView` 挂载 `SubToc` / `SubReplace`。
-- **探针与验证脚本**：`ProbeTestData` 新增测试书「格式试验」（3 章 `【1】起风` / `【2】落雨` / `【3】归人`）；`UiProbe.DumpCleanupAsync` 重写为替换净化两页签走查，并保留阅读页作者话折叠条 / 搜索过滤 / 夜间折叠条检查；新增 `DumpTocRulesAsync`（输出 `diag-toc-rules.txt` 与截图 `23-*` / `24-*`）；`tools/verify.sh` 必需诊断文件加入 `diag-toc-rules.txt`。
+- **视图与样式**：新增 `RulePanelStyles.xaml`（合并进 `App.xaml`）、`TocRulesPanelView.xaml(.cs)`；`CleanupPanelView` → `ReplacementPanelView` 重写为两页签 + 编辑器绑定；`SettingsHomeView` 5 个入口（新增「目录规则」、替换净化更名与副标题 / 待确认药丸）；`SettingsPanelView` 挂载 `SubToc` / `SubReplace`；`Styles.xaml` 新增 `OverlayScrollViewer`（浮层滚动条不占布局宽度），`PanelSet` 改用它，`ReplaceTabHost` / `TocTabHost` 供探针测量页签宽度。
+- **探针与验证脚本**：`ProbeTestData` 新增测试书「格式试验」（3 章 `【1】起风` / `【2】落雨` / `【3】归人`）；`UiProbe.DumpCleanupAsync` 重写为替换净化两页签走查，并保留阅读页作者话折叠条 / 搜索过滤 / 夜间折叠条检查；新增 `DumpTocRulesAsync`（输出 `diag-toc-rules.txt` 与截图 `23-*` / `24-*`）；`tools/verify.sh` 必需诊断文件加入 `diag-toc-rules.txt`；探针新增页签宽度断言（`diag-cleanup.txt`「③ 页签宽度不随滚动条变化」「⑥ 管理态页签宽度稳定」、`diag-toc-rules.txt`「①b 页签宽度稳定」）。
 - **文档**：`docs/design/ui-spec.md` v3.6（§3.15 改写、新增 §3.16、修订表 / 组件索引 / §4.3 / §5 / §7 同步）；`CHANGELOG.md`、`docs/product.md`、`docs/testing.md`、`docs/decisions.md`（DEC-024）、`docs/conventions.md`（§13）。
 
 ### 与设计的差异
@@ -572,6 +573,7 @@ sealed class ReplacementBookProfile {
 - 标题模板 `${num}` 展开口径为 .NET 正则替换原样输出捕获文本（例如捕获 `二` 得到 `二`，不做数字归一）；数字归一（`ChapterNumerals`）只用于编号解析与重复章节判定。测试区对未知捕获组提前报「标题模板无效：未找到捕获组 …」并禁止保存；运行期非法模板回落整行原文。
 - `TocRuleGuards` 与 `TocMatchResult` 直接放在 `TocRule.cs`，未单独拆出 `TocRuleGuards.cs`；`Core.Rules` 合并为单个 `Rules.cs`。
 - 修正了内置规则编辑器的类型分段控件缺陷：禁用状态下点选另一类型时原实现只 `return`，导致两个单选项同时选中；现改为拨回规则原本类型（已补回归断言）。
+- 设置面板滚动条由占位列改为浮层（`Styles.xaml` 新增 `OverlayScrollViewer`，供 `SettingsPanelView.PanelSet` 使用）：用户验收发现右侧滚动条出现时会挤压页签与卡片宽度，滚动条消失后宽度又跳回；现改为滚动条与内容同格、靠右并向右越出 6px 落在抽屉右侧留白，内容宽度恒定（探针页签宽度断言已补）。
 - 测试区超时输入使用 39 字（`38 × 'a' + 'b'`）：40 字以上行按规则不参与识别，验证超时需在 40 字上限内构造输入。
 - 未修改 `docs/design/prototype/index.html`（本工作项不包含原型改造，UI 规范 §3.15 / §3.16 正文为准）。
 
@@ -582,11 +584,16 @@ sealed class ReplacementBookProfile {
   - 编译：0 警告 0 错误；
   - 架构规则：通过（`MainWindow.xaml.cs` 123 行，上限 150）；
   - 测试：Speech 210、Core 247、Data 21、App 328，共 806 个全部通过；新增 Core `TocRulesTests`，App `TocRulesSettingsTests` / `ReaderTocRulesTests`，重写 / 新增 Core `ReplacementTests` 与 App `ReplacementSettingsTests`，扩展 `ChapterIndexCacheTests`、`ReplacementTests`（迁移 / 修订 4）；
-  - 探针：14 个诊断文件齐全、无 `FAIL`、无 `probe-error.txt`，正式数据库与朗读缓存未被修改；`diag-cleanup.txt`（替换净化）与 `diag-toc-rules.txt`（目录规则）全部 `OK`；新增截图 `23-toc-rules-global-nobook.png`、`23b-toc-rules-global.png`、`24-toc-editor-invalid.png`、`24b-toc-editor-new.png`、`24c-toc-rules-book-tab.png`、`24d-toc-rules-night.png` 与替换净化系列 `17-replace-*` / `18*-replace-*` / `19*-replace-*` / `20-reader-note-*` / `21-search-*` / `22*-replace-*`。
+  - 探针：14 个诊断文件齐全、无 `FAIL`、无 `probe-error.txt`，正式数据库与朗读缓存未被修改；`diag-cleanup.txt`（替换净化）与 `diag-toc-rules.txt`（目录规则）全部 `OK`；验收修正后再次运行全绿（新增页签宽度断言：`diag-cleanup.txt`「③ 页签宽度不随滚动条变化」「⑥ 管理态页签宽度稳定」与 `diag-toc-rules.txt`「①b 页签宽度稳定」）；新增截图 `23-toc-rules-global-nobook.png`、`23b-toc-rules-global.png`、`24-toc-editor-invalid.png`、`24b-toc-editor-new.png`、`24c-toc-rules-book-tab.png`、`24d-toc-rules-night.png` 与替换净化系列 `17-replace-*` / `18*-replace-*` / `19*-replace-*` / `20-reader-note-*` / `21-search-*` / `22*-replace-*`。
 
 ## 缺陷记录
 
-无用户验收缺陷。自动化验证阶段修正：
+用户验收缺陷（2026-12-23）：
+- **设置面板右侧滚动条挤压页签与卡片宽度**：在「替换净化」「目录规则」面板中，内容较长出现滚动条时（如全局规则页签），页签与卡片整体变窄约 10px；切到内容较短的本书规则页签滚动条消失后宽度又跳回，切换时界面左右抖动。根因是设置面板 `ScrollViewer` 的纵向滚动条占据布局列宽（滚动条宽 10px），内容区宽度随滚动条显隐在 298 / 288 之间变化。修复：`Styles.xaml` 新增 `OverlayScrollViewer` 模板，滚动条与 `ScrollContentPresenter` 放在同一格、靠右并向右越出 6px 落在抽屉右侧 12px 留白内，不占布局列宽；`SettingsPanelView.PanelSet` 改用该模板。验证：探针 `diag-cleanup.txt`「③ 页签宽度不随滚动条变化」（全局有滚动条 = True / 本书无滚动条 = False，页签宿主宽均 284.7 = 滚动区宽 296.7 − 12）与「⑥ 管理态页签宽度稳定」、`diag-toc-rules.txt`「①b 页签宽度稳定」全部 OK；截图 `18-replace-managed.png` / `18b-replace-rules.png` 中页签与卡片左右边缘对齐、滚动条位于右侧留白。
+  - 修复过程中一度出现启动报错：浮层模板里 `ScrollBar.Value` 绑定 `ScrollViewer.VerticalOffset` / `HorizontalOffset`（只读依赖属性）未显式指定 `Mode=OneWay`，而 `ScrollBar.Value` 默认双向绑定，XAML 解析抛 `XamlParseException`（`window.Show()` 时实例化模板即失败）；已在两处绑定补 `Mode=OneWay`，并把该坑写入 `docs/conventions.md` §13 第 9 条。
+  - 面板加宽后排版探针「⑥b 段首缩进」因 `UniformGrid` 分列按物理像素向上舍入出现 0.67px 越界（界面显示正常，分段完整在槽内），按 `docs/testing.md` 约定把容差从固定 0.5 改为 `1 / DpiScale`（并输出两位小数便于核对）。
+
+自动化验证阶段修正（首轮交付前）：
 - 内置规则编辑器在类型禁用时点选另一类型会导致「章节 / 卷」两个单选项同时选中；已改为拨回原类型并补充断言。
 - 探针「新建全局规则」的保存提示被随后后台重建的 toast 覆盖；已改为保存返回后立即读取「规则已保存」，再等待 `Reader.PendingTocRebuild` 对齐重建完成。
 
@@ -664,6 +671,8 @@ sealed class ReplacementBookProfile {
 1. 在纸白 / 护眼 / 羊皮纸 / 夜间四套主题下分别打开 目录规则、替换净化 两个面板及各自的规则编辑器、测试区与确认框。
 2. 预期：文字、标签、页签、规则行、测试区预览与状态行均清晰可读，无写死色值导致的黑底黑字或低对比。
 3. 回归检查：目录卷分组折叠 / 吸顶、翻页、搜索、朗读、九宫格点击区、页眉页脚排版与升级前一致；打开书在未修改规则时目录与升级前完全一致。
+4. 打开一本已导出水印 / 作者话统计的书，在 设置 › 替换净化 的全局规则页签（内容较长、右侧出现滚动条）与本书规则页签（内容较短、无滚动条）之间来回切换；再在 设置 › 目录规则 两个页签之间切换。
+5. 预期：页签与卡片左右边缘始终对齐、宽度不随右侧滚动条出现或消失而变化；滚动条位于抽屉右侧留白内，不遮挡卡片与文字。
 
 ### 验收反馈请提供
 - 通过 / 哪一步失败；看到的实际结果；视觉问题尽量附截图或录屏。

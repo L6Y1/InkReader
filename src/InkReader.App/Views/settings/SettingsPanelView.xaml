@@ -6,7 +6,10 @@
          一级 = 阅读主题 / 常用字号 / 五个二级入口；
          二级 = 排版（typo）· 朗读（voice）· 目录规则（toc）· 替换净化（replace）· 点击区（tap），
          顶部「← 标题」返回条，切换页签自动回到一级。 -->
-    <ScrollViewer x:Name="PanelSet" VerticalScrollBarVisibility="Auto">
+    <!-- 滚动条为浮层（OverlayScrollViewer）：不占布局宽度，内容区恒宽，页签 / 卡片宽度不随滚动条变化 -->
+    <ScrollViewer x:Name="PanelSet" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Style="{StaticResource OverlayScrollViewer}">
         <Grid>
             <settings:SettingsHomeView x:Name="SetHome"
                                       Visibility="{Binding IsHomeOpen, Converter={StaticResource Bool2Vis}}"/>

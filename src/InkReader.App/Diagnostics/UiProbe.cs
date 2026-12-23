@@ -2446,11 +2446,12 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             var pt = child.TranslatePoint(new Point(child.ActualWidth, 0), SubTypo.IndentSeg);
             indentMaxRight = Math.Max(indentMaxRight, pt.X);
         }
+        // 容差按 1 物理像素（1 / DpiScale）：面板加宽后 UniformGrid 分列按物理像素向上舍入会让最右段略大于槽宽
         bool indentSegOk = SubTypo.IndentSeg.Children.Count == 2
-                           && indentMaxRight <= SubTypo.IndentSeg.ActualWidth + 0.5;
+                           && indentMaxRight <= SubTypo.IndentSeg.ActualWidth + 1 / dpi + 0.01;
         lines.Add($"⑥b 段首缩进: 默认统一={defaultIndentUi} 统一生效={uniformApplied}(首行缩进={firstUniform?.Indent:0.0}) "
                   + $"切原文={sourceUi} 原文生效={sourceApplied}(首行缩进={firstSource?.Indent:0.0}) 事件={uniformChanges} "
-                  + $"提示={indentHintOk} 分段={SubTypo.IndentSeg.Children.Count} 最右={indentMaxRight:0}/{SubTypo.IndentSeg.ActualWidth:0} "
+                  + $"提示={indentHintOk} 分段={SubTypo.IndentSeg.Children.Count} 最右={indentMaxRight:0.00}/{SubTypo.IndentSeg.ActualWidth:0.00} "
                   + $"{(defaultIndentUi && uniformApplied && sourceUi && sourceApplied && indentHintOk && indentSegOk ? "OK" : "FAIL")}");
 
         // ⑦ 自定义模板：占位符即时填充（输入即渲染）
@@ -2681,6 +2682,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Settings.OpenReplacementCommand.Execute(null);
         await Task.Delay(450);
         _window.UpdateLayout();
+        double replaceTabWidthWithBar = panel.ReplaceTabHost.ActualWidth;
+        bool replaceBarWhenLong = PanelSet.ComputedVerticalScrollBarVisibility == Visibility.Visible;
         bool navOk = sp.SetHome.Visibility == Visibility.Collapsed
                      && sp.SubReplace.Visibility == Visibility.Visible
                      && sp.SubToc.Visibility == Visibility.Collapsed
@@ -2721,6 +2724,13 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                          && !panel.CandidatesCard.IsVisible;
         Add("③ 本书规则页签", bookTabOk,
             $"页签={cleanup.IsBookTab} 本书规则={cleanup.BookRules.Count} 提示=\"{cleanup.BookScopeHintText}\" 计数={cleanup.EnabledCountText}");
+        double replaceTabWidthNoBar = panel.ReplaceTabHost.ActualWidth;
+        bool replaceBarWhenShort = PanelSet.ComputedVerticalScrollBarVisibility == Visibility.Visible;
+        bool replaceTabWidthStable = replaceBarWhenLong && !replaceBarWhenShort
+                                     && Math.Abs(replaceTabWidthWithBar - replaceTabWidthNoBar) < 0.5
+                                     && Math.Abs(replaceTabWidthWithBar - (PanelSet.ActualWidth - 12)) < 1;
+        Add("③ 页签宽度不随滚动条变化", replaceTabWidthStable,
+            $"滚动条 全局={replaceBarWhenLong} 本书={replaceBarWhenShort} 页签宽 全局={replaceTabWidthWithBar:0.#} 本书={replaceTabWidthNoBar:0.#} 滚动区宽={PanelSet.ActualWidth:0.#}");
         cleanup.IsGlobalTab = true;
         await Task.Delay(300);
         _window.UpdateLayout();
@@ -2810,6 +2820,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         PanelSet.ScrollToTop();
         await Task.Delay(250);
         _window.UpdateLayout();
+        bool managedBar = PanelSet.ComputedVerticalScrollBarVisibility == Visibility.Visible;
+        double managedTabWidth = panel.ReplaceTabHost.ActualWidth;
+        Add("⑥ 管理态页签宽度稳定", managedBar && Math.Abs(managedTabWidth - replaceTabWidthWithBar) < 0.5,
+            $"滚动条={managedBar} 页签宽={managedTabWidth:0.#} 期望={replaceTabWidthWithBar:0.#}");
         string summary = cleanup.SummaryLineText;
         bool statsUi = panel.StatsCard.Visibility == Visibility.Visible
                        && cleanup.ShowStatsGrid
@@ -3337,6 +3351,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         _window.UpdateLayout();
         bool noBookNav = sp.SubToc.Visibility == Visibility.Visible && sp.SubReplace.Visibility == Visibility.Collapsed
                          && sp.SetHome.Visibility == Visibility.Collapsed;
+        double tocTabWidthGlobal = panel.TocTabHost.ActualWidth;
+        bool tocTabWidthFillsViewport = Math.Abs(tocTabWidthGlobal - (PanelSet.ActualWidth - 12)) < 1;
         bool noBookGlobal = toc.IsGlobalTab && panel.TocTabGlobal.IsChecked == true
                             && panel.TocGlobalRuleList.Items.Count == 5
                             && toc.GlobalRules.Count == 5
@@ -3350,11 +3366,14 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool noBookBookTab = toc.IsBookTab && toc.ShowBookTabHint && panel.TocBookTabHint.IsVisible
                              && !panel.TocBookRuleList.IsVisible && !toc.ShowRulesList
                              && toc.EnabledCountText == "已启用 0 / 0";
+        double tocTabWidthBook = panel.TocTabHost.ActualWidth;
         toc.IsGlobalTab = true;
         await Task.Delay(200);
         _window.UpdateLayout();
         Add("① 未打开书", noBookNav && noBookGlobal && noBookBookTab,
             $"导航={noBookNav} 全局={noBookGlobal}(行数={panel.TocGlobalRuleList.Items.Count} 计数={toc.EnabledCountText}) 本书提示={noBookBookTab}");
+        Add("①b 页签宽度稳定", tocTabWidthFillsViewport && Math.Abs(tocTabWidthGlobal - tocTabWidthBook) < 0.5,
+            $"全局={tocTabWidthGlobal:0.#} 本书={tocTabWidthBook:0.#} 滚动区宽={PanelSet.ActualWidth:0.#}");
         Snap(dir, "23-toc-rules-global-nobook.png");
 
         // ---- ② 打开净化测试书（8 章无卷）：当前书识别统计 ----
