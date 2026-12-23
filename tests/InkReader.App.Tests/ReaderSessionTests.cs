@@ -1,5 +1,5 @@
 using InkReader.App.ViewModels;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.IO;
 using InkReader.Core.Paging;
 using Xunit;

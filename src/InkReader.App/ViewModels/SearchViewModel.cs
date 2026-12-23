@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.IO;
 using InkReader.Core.Search;
 
@@ -14,11 +14,12 @@ namespace InkReader.App.ViewModels;
 /// </summary>
 public partial class SearchViewModel(
     Func<BookContext?> bookProvider,
-    Func<CleanupEngine?>? cleanupProvider = null,
+    Func<ReplacementEngine?>? cleanupProvider = null,
     Func<int, string>? chapterTitleProvider = null) : ObservableObject
 {
     public const string IdleStatus = "输入关键词回车搜索；搜索过程流式呈现";
-    public const string CleanupChangedStatus = "净化设置已变更，请重新搜索";
+    public const string ReplacementChangedStatus = "替换净化设置已变更，请重新搜索";
+    public const string IndexChangedStatus = "目录规则已变更，请重新搜索";
 
     public ObservableCollection<SearchResultVm> Results { get; } = [];
 
@@ -100,11 +101,14 @@ public partial class SearchViewModel(
     /// 净化规则或总开关变化：终止进行中的搜索，清空结果与状态行，
     /// 状态改为「净化设置已变更，请重新搜索」（被删除的命中不可再展示）。
     /// </summary>
-    public void OnCleanupChanged()
+    public void OnCleanupChanged() => OnIndexChanged(ReplacementChangedStatus);
+
+    /// <summary>索引重建或目录规则变化后：终止搜索、清空结果并显示指定提示。</summary>
+    public void OnIndexChanged(string status)
     {
         Cancel();
         _generation++;   // 让旧搜索已经排队的界面回调一并作废
         Results.Clear();
-        StatusText = CleanupChangedStatus;
+        StatusText = status;
     }
 }

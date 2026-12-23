@@ -1,5 +1,5 @@
 using System.Text;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 
 namespace InkReader.App.ViewModels;
 

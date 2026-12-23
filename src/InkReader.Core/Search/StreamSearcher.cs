@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.IO;
 
 namespace InkReader.Core.Search;
@@ -18,7 +18,7 @@ public sealed class StreamSearcher
 
     public async IAsyncEnumerable<SearchHit> SearchAsync(BookContext book, string keyword,
         bool ignoreCase = true, [EnumeratorCancellation] CancellationToken ct = default,
-        CleanupEngine? cleanup = null)
+        ReplacementEngine? cleanup = null)
     {
         if (string.IsNullOrEmpty(keyword)) yield break;
         var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

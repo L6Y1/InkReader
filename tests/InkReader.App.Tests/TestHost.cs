@@ -47,6 +47,10 @@ internal sealed class TestHost : IDisposable
     }
 
     public IReadOnlyList<string> Toasts => _toasts;
+
+    /// <summary>清空已记录的 toast（用于断言某次操作之后才出现的提示）。</summary>
+    public void ClearToasts() => _toasts.Clear();
+
     public IReadOnlyList<Messages.OpenDrawer> Drawers => _drawers;
     public IReadOnlyList<Messages.OpenBook> OpenBooks => _openBooks;
     public IReadOnlyList<string> OpenedTitles => _openedTitles;

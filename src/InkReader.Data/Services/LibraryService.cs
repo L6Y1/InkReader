@@ -1,6 +1,7 @@
 using System.IO;
 using InkReader.Core.EncodingDetection;
 using InkReader.Core.IO;
+using InkReader.Core.Toc;
 using InkReader.Data;
 using InkReader.Data.Cache;
 using InkReader.Data.Models;
@@ -45,16 +46,18 @@ public sealed class LibraryService : IAsyncDisposable
         => await _books.RemoveAsync(bookId, ct);
 
     /// <summary>
-    /// 打开书籍：先登记/更新元数据，再尝试章节缓存；未命中则全文扫描建索引并回写缓存。
-    /// 返回上下文与书籍 ID。
+    /// 打开书籍：先登记/更新元数据，再解析本书生效的目录规则；带规则指纹尝试章节缓存，
+    /// 未命中则按规则全文扫描建索引并回写缓存。不传解析器时使用内置默认目录规则。
     /// </summary>
     public async Task<(BookContext Ctx, long BookId, bool FromCache)> OpenBookAsync(
-        string filePath, IProgress<float>? progress = null, CancellationToken ct = default)
+        string filePath, IProgress<float>? progress = null, CancellationToken ct = default,
+        Func<long, Task<TocRuleEngine>>? tocRuleResolver = null)
     {
         var fi = new FileInfo(filePath);
         long bookId = await _books.UpsertAsync(filePath, fi.Name, fi.Length, 0, null, ct);
+        var tocRules = tocRuleResolver is null ? TocRuleEngine.Default : await tocRuleResolver(bookId);
 
-        var cached = await _cache.TryGetAsync(bookId, filePath, ct);
+        var cached = await _cache.TryGetAsync(bookId, filePath, tocRules.Fingerprint, ct);
         if (cached.HasValue)
         {
             var ctx = BookLoader.OpenWithIndex(filePath, cached.Value.Detection, cached.Value.Index);
@@ -65,12 +68,25 @@ public sealed class LibraryService : IAsyncDisposable
         }
 
         var detected = EncodingDetector.Detect(filePath);
-        var fresh = await Task.Run(() => BookLoader.Open(filePath, detected, progress, ct), ct);
+        var fresh = await Task.Run(() => BookLoader.Open(filePath, detected, progress, ct, tocRules), ct);
         await _books.UpsertAsync(filePath, fi.Name, fi.Length, fresh.Index.TotalChars,
             detected.Encoding.WebName, ct);
         await _cache.SaveAsync(bookId, filePath, detected, fresh.Index, ct);
         await _books.TouchLastReadAsync(bookId, ct);
         return (fresh, bookId, FromCache: false);
+    }
+
+    /// <summary>
+    /// 目录规则变化后按新规则重建当前书的章节索引并覆盖缓存（不读缓存）。
+    /// 文件级偏移基准不变，调用方负责按全局字符偏移恢复阅读位置与书签。
+    /// </summary>
+    public async Task<BookContext> ReindexBookAsync(long bookId, string filePath,
+        EncodingDetectionResult detection, TocRuleEngine rules,
+        IProgress<float>? progress = null, CancellationToken ct = default)
+    {
+        var fresh = await Task.Run(() => BookLoader.Open(filePath, detection, progress, ct, rules), ct);
+        await _cache.SaveAsync(bookId, filePath, detection, fresh.Index, ct);
+        return fresh;
     }
 
     // ---- 进度 ----
@@ -92,6 +108,11 @@ public sealed class LibraryService : IAsyncDisposable
 
     public async Task<List<BookmarkRecord>> GetBookmarksAsync(long bookId, CancellationToken ct = default)
         => await _bookmarks.ListAsync(bookId, ct);
+
+    /// <summary>目录规则变化、索引重建后按新的章序号与章内偏移更新书签位置。</summary>
+    public async Task UpdateBookmarkPositionAsync(long bookmarkId, int chapterIndex, long charOffset,
+        CancellationToken ct = default)
+        => await _bookmarks.UpdatePositionAsync(bookmarkId, chapterIndex, charOffset, ct);
 
     public async Task RemoveBookmarkAsync(long bookmarkId, CancellationToken ct = default)
         => await _bookmarks.RemoveAsync(bookmarkId, ct);

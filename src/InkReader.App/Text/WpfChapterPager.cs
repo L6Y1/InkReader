@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using InkReader.App.ViewModels;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.Paging;
 
 namespace InkReader.App.Text;

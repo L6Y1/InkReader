@@ -1,15 +1,15 @@
 using InkReader.Core.IO;
 
-namespace InkReader.Core.Cleanup;
+namespace InkReader.Core.Replacement;
 
 /// <summary>后台扫描进度（已完成章数 / 总章数）。</summary>
-public readonly record struct CleanupScanProgress(int Done, int Total);
+public readonly record struct ReplacementScanProgress(int Done, int Total);
 
 /// <summary>候选水印：在若干章的开头 / 结尾反复出现的行。</summary>
-public sealed record CleanupCandidate(string Text, int Chapters, int TotalChapters);
+public sealed record ReplacementCandidate(string Text, int Chapters, int TotalChapters);
 
 /// <summary>一本书的净化扫描结果：统计、逐规则命中与候选水印。</summary>
-public sealed class CleanupBookReport
+public sealed class ReplacementBookReport
 {
     public int Chapters { get; init; }
     public int DeletedLines { get; init; }
@@ -18,7 +18,7 @@ public sealed class CleanupBookReport
     public int AuthorNotes { get; init; }
     public int TitleCleaned { get; init; }
     public IReadOnlyDictionary<string, int> RuleHits { get; init; } = new Dictionary<string, int>();
-    public IReadOnlyList<CleanupCandidate> Candidates { get; init; } = [];
+    public IReadOnlyList<ReplacementCandidate> Candidates { get; init; } = [];
 
     public bool IsEmpty => DeletedLines == 0 && InlineHits == 0 && DuplicateParagraphs == 0
                            && AuthorNotes == 0 && TitleCleaned == 0;
@@ -28,7 +28,7 @@ public sealed class CleanupBookReport
 /// 后台扫描一本书：逐章读取原文、用当前引擎净化并汇总统计，同时从各章首尾高频行学习候选水印。
 /// 只读不写；可由调用方取消（换书 / 改规则）。单章净化在读取时即时完成，不缓存全书记忆。
 /// </summary>
-public static class CleanupBookScanner
+public static class ReplacementBookScanner
 {
     /// <summary>候选至少出现在 3 章。</summary>
     public const int MinCandidateChapters = 3;
@@ -43,13 +43,13 @@ public static class CleanupBookScanner
 
     /// <summary>候选比较键：去首尾空白并做匹配前归一化（全角→半角、去零宽）。</summary>
     public static string CandidateKey(string line)
-        => CleanupEngine.Normalize((line ?? string.Empty).Trim()).Text;
+        => ReplacementEngine.Normalize((line ?? string.Empty).Trim()).Text;
 
-    public static async Task<CleanupBookReport> ScanAsync(
+    public static async Task<ReplacementBookReport> ScanAsync(
         BookContext book,
-        CleanupEngine engine,
+        ReplacementEngine engine,
         IReadOnlyCollection<string>? ignoredCandidates = null,
-        IProgress<CleanupScanProgress>? progress = null,
+        IProgress<ReplacementScanProgress>? progress = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(book);
@@ -86,10 +86,10 @@ public static class CleanupBookScanner
             if (title.Changed) titleCleaned++;
             MergeHits(ruleHits, title.RuleHits);
 
-            progress?.Report(new CleanupScanProgress(c + 1, total));
+            progress?.Report(new ReplacementScanProgress(c + 1, total));
         }
 
-        var candidates = new List<CleanupCandidate>();
+        var candidates = new List<ReplacementCandidate>();
         int threshold = Math.Max(MinCandidateChapters, (int)Math.Ceiling(total * MinCandidateRatio));
         foreach (var (key, count) in candidateCounts)
         {
@@ -97,7 +97,7 @@ public static class CleanupBookScanner
             if (ignored.Contains(key)) continue;
             string sample = candidateSamples[key];
             if (engine.MatchesLineRule(sample)) continue;   // 已被启用中的整行规则处理，无需再列候选
-            candidates.Add(new CleanupCandidate(sample.Trim(), count, total));
+            candidates.Add(new ReplacementCandidate(sample.Trim(), count, total));
         }
         candidates.Sort((a, b) =>
         {
@@ -106,7 +106,7 @@ public static class CleanupBookScanner
         });
         if (candidates.Count > MaxCandidates) candidates.RemoveRange(MaxCandidates, candidates.Count - MaxCandidates);
 
-        return new CleanupBookReport
+        return new ReplacementBookReport
         {
             Chapters = total,
             DeletedLines = deletedLines,
@@ -133,7 +133,7 @@ public static class CleanupBookScanner
     /// 作者话起始行（PS、作者有话说等）不算候选水印，也不占用首尾取样行数——
     /// 章末作者话常覆盖到章末，需越过它继续向内取真正的水印候选行。
     /// </summary>
-    private static void LearnCandidates(string raw, string chapterTitle, CleanupEngine engine,
+    private static void LearnCandidates(string raw, string chapterTitle, ReplacementEngine engine,
         Dictionary<string, int> counts, Dictionary<string, string> samples)
     {
         var lines = SplitNonEmptyLines(raw);

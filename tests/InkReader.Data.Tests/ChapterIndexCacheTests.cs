@@ -1,6 +1,7 @@
 using InkReader.Core.EncodingDetection;
 using InkReader.Core.IO;
 using InkReader.Data.Cache;
+using InkReader.Core.Toc;
 using InkReader.Data.Repositories;
 
 namespace InkReader.Data.Tests;
@@ -194,4 +195,55 @@ public class ChapterIndexCacheTests
         Assert.Equal(ctx.Index.TotalChars, restored.Index.TotalChars);
         Assert.Equal(ctx.Index.Chapters[^1].Title, restored.Index.Chapters[^1].Title);
     }
+
+    [Fact]
+    public async Task Cache_Checks_RulesFingerprint_And_RoundTrips_RuleHits()
+    {
+        using var ws = new TempWorkspace();
+        string path = ws.CreateBook("rules.txt", chapters: 6);
+        await using var db = new AppDatabase(ws.DbPath);
+        var books = new BookRepository(db);
+        var cache = new ChapterIndexCache(db);
+
+        long bookId = await books.UpsertAsync(path, "规则指纹", new FileInfo(path).Length, 0, null);
+        var det = EncodingDetector.Detect(path);
+        var ctx = BookLoader.Open(path, det);
+        await cache.SaveAsync(bookId, path, det, ctx.Index);
+
+        string defaultFp = TocRuleEngine.Default.Fingerprint;
+        Assert.False(string.IsNullOrEmpty(defaultFp));
+        Assert.Equal(defaultFp, ctx.Index.RulesFingerprint);
+        Assert.True(ctx.Index.RuleHits.Count > 0);
+
+        // 指纹一致：命中，且逐规则命中数往返一致
+        var hit = await cache.TryGetAsync(bookId, path, defaultFp);
+        Assert.NotNull(hit);
+        Assert.Equal(defaultFp, hit.Value.Index.RulesFingerprint);
+        Assert.Equal(ctx.Index.RuleHits, hit.Value.Index.RuleHits);
+
+        // 指纹不一致（目录规则变化）→ 未命中
+        Assert.Null(await cache.TryGetAsync(bookId, path, "另一个规则指纹"));
+        // 不校验指纹的调用（测试辅助）仍可读取
+        Assert.NotNull(await cache.TryGetAsync(bookId, path));
+    }
+
+    [Fact]
+    public async Task BookmarkRepository_UpdatePosition_KeepsExcerptAndMovesOffset()
+    {
+        using var ws = new TempWorkspace();
+        await using var db = new AppDatabase(ws.DbPath);
+        var books = new BookRepository(db);
+        var bookmarks = new BookmarkRepository(db);
+        long bookId = await books.UpsertAsync(ws.CreateBook("bm.txt", chapters: 2), "书签", 1, 0, null);
+        long id = await bookmarks.AddAsync(bookId, 1, 120, "摘录", "备注");
+
+        await bookmarks.UpdatePositionAsync(id, 3, 40);
+
+        var moved = Assert.Single(await bookmarks.ListAsync(bookId));
+        Assert.Equal(3, moved.ChapterIndex);
+        Assert.Equal(40, moved.CharOffset);
+        Assert.Equal("摘录", moved.Excerpt);
+        Assert.Equal("备注", moved.Note);
+    }
+
 }

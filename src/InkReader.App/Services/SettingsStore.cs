@@ -72,14 +72,26 @@ public sealed class SettingsStore : IAsyncDisposable
     /// <summary>豆包平台的每本书固定角色表：与腾讯云的 <see cref="RoleFixedKey"/> 完全分开，切平台不串用。</summary>
     public static string RoleFixedDoubaoKey(long bookId) => $"tts.roles.fixed.doubao.{bookId}";
 
-    /// <summary>正文净化总开关（"1" / "0"，与 cleanup.global 中的 MasterEnabled 同步写入）。</summary>
-    public const string KeyCleanupMaster = "cleanup.master";
+    /// <summary>目录规则全局配置（JSON：内置修正号与全局规则）。</summary>
+    public const string KeyTocGlobal = "toc.global";
 
-    /// <summary>正文净化全局配置（JSON：确认状态、总开关、内置与自建规则）。</summary>
-    public const string KeyCleanupGlobal = "cleanup.global";
+    /// <summary>某本书的目录规则配置键（JSON：本书自建规则）。</summary>
+    public static string TocBookKey(long bookId) => $"toc.book.{bookId}";
 
-    /// <summary>某本书的净化配置键（JSON：本书学习规则与已忽略的候选）。</summary>
-    public static string CleanupBookKey(long bookId) => $"cleanup.book.{bookId}";
+    /// <summary>替换净化总开关（"1" / "0"，与 replace.global 中的 MasterEnabled 同步写入）。</summary>
+    public const string KeyReplacementMaster = "replace.master";
+
+    /// <summary>替换净化全局配置（JSON：确认状态、总开关、内置与全局自建规则）。</summary>
+    public const string KeyReplacementGlobal = "replace.global";
+
+    /// <summary>某本书的替换净化配置键（JSON：本书学习规则、本书自建规则与已忽略的候选）。</summary>
+    public static string ReplacementBookKey(long bookId) => $"replace.book.{bookId}";
+
+    // 旧版「正文净化」存储键：只读一次做兼容迁移，不再写入（见 ReplacementViewModel.LoadAsync / AttachBookAsync）。
+
+    public const string LegacyKeyCleanupMaster = "cleanup.master";
+    public const string LegacyKeyCleanupGlobal = "cleanup.global";
+    public static string LegacyCleanupBookKey(long bookId) => $"cleanup.book.{bookId}";
 
     public const string KeyPageHeader = "page.header";
     public const string KeyPageFooter = "page.footer";

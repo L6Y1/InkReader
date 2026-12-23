@@ -1,5 +1,6 @@
 using System.Text;
 using InkReader.Core.IO;
+using InkReader.Core.Toc;
 
 namespace InkReader.Core.Chaptering;
 
@@ -14,9 +15,6 @@ public sealed class ChapterIndexer
 
     /// <summary>要求标题行之前必须是空行（抑制正文误判，默认开）。卷头之后紧跟的章标题不受此限。</summary>
     public bool RequireBlankLineBeforeHeading { get; init; } = true;
-
-    /// <summary>标题行最大长度（超过视为正文）。</summary>
-    public int MaxHeadingLength { get; init; } = 40;
 
     /// <summary>无标题文件的虚拟分章粒度（字符数）。</summary>
     public int VirtualChapterChars { get; init; } = 50_000;
@@ -53,8 +51,10 @@ public sealed class ChapterIndexer
     }
 
     public ChapterIndex BuildIndex(string filePath, Encoding encoding, int bomLength,
-        IProgress<float>? progress = null, CancellationToken ct = default)
+        IProgress<float>? progress = null, CancellationToken ct = default, TocRuleEngine? rules = null)
     {
+        var engine = rules ?? TocRuleEngine.Default;
+        var ruleHits = new Dictionary<string, int>(StringComparer.Ordinal);
         long fileLength = new FileInfo(filePath).Length;
         var items = new List<ScanItem>();
         var virtuals = new List<ChapterEntry>();
@@ -71,13 +71,15 @@ public sealed class ChapterIndexer
             bool acceptedHeading = false;
             bool acceptedVolume = false;
 
-            // 带装饰符的标题（如「===第一章 标题===」）按去掉装饰后的文字判断长度
-            string candidate = blank ? string.Empty : ChapterHeadingParser.StripDecoration(text);
-            if (!blank && candidate.Length <= MaxHeadingLength &&
-                ChapterHeadingParser.TryParse(text, out var heading))
+            // 目录规则引擎内部做去装饰、40 字上限、整行匹配与内置防误判
+            if (!blank && engine.TryMatch(text, out var matched))
             {
+                var heading = matched.ToHeading();
                 if (!RequireBlankLineBeforeHeading || prevBlank)
                 {
+                    ruleHits.TryGetValue(matched.RuleId, out int hitCount);
+                    ruleHits[matched.RuleId] = hitCount + 1;
+
                     if (heading.IsVolume)
                     {
                         items.Add(new ScanItem
@@ -321,7 +323,8 @@ public sealed class ChapterIndexer
             e.CharLength = endChar - e.CharOffset;
         }
 
-        return new ChapterIndex(finalChapters, groups, charOffset, fileLength, isVirtual);
+        return new ChapterIndex(finalChapters, groups, charOffset, fileLength, isVirtual,
+            engine.Fingerprint, ruleHits);
     }
 
     // ---- 重复章节去重 ----

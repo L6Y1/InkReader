@@ -1,8 +1,9 @@
 using InkReader.Core.Chaptering;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.IO;
 using InkReader.Core.Paging;
 using InkReader.Core.Settings;
+using InkReader.Core.Toc;
 
 namespace InkReader.App.ViewModels;
 
@@ -198,6 +199,28 @@ public sealed class ReaderSession
     /// 净化规则或总开关变化：清空全部页缓存与作者话展开状态（作者话分组可能已变），
     /// 重新分页当前章并停留在原来的原文位置。章节索引与分页参数不变，不重扫章节。
     /// </summary>
+    /// <summary>
+    /// 目录规则变化导致章节索引重建：换入新索引（新 BookContext），清空页缓存与作者话展开态，
+    /// 按全局原文偏移重新定位到同一段原文并分页；分页参数不变。调用方负责书签与搜索结果的同步。
+    /// </summary>
+    public async Task ReplaceIndexAsync(BookContext newContext, long anchorGlobalOffset)
+    {
+        ArgumentNullException.ThrowIfNull(newContext);
+        _ctx = newContext;
+        _pages.Clear();
+        _expandedNotes.Clear();
+        _charsPerPage = 0;
+        Current = null;
+        if (_spec is null)
+        {
+            _chapter = 0;
+            _page = 0;
+            return;
+        }
+        int generation = Begin();
+        await SeekCoreAsync(anchorGlobalOffset, null, generation, allowNoteExpand: false);
+    }
+
     public async Task ReloadCleanupAsync()
     {
         if (_ctx is null) return;
@@ -538,7 +561,7 @@ public sealed class ReaderSession
                 if (string.Equals(_titleCleanerSafe(trimmed).Trim(), displayTitle.Trim(), StringComparison.Ordinal))
                     return trimmed;
                 // 装饰标题（如「===第一章 标题===」）：去掉两侧装饰符后再与显示标题比较
-                string bare = ChapterHeadingParser.StripDecoration(trimmed);
+                string bare = TocRuleGuards.StripDecoration(trimmed);
                 if (!string.Equals(bare, trimmed, StringComparison.Ordinal)
                     && (string.Equals(bare, displayTitle.Trim(), StringComparison.Ordinal)
                         || string.Equals(_titleCleanerSafe(bare).Trim(), displayTitle.Trim(), StringComparison.Ordinal)))

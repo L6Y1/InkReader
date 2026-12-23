@@ -1,4 +1,4 @@
-namespace InkReader.Core.Cleanup;
+namespace InkReader.Core.Replacement;
 
 /// <summary>被规则删除的一段原文区间（原文下标，右开）与命中的规则。</summary>
 public readonly record struct DeletedSpan(int RawStart, int RawEnd, string RuleId);

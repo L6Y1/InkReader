@@ -1,42 +1,35 @@
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
+using InkReader.Core.Rules;
 
 namespace InkReader.App.ViewModels.Settings;
 
-/// <summary>测试区状态行的语义色。</summary>
-public enum CleanupTestState
-{
-    Info,
-    Ok,
-    Error,
-}
-
 /// <summary>
-/// 规则编辑界面（设置 › 正文净化 › 规则行 / 新建，面板内三级视图）。
+/// 替换净化的规则编辑界面（设置 › 替换净化 › 规则行 / 新建，面板内三级视图）。
 /// 维护表单字段、校验、测试区（150ms 防抖，单次匹配 200ms 超时）、未保存修改跟踪，
-/// 以及保存 / 删除 / 恢复此规则默认值的命令。持久化与引擎重建统一由 <see cref="CleanupViewModel"/> 完成。
+/// 以及保存 / 删除 / 恢复此规则默认值的命令。持久化与引擎重建统一由 <see cref="ReplacementViewModel"/> 完成。
 /// </summary>
-public partial class CleanupRuleEditorViewModel : ObservableObject
+public partial class ReplacementRuleEditorViewModel : ObservableObject
 {
     /// <summary>示例输入变化后延迟多久计算测试结果（毫秒）。</summary>
     internal const int TestDebounceMs = 150;
 
     public const string EmptyExampleHint = "输入示例文本后即时显示匹配数与替换结果";
 
-    private readonly CleanupViewModel _cleanup;
+    private readonly ReplacementViewModel _owner;
 
-    private CleanupRule? _target;     // null = 新建
+    private ReplacementRule? _target;     // null = 新建
     private bool _isNew;
     private bool _loading;
     private bool _syncingTarget;
     private bool _syncingScope;
     private bool _testTimedOut;
     private CancellationTokenSource? _testCts;
-    private (string Name, CleanupTarget Target, string Pattern, string Replacement, CleanupScope Scope) _baseline;
+    private (string Name, ReplacementTarget Target, string Pattern, string Replacement, RuleScope Scope) _baseline;
 
-    public CleanupRuleEditorViewModel(CleanupViewModel cleanup) => _cleanup = cleanup;
+    public ReplacementRuleEditorViewModel(ReplacementViewModel owner) => _owner = owner;
 
     /// <summary>三级编辑视图是否打开。</summary>
     [ObservableProperty]
@@ -89,10 +82,10 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
 
     /// <summary>测试区状态行语义（Ok 用成功色，Error 用危险色，Info 用次要色）。</summary>
     [ObservableProperty]
-    private CleanupTestState _testState = CleanupTestState.Info;
+    private RuleTestState _testState = RuleTestState.Info;
 
     /// <summary>最近一次测试结果（测试与诊断）。</summary>
-    internal CleanupRuleTestResult? LastTestResult { get; private set; }
+    internal ReplacementRuleTestResult? LastTestResult { get; private set; }
 
     /// <summary>正在等待防抖的测试任务（测试用于对齐时序）。</summary>
     internal Task? PendingTest { get; private set; }
@@ -100,31 +93,48 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
     // ---- 派生属性 ----------------------------------------------------------
 
     /// <summary>编辑的是内置规则（显示「恢复此规则默认值」，作用对象固定）。</summary>
-    public bool IsBuiltinRule => _target is { Kind: CleanupRuleKind.Builtin };
+    public bool IsBuiltinRule => _target is { Kind: ReplacementRuleKind.Builtin };
 
     /// <summary>仅自建规则可删除。</summary>
-    public bool CanDelete => _target is { Kind: CleanupRuleKind.Custom };
+    public bool CanDelete => _target is { Kind: ReplacementRuleKind.Custom };
 
     /// <summary>自建规则（或新建）的「作用于」可选；内置与本书学习规则固定。</summary>
-    public bool CanEditTarget => _target is null || _target.Kind == CleanupRuleKind.Custom;
+    public bool CanEditTarget => _target is null || _target.Kind == ReplacementRuleKind.Custom;
 
-    /// <summary>自建规则（或新建）的「适用范围」可选；内置固定全部书籍，本书学习固定仅当前书。</summary>
-    public bool CanEditScope => _target is null || _target.Kind == CleanupRuleKind.Custom;
+    /// <summary>自建规则（或新建）的「适用范围」可选；内置固定全局，本书学习 / 本书自建固定本书。</summary>
+    public bool CanEditScope => _target is null || _target.Kind == ReplacementRuleKind.Custom;
+
+    /// <summary>只有打开了书才能把规则放在本书配置；未打开书时「仅当前书」禁用。</summary>
+    public bool CanSelectBookScope => _owner.HasBook;
+
+    /// <summary>「仅当前书」选项是否可用（自建 / 新建且已打开书）。</summary>
+    public bool IsBookScopeEnabled => CanEditScope && CanSelectBookScope;
 
     public string SaveButtonText => _isNew ? "创建规则" : "保存规则";
 
-    public string DeleteConfirmBody => _target is null ? string.Empty : $"「{_target.Name}」将从所有书籍移除。";
+    public string DeleteConfirmBody => _target is null
+        ? string.Empty
+        : _owner.IsRuleInBookProfile(_target)
+            ? $"「{_target.Name}」将从当前书籍移除。"
+            : $"「{_target.Name}」将从所有书籍移除。";
 
     public string TargetHint => IsTitleTarget
         ? "只改目录、页眉、书签和搜索显示的标题，不改章节定位。"
         : "对章节正文生效；整行或行内由规则匹配决定。";
 
-    public string ScopeHint => _target?.Kind switch
+    public string ScopeHint
     {
-        CleanupRuleKind.Builtin => "内置规则对所有书籍生效。",
-        CleanupRuleKind.Learned => "本书学习的规则只对当前书生效。",
-        _ => string.Empty,
-    };
+        get
+        {
+            if (IsScopeBook && !CanSelectBookScope) return "先打开一本书，才能把规则保存为本书规则。";
+            return _target?.Kind switch
+            {
+                ReplacementRuleKind.Builtin => "内置规则对所有书籍生效。",
+                ReplacementRuleKind.Learned => "本书学习的规则只对当前书生效。",
+                _ => string.Empty,
+            };
+        }
+    }
 
     public bool HasScopeHint => ScopeHint.Length > 0;
 
@@ -141,28 +151,36 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
             if (!IsOpen || _loading) return false;
             var b = _baseline;
             return !(string.Equals(Name, b.Name, StringComparison.Ordinal)
-                     && (IsTitleTarget ? CleanupTarget.Title : CleanupTarget.Body) == b.Target
+                     && (IsTitleTarget ? ReplacementTarget.Title : ReplacementTarget.Body) == b.Target
                      && string.Equals(Pattern, b.Pattern, StringComparison.Ordinal)
                      && string.Equals(Replacement, b.Replacement, StringComparison.Ordinal)
-                     && (IsScopeBook ? CleanupScope.Book : CleanupScope.Global) == b.Scope);
+                     && (IsScopeBook ? RuleScope.Book : RuleScope.Global) == b.Scope);
         }
     }
 
     // ---- 打开与关闭 --------------------------------------------------------
 
-    /// <summary>打开已有规则（字段带入该规则当前值）。</summary>
-    public void Open(CleanupRule rule)
+    /// <summary>打开已有规则（字段带入该规则当前值）。<paramref name="inBookProfile"/> 表示规则存放在本书配置。</summary>
+    public void Open(ReplacementRule rule, bool inBookProfile)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        Load(rule.Name, rule.Target, rule.Pattern, rule.Replacement, rule.Scope, rule, isNew: false, "编辑规则");
+        var scope = rule.Kind switch
+        {
+            ReplacementRuleKind.Learned => RuleScope.Book,
+            ReplacementRuleKind.Builtin => RuleScope.Global,
+            _ => inBookProfile ? RuleScope.Book : RuleScope.Global,
+        };
+        Load(rule.Name, rule.Target, rule.Pattern, rule.Replacement, scope, rule, isNew: false, "编辑规则");
     }
 
-    /// <summary>打开空白表单（名称、正则为空，作用于正文，适用范围全部书籍，替换为空，保存后启用）。</summary>
-    public void OpenNew()
-        => Load(string.Empty, CleanupTarget.Body, string.Empty, string.Empty, CleanupScope.Global, null, isNew: true, "新建规则");
+    /// <summary>打开空白表单（默认适用范围跟随当前页签：全局页签 → 全部书籍，本书页签 → 仅当前书）。</summary>
+    public void OpenNew(bool preferBookScope)
+        => Load(string.Empty, ReplacementTarget.Body, string.Empty, string.Empty,
+            preferBookScope && _owner.HasBook ? RuleScope.Book : RuleScope.Global,
+            null, isNew: true, "新建规则");
 
-    private void Load(string name, CleanupTarget target, string pattern, string replacement, CleanupScope scope,
-        CleanupRule? rule, bool isNew, string title)
+    private void Load(string name, ReplacementTarget target, string pattern, string replacement, RuleScope scope,
+        ReplacementRule? rule, bool isNew, string title)
     {
         _testCts?.Cancel();
         _target = rule;
@@ -209,7 +227,7 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
             Close();
             return;
         }
-        _cleanup.RequestConfirm("放弃未保存的修改？", "当前规则有尚未保存的修改，返回后将丢失。", "放弃", Close);
+        _owner.RequestConfirm("放弃未保存的修改？", "当前规则有尚未保存的修改，返回后将丢失。", "放弃", Close);
     }
 
     // ---- 字段变化 ----------------------------------------------------------
@@ -265,6 +283,23 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
     private void OnScopeToggled(bool selected, bool wantsBook)
     {
         if (!selected || _syncingScope || _loading) return;
+        if (wantsBook && !CanSelectBookScope)
+        {
+            // 未打开书时不允许选中「仅当前书」：把选中态拨回「全部书籍」
+            _syncingScope = true;
+            try
+            {
+                IsScopeGlobal = true;
+                IsScopeBook = false;
+            }
+            finally
+            {
+                _syncingScope = false;
+            }
+            OnPropertyChanged(nameof(ScopeHint));
+            OnPropertyChanged(nameof(HasScopeHint));
+            return;
+        }
         if (IsScopeBook == wantsBook && IsScopeGlobal == !wantsBook) return;
         _syncingScope = true;
         try
@@ -279,13 +314,13 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
         OnFieldChanged();
     }
 
-    private void SetTarget(CleanupTarget target)
+    private void SetTarget(ReplacementTarget target)
     {
         _syncingTarget = true;
         try
         {
-            IsBodyTarget = target == CleanupTarget.Body;
-            IsTitleTarget = target == CleanupTarget.Title;
+            IsBodyTarget = target == ReplacementTarget.Body;
+            IsTitleTarget = target == ReplacementTarget.Title;
         }
         finally
         {
@@ -293,13 +328,13 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
         }
     }
 
-    private void SetScope(CleanupScope scope)
+    private void SetScope(RuleScope scope)
     {
         _syncingScope = true;
         try
         {
-            IsScopeGlobal = scope == CleanupScope.Global;
-            IsScopeBook = scope == CleanupScope.Book;
+            IsScopeGlobal = scope == RuleScope.Global;
+            IsScopeBook = scope == RuleScope.Book;
         }
         finally
         {
@@ -316,6 +351,8 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetHint));
         OnPropertyChanged(nameof(ScopeHint));
         OnPropertyChanged(nameof(HasScopeHint));
+        OnPropertyChanged(nameof(DeleteConfirmBody));
+        OnPropertyChanged(nameof(IsBookScopeEnabled));
         if (IsOpen && !string.IsNullOrEmpty(Example)) ScheduleTest();
     }
 
@@ -327,7 +364,7 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
         LastTestResult = null;
         ShowPreview = false;
         Preview = string.Empty;
-        TestState = CleanupTestState.Info;
+        TestState = RuleTestState.Info;
         TestStatusText = EmptyExampleHint;
         UpdateCanSave();
     }
@@ -366,36 +403,36 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
 
         var draft = BuildDraft();
         draft.Enabled = true;
-        var result = CleanupRuleTester.Test(draft, sample);
+        var result = ReplacementRuleTester.Test(draft, sample);
         LastTestResult = result;
         switch (result.Status)
         {
-            case CleanupRuleTestStatus.Ok:
+            case ReplacementRuleTestStatus.Ok:
                 _testTimedOut = false;
                 ShowPreview = true;
                 Preview = result.Preview;
-                TestState = CleanupTestState.Ok;
+                TestState = RuleTestState.Ok;
                 TestStatusText = $"匹配 {result.MatchCount} 处";
                 break;
-            case CleanupRuleTestStatus.NoMatch:
+            case ReplacementRuleTestStatus.NoMatch:
                 _testTimedOut = false;
                 ShowPreview = true;
                 Preview = result.Preview;
-                TestState = CleanupTestState.Info;
+                TestState = RuleTestState.Info;
                 TestStatusText = "没有匹配";
                 break;
-            case CleanupRuleTestStatus.Timeout:
+            case ReplacementRuleTestStatus.Timeout:
                 _testTimedOut = true;
                 ShowPreview = false;
                 Preview = string.Empty;
-                TestState = CleanupTestState.Error;
+                TestState = RuleTestState.Error;
                 TestStatusText = "匹配超时，请简化规则";
                 break;
-            case CleanupRuleTestStatus.InvalidPattern:
+            case ReplacementRuleTestStatus.InvalidPattern:
                 _testTimedOut = false;
                 ShowPreview = false;
                 Preview = string.Empty;
-                TestState = CleanupTestState.Error;
+                TestState = RuleTestState.Error;
                 TestStatusText = result.Error ?? "正则表达式无效";
                 break;
             default:
@@ -417,39 +454,25 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
     {
         if (PatternOptional) return true;
         if (string.IsNullOrWhiteSpace(pattern)) return false;
-        try
-        {
-            _ = new Regex(pattern, RegexOptions.CultureInvariant, CleanupEngine.MatchTimeout);
-            return true;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
+        return RegexSafety.TryCompile(pattern, out _, out _);
     }
 
     // ---- 保存、删除、恢复此规则默认值 ------------------------------------------
 
     /// <summary>按当前表单生成规则对象（不修改原规则）。</summary>
-    private CleanupRule BuildDraft()
+    private ReplacementRule BuildDraft()
     {
-        var draft = _target?.Clone() ?? new CleanupRule
+        var draft = _target?.Clone() ?? new ReplacementRule
         {
             Id = "custom." + Guid.NewGuid().ToString("N"),
-            Kind = CleanupRuleKind.Custom,
-            Target = CleanupTarget.Body,
-            Scope = CleanupScope.Global,
+            Kind = ReplacementRuleKind.Custom,
+            Target = ReplacementTarget.Body,
         };
         draft.Name = (Name ?? string.Empty).Trim();
         draft.Pattern = Pattern ?? string.Empty;
         draft.Replacement = Replacement ?? string.Empty;
         if (CanEditTarget)
-            draft.Target = IsTitleTarget ? CleanupTarget.Title : CleanupTarget.Body;
-        if (CanEditScope)
-        {
-            draft.Scope = IsScopeBook ? CleanupScope.Book : CleanupScope.Global;
-            draft.BookId = draft.Scope == CleanupScope.Book ? _cleanup.BookId : 0;
-        }
+            draft.Target = IsTitleTarget ? ReplacementTarget.Title : ReplacementTarget.Body;
         return draft;
     }
 
@@ -461,29 +484,31 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
         var draft = BuildDraft();
         draft.Enabled = true;
         var original = _target;
+        var scope = IsScopeBook ? RuleScope.Book : RuleScope.Global;
         Close();
-        await _cleanup.SaveRuleAsync(original, draft);
+        await _owner.SaveRuleAsync(original, draft, scope);
         return true;
     }
 
     /// <summary>删除规则：仅自建规则，先弹确认框「删除规则？」。</summary>
     public void RequestDelete()
     {
-        if (_target is not { Kind: CleanupRuleKind.Custom } rule) return;
+        if (_target is not { Kind: ReplacementRuleKind.Custom } rule) return;
         var target = rule;
-        _cleanup.RequestConfirm("删除规则？", $"「{target.Name}」将从所有书籍移除。", "删除",
+        string body = DeleteConfirmBody;
+        _owner.RequestConfirm("删除规则？", body, "删除",
             () => _ = RunSafelyAsync(async () =>
             {
                 Close();
-                await _cleanup.DeleteRuleAsync(target);
+                await _owner.DeleteRuleAsync(target);
             }));
     }
 
     /// <summary>内置规则：把编辑器字段恢复为内置初始值（未保存状态，不自动保存）。</summary>
     public void RestoreBuiltinDefault()
     {
-        if (_target is not { Kind: CleanupRuleKind.Builtin } rule) return;
-        var defaults = BuiltinCleanupRules.CreateDefault(rule.Id);
+        if (_target is not { Kind: ReplacementRuleKind.Builtin } rule) return;
+        var defaults = BuiltinReplacementRules.CreateDefault(rule.Id);
         _loading = true;
         try
         {
@@ -511,7 +536,7 @@ public partial class CleanupRuleEditorViewModel : ObservableObject
     private static async Task RunSafelyAsync(Func<Task> action)
     {
         try { await action(); }
-        catch (Exception ex) { App.WriteCrashLog("Cleanup", ex); }
+        catch (Exception ex) { App.WriteCrashLog("Replacement", ex); }
     }
 
     // ---- 命令 --------------------------------------------------------------

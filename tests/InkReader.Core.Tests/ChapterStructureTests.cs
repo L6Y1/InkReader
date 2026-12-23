@@ -1,6 +1,7 @@
 using System.Text;
 using InkReader.Core.Chaptering;
 using InkReader.Core.IO;
+using InkReader.Core.Toc;
 using Xunit;
 
 namespace InkReader.Core.Tests;
@@ -64,10 +65,11 @@ public class ChapterStructureTests
 
         var index = Index(text);
 
+        // 请假条 / 完本感言 属于非正文文本（由替换净化的作者话折叠识别），不再作为目录章节
         Assert.Equal(new[]
         {
             "第1章 开始", "第１２章 全角", "第一百零三回 大写回目", "第壹佰零肆章 大写数字",
-            "第二〇二话 逐位数字", "第12.5章 解析失败仍是标题", "番外 灯下", "请假条", "完本感言",
+            "第二〇二话 逐位数字", "第12.5章 解析失败仍是标题", "番外 灯下",
         }, index.Chapters.Select(c => c.Title).ToArray());
         Assert.Equal(1, index.Chapters[0].Number);
         Assert.Equal(12, index.Chapters[1].Number);
@@ -84,7 +86,7 @@ public class ChapterStructureTests
         Assert.Single(index.Groups);
         Assert.Equal("第一卷 启程", index.Groups[0].Title);
         Assert.False(index.Groups[0].IsImplicit);
-        Assert.Equal(9, index.Groups[0].ChapterCount);
+        Assert.Equal(7, index.Groups[0].ChapterCount);
         Assert.All(index.Chapters, c => Assert.Equal(0, c.GroupIndex));
     }
 
@@ -304,6 +306,10 @@ public class ChapterStructureTests
     [InlineData("番外对后记是一种补充。")]
     [InlineData("番外会有的，至于内容大家可以期待一下。")]
     [InlineData("请假条：今天有事，请假一天。")]
+    [InlineData("请假条")]
+    [InlineData("完本感言")]
+    [InlineData("上架感言")]
+    [InlineData("卷后语")]
     [InlineData("第一卷是京察风云！")]
     [InlineData("第三卷结束了。")]
     [InlineData("第二卷总结")]
@@ -315,7 +321,7 @@ public class ChapterStructureTests
     [InlineData("===十月总结兼求月票（章节已更）===")]
     public void SentencesStartingWithHeadingWords_AreNotHeadings(string line)
     {
-        Assert.False(ChapterHeadingParser.TryParse(line, out _), $"不应识别为标题：{line}");
+        Assert.False(TocRuleEngine.Default.TryMatch(line, out _), $"不应识别为标题：{line}");
     }
 
     [Theory]
@@ -323,15 +329,13 @@ public class ChapterStructureTests
     [InlineData("尾声（上）")]
     [InlineData("番外一:劫后")]
     [InlineData("番外 灯下")]
-    [InlineData("完本感言")]
-    [InlineData("请假条")]
     [InlineData("第一卷 启程")]
     [InlineData("第一卷（完）")]
     [InlineData("第三卷")]
     [InlineData("第二卷(完)")]
     public void RealHeadings_StillRecognized(string line)
     {
-        Assert.True(ChapterHeadingParser.TryParse(line, out _), $"应识别为标题：{line}");
+        Assert.True(TocRuleEngine.Default.TryMatch(line, out _), $"应识别为标题：{line}");
     }
 
     [Fact]
@@ -390,8 +394,8 @@ public class ChapterStructureTests
 
         Assert.Single(index.Groups);
         Assert.Equal("第一卷 启程", index.Groups[0].Title);
-        // 「上架感言」按无编号条目收为章节；卷尾总结、月度总结、普通番外不是标题
-        Assert.Equal(new[] { "第一章 晨雾", "第二章 风起", "上架感言" },
+        // 「上架感言」属于非正文文本（由替换净化的作者话折叠识别），不再收为目录章节；卷尾总结、月度总结、普通番外不是标题
+        Assert.Equal(new[] { "第一章 晨雾", "第二章 风起" },
             index.Chapters.Select(c => c.Title).ToArray());
         Assert.All(index.Chapters, c => Assert.Equal(0, c.GroupIndex));
     }

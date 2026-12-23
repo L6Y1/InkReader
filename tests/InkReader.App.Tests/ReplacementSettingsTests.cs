@@ -1,24 +1,27 @@
 using System.Text;
+using InkReader.App.Services;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
+using InkReader.Core.Rules;
 using Xunit;
 
 namespace InkReader.App.Tests;
 
 /// <summary>
-/// 正文净化设置（规范 §3.15 B / C / F）：内置规则确认流程、总开关、规则开关与编辑校验、
-/// 测试区、恢复默认、候选水印（仅本书、忽略表）、持久化与设置页三级导航。
+/// 替换净化设置（原正文净化，规范 §3.15 改名与分组 / §3.16）：全局规则 | 本书规则两页签、
+/// 内置规则确认流程、总开关、规则开关与编辑校验、测试区、恢复默认、候选水印（本书规则、忽略表）、
+/// 旧 cleanup.* 配置迁移、持久化与设置页三级导航。
 /// </summary>
-public sealed class CleanupSettingsTests : IDisposable
+public sealed class ReplacementSettingsTests : IDisposable
 {
     private readonly TestHost _host = TestHost.CreateAsync().GetAwaiter().GetResult();
 
     public void Dispose() => _host.Dispose();
 
-    private async Task<CleanupViewModel> CreateAsync()
+    private async Task<ReplacementViewModel> CreateAsync(SettingsStore? store = null)
     {
-        var vm = new CleanupViewModel(_host.CreateStore(), _host.Messenger);
+        var vm = new ReplacementViewModel(store ?? _host.CreateStore(), _host.Messenger);
         await vm.LoadAsync();
         return vm;
     }
@@ -40,7 +43,7 @@ public sealed class CleanupSettingsTests : IDisposable
         return path;
     }
 
-    private async Task AttachBookAsync(CleanupViewModel vm, string path, string title = "水印书")
+    private async Task AttachBookAsync(ReplacementViewModel vm, string path, string title = "水印书")
     {
         var (ctx, bookId, _) = await _host.Library.OpenBookAsync(path);
         await vm.AttachBookAsync(bookId, ctx, title);
@@ -48,10 +51,12 @@ public sealed class CleanupSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task 首次启动_内置规则待确认_总开关关且引擎为空()
+    public async Task 首次启动_内置规则待确认_全局页签默认_总开关关且引擎为空()
     {
         var vm = await CreateAsync();
 
+        Assert.True(vm.IsGlobalTab);
+        Assert.False(vm.IsBookTab);
         Assert.True(vm.IsPendingConfirmation);
         Assert.True(vm.ShowConfirmCard);
         Assert.Equal(7, vm.ConfirmItems.Count);
@@ -60,18 +65,27 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.True(vm.CanEnableSelected);
         Assert.False(vm.IsMasterEnabled);
         Assert.False(vm.Engine.HasBodyRules);
-        Assert.Equal(" · 7 条正文净化规则待确认", vm.OpenToastSuffix);
+        Assert.Equal(" · 7 条替换净化规则待确认", vm.OpenToastSuffix);
         Assert.False(vm.ShowStatsCard);
         Assert.Equal(7, vm.TotalRuleCount);
         Assert.Equal(0, vm.EnabledRuleCount);
         Assert.Equal("已启用 0 / 7", vm.EnabledCountText);
+        Assert.Equal(7, vm.GlobalRules.Count);
+        Assert.Empty(vm.BookRules);
+
+        // 未打开书时本书页签：只有弱提示，没有规则列表与新建入口
+        vm.IsBookTab = true;
+        Assert.True(vm.ShowBookTabHint);
+        Assert.False(vm.ShowRulesList);
+        Assert.True(vm.ShowSkippedHint == false);
+        Assert.Equal("已启用 0 / 0", vm.EnabledCountText);
     }
 
     [Fact]
     public async Task 取消勾选后启用所选_按勾选启用并持久化_确认卡消失()
     {
         var vm = await CreateAsync();
-        vm.ConfirmItems.First(i => i.Id == BuiltinCleanupRules.AuthorNoteId).IsChecked = false;
+        vm.ConfirmItems.First(i => i.Id == BuiltinReplacementRules.AuthorNoteId).IsChecked = false;
         Assert.Equal("启用所选（6 条）", vm.EnableSelectedText);
 
         await vm.EnableSelectedAsync();
@@ -83,7 +97,7 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.Equal(string.Empty, vm.OpenToastSuffix);
         Assert.Contains("已启用 6 条净化规则", _host.Toasts);
         Assert.Equal("已启用 6 / 7", vm.EnabledCountText);
-        var noteRule = vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId);
+        var noteRule = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.AuthorNoteId);
         Assert.False(noteRule.IsEnabled);
         Assert.True(vm.ShowStatsCard);
         Assert.True(vm.ShowNoBookNotice);   // 未打开书：卡片只显示提示
@@ -93,13 +107,13 @@ public sealed class CleanupSettingsTests : IDisposable
         var reloaded = await CreateAsync();
         Assert.False(reloaded.IsPendingConfirmation);
         Assert.True(reloaded.IsMasterEnabled);
-        Assert.False(reloaded.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId).Rule.Enabled);
-        Assert.True(reloaded.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Rule.Enabled);
+        Assert.False(reloaded.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.AuthorNoteId).Rule.Enabled);
+        Assert.True(reloaded.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Rule.Enabled);
         Assert.Equal("已启用 6 / 7", reloaded.EnabledCountText);
     }
 
     [Fact]
-    public async Task 暂不启用_全部内置停用_弱提示可重新选择()
+    public async Task 暂不启用_只收起确认卡_规则列表仍保留_弱提示可重新选择()
     {
         var vm = await CreateAsync();
 
@@ -108,7 +122,8 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.True(vm.IsConfirmationSkipped);
         Assert.False(vm.ShowConfirmCard);
         Assert.True(vm.ShowSkippedHint);
-        Assert.False(vm.ShowRulesPanel);
+        Assert.True(vm.ShowRulesList);           // 规则列表与新建入口保留
+        Assert.True(vm.ShowNewRule);
         Assert.False(vm.IsMasterEnabled);
         Assert.Equal(0, vm.EnabledRuleCount);
         Assert.False(vm.Engine.HasBodyRules);
@@ -123,7 +138,6 @@ public sealed class CleanupSettingsTests : IDisposable
 
         Assert.True(vm.ShowConfirmCard);
         Assert.False(vm.ShowSkippedHint);
-        Assert.True(vm.ShowRulesPanel);
         Assert.All(vm.ConfirmItems, i => Assert.True(i.IsChecked));
         Assert.Equal("启用所选（7 条）", vm.EnableSelectedText);
 
@@ -144,7 +158,7 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.False(vm.Engine.HasBodyRules);
         Assert.False(vm.IsPendingConfirmation);
         Assert.Equal(7, vm.EnabledRuleCount);   // 规则配置保留
-        Assert.All(vm.Rules, r => Assert.True(r.Rule.Enabled));
+        Assert.All(vm.GlobalRules, r => Assert.True(r.Rule.Enabled));
 
         var reloaded = await CreateAsync();
         Assert.False(reloaded.IsMasterEnabled);
@@ -164,7 +178,7 @@ public sealed class CleanupSettingsTests : IDisposable
         await vm.EnableSelectedAsync();
         await AttachBookAsync(vm, path);
         Assert.Equal("3", vm.DeletedLinesText);
-        Assert.Equal("正文 · 整行 · 已命中 3 处", vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Meta);
+        Assert.Equal("正文 · 整行 · 已命中 3 处", vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Meta);
 
         await vm.SetMasterAsync(false);
 
@@ -172,12 +186,12 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.False(vm.ShowStatsCard);
         Assert.False(vm.ShowCandidatesCard);
         Assert.Equal("3", vm.DeletedLinesText);
-        Assert.Equal("正文 · 整行 · 已命中 3 处", vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Meta);
+        Assert.Equal("正文 · 整行 · 已命中 3 处", vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Meta);
 
         await vm.SetMasterAsync(true);
         Assert.True(vm.ShowStatsCard);
         Assert.Equal("3", vm.DeletedLinesText);
-        Assert.Equal("正文 · 整行 · 已命中 3 处", vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Meta);
+        Assert.Equal("正文 · 整行 · 已命中 3 处", vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Meta);
     }
 
     [Fact]
@@ -185,7 +199,7 @@ public sealed class CleanupSettingsTests : IDisposable
     {
         var vm = await CreateAsync();
         await vm.EnableSelectedAsync();
-        foreach (var row in vm.Rules.ToList())
+        foreach (var row in vm.GlobalRules.ToList())
             await vm.SetRuleEnabledAsync(row.Rule, false);
 
         Assert.True(vm.IsMasterEnabled);
@@ -202,7 +216,7 @@ public sealed class CleanupSettingsTests : IDisposable
     {
         var vm = await CreateAsync();
         await vm.EnableSelectedAsync();
-        var rule = vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId).Rule;
+        var rule = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.AuthorNoteId).Rule;
 
         await vm.SetRuleEnabledAsync(rule, false);
 
@@ -210,19 +224,20 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.Empty(cleaned.Notes);
         Assert.Contains("PS：求月票！", cleaned.Text);
         Assert.Equal("已启用 6 / 7", vm.EnabledCountText);
-        Assert.Equal("正文 · 整段 · 已停用", vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId).Meta);
+        Assert.Equal("正文 · 整段 · 已停用", vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.AuthorNoteId).Meta);
     }
 
     [Fact]
-    public async Task 候选水印_启用生成仅本书规则_忽略记入本书()
+    public async Task 候选水印_启用生成本书规则_忽略记入本书()
     {
         string path = WriteWatermarkBook();
         var vm = await CreateAsync();
         await vm.EnableSelectedAsync();
         await AttachBookAsync(vm, path);
+        vm.IsBookTab = true;
 
         // 内置整行水印规则会先把示例行整行删掉；停用它，让候选水印按原文统计出来
-        var watermark = vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Rule;
+        var watermark = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Rule;
         await vm.SetRuleEnabledAsync(watermark, false);
 
         Assert.Equal("水印书", vm.BookTitle);
@@ -247,7 +262,7 @@ public sealed class CleanupSettingsTests : IDisposable
         await vm.SetRuleEnabledAsync(watermark, false);
         Assert.Empty(vm.Candidates);
 
-        // 换一本没有忽略记录的书，启用候选 → 生成仅本书规则并落库
+        // 换一本没有忽略记录的书，启用候选 → 生成本书学习规则并落库（只出现在本书页签）
         string other = WriteWatermarkBook("水印书二");
         await AttachBookAsync(vm, other, "水印书二");
         var second = Assert.Single(vm.Candidates);
@@ -255,20 +270,82 @@ public sealed class CleanupSettingsTests : IDisposable
 
         Assert.Empty(vm.Candidates);
         Assert.Contains("已启用本书水印规则", _host.Toasts);
-        var learned = vm.Rules.Last();
+        var learned = vm.BookRules.Last();
         Assert.True(learned.ShowBookTag);
         Assert.False(learned.ShowBuiltinTag);
         Assert.False(learned.ShowCustomTag);
         Assert.StartsWith("本书水印 · ", learned.Name);
-        Assert.Equal(CleanupScope.Book, learned.Rule.Scope);
-        Assert.Equal(CleanupRuleKind.Learned, learned.Rule.Kind);
+        Assert.Equal(ReplacementRuleKind.Learned, learned.Rule.Kind);
         Assert.Equal("正文 · 整行 · 已命中 3 处", learned.Meta);
+        Assert.Equal("已启用 1 / 1", vm.EnabledCountText);
+
+        // 全局页签看不到本书学习规则
+        vm.IsGlobalTab = true;
+        Assert.DoesNotContain(vm.GlobalRules, r => r.Rule.Kind == ReplacementRuleKind.Learned);
+        Assert.Equal("已启用 6 / 7", vm.EnabledCountText);
 
         // 重新挂载本书：学习规则、忽略表与候选状态都持久化
         var reloaded = await CreateAsync();
         await AttachBookAsync(reloaded, other, "水印书二");
-        Assert.Contains(reloaded.Rules, r => r.Rule.Kind == CleanupRuleKind.Learned && r.Rule.Scope == CleanupScope.Book);
+        Assert.Contains(reloaded.BookRules, r => r.Rule.Kind == ReplacementRuleKind.Learned);
         Assert.Empty(reloaded.Candidates);
+    }
+
+    [Fact]
+    public async Task 全局与本书分组_新建默认归属当前页签_改适用范围移动规则()
+    {
+        string path = WriteWatermarkBook();
+        var vm = await CreateAsync();
+        await AttachBookAsync(vm, path);
+
+        // 全局页签新建：默认全部书籍，存进全局配置
+        vm.NewRuleCommand.Execute(null);
+        Assert.True(vm.Editor.IsScopeGlobal);
+        Assert.False(vm.Editor.IsScopeBook);
+        vm.Editor.Name = "全局屏蔽";
+        vm.Editor.Pattern = "全局词";
+        Assert.True(await vm.Editor.SaveAsync());
+        Assert.Contains(vm.GlobalRules, r => r.Rule.Name == "全局屏蔽" && r.ShowCustomTag && !r.ShowBookTag);
+        Assert.DoesNotContain(vm.BookRules, r => r.Rule.Name == "全局屏蔽");
+
+        // 本书页签新建：默认仅当前书，存进本书配置
+        vm.IsBookTab = true;
+        vm.NewRuleCommand.Execute(null);
+        Assert.True(vm.Editor.IsScopeBook);
+        Assert.False(vm.Editor.IsScopeGlobal);
+        vm.Editor.Name = "本书屏蔽";
+        vm.Editor.Pattern = "本书词";
+        Assert.True(await vm.Editor.SaveAsync());
+        var bookRow = vm.BookRules.First(r => r.Rule.Name == "本书屏蔽");
+        Assert.True(bookRow.ShowCustomTag);
+        Assert.True(bookRow.ShowBookTag);
+        Assert.DoesNotContain(vm.GlobalRules, r => r.Rule.Name == "本书屏蔽");
+
+        // 生效顺序：本书规则（自建）先于全局规则（内置 → 自建）；先打开总开关
+        await vm.SetMasterAsync(true);
+        var active = vm.Engine.Rules;
+        Assert.True(active.Count >= 2);
+        Assert.Equal("本书屏蔽", active[0].Name);
+        Assert.Equal("全局屏蔽", active[^1].Name);
+
+        // 把本书自建规则改回全部书籍：从本书配置移到全局配置
+        vm.Editor.Open(bookRow.Rule, inBookProfile: true);
+        vm.Editor.IsScopeGlobal = true;
+        Assert.True(await vm.Editor.SaveAsync());
+        Assert.DoesNotContain(vm.BookRules, r => r.Rule.Name == "本书屏蔽");
+        Assert.Contains(vm.GlobalRules, r => r.Rule.Name == "本书屏蔽");
+
+        // 持久化分家：新 Store 重载后全局规则在全局页签，本书无规则
+        var reloaded = await CreateAsync();
+        await AttachBookAsync(reloaded, path);
+        Assert.Contains(reloaded.GlobalRules, r => r.Rule.Name == "全局屏蔽");
+        Assert.Contains(reloaded.GlobalRules, r => r.Rule.Name == "本书屏蔽");
+        Assert.Empty(reloaded.BookRules);
+        // 未打开书时「仅当前书」不可选
+        var fresh = await CreateAsync();
+        fresh.NewRuleCommand.Execute(null);
+        Assert.False(fresh.Editor.IsBookScopeEnabled);
+        Assert.False(fresh.Editor.CanSelectBookScope);
     }
 
     [Fact]
@@ -276,7 +353,7 @@ public sealed class CleanupSettingsTests : IDisposable
     {
         var vm = await CreateAsync();
         var editor = vm.Editor;
-        editor.OpenNew();
+        editor.OpenNew(preferBookScope: false);
         Assert.True(editor.IsOpen);
         Assert.True(vm.IsOpenEditor);
         Assert.False(vm.IsListOpen);
@@ -287,6 +364,7 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.False(editor.CanDelete);
         Assert.True(editor.CanEditTarget);
         Assert.True(editor.CanEditScope);
+        Assert.False(editor.IsBookScopeEnabled);   // 未打开书不能选仅当前书
         Assert.False(editor.CanSave);   // 名称与正则都为空
 
         editor.Name = "屏蔽首发站";
@@ -305,10 +383,10 @@ public sealed class CleanupSettingsTests : IDisposable
 
         // 测试区：匹配成功
         Assert.False(editor.ShowPreview);
-        Assert.Equal(CleanupRuleEditorViewModel.EmptyExampleHint, editor.TestStatusText);
+        Assert.Equal(ReplacementRuleEditorViewModel.EmptyExampleHint, editor.TestStatusText);
         editor.Example = "本书由某某首发";
         editor.RunTestNow();
-        Assert.Equal(CleanupTestState.Ok, editor.TestState);
+        Assert.Equal(RuleTestState.Ok, editor.TestState);
         Assert.Equal("匹配 1 处", editor.TestStatusText);
         Assert.True(editor.ShowPreview);
         Assert.DoesNotContain("首发", editor.Preview);
@@ -316,12 +394,12 @@ public sealed class CleanupSettingsTests : IDisposable
         // 示例清空：测试区复位，预览隐藏
         editor.Example = string.Empty;
         Assert.False(editor.ShowPreview);
-        Assert.Equal(CleanupRuleEditorViewModel.EmptyExampleHint, editor.TestStatusText);
+        Assert.Equal(ReplacementRuleEditorViewModel.EmptyExampleHint, editor.TestStatusText);
 
         // 无匹配
         editor.Example = "这句话里没有那个词";
         editor.RunTestNow();
-        Assert.Equal(CleanupTestState.Info, editor.TestState);
+        Assert.Equal(RuleTestState.Info, editor.TestState);
         Assert.Equal("没有匹配", editor.TestStatusText);
         Assert.True(editor.ShowPreview);
         Assert.Equal("这句话里没有那个词", editor.Preview);
@@ -330,7 +408,7 @@ public sealed class CleanupSettingsTests : IDisposable
         editor.Pattern = "(";
         Assert.False(editor.CanSave);
         editor.RunTestNow();
-        Assert.Equal(CleanupTestState.Error, editor.TestState);
+        Assert.Equal(RuleTestState.Error, editor.TestState);
         Assert.StartsWith("正则表达式无效", editor.TestStatusText);
         Assert.False(editor.ShowPreview);
 
@@ -343,7 +421,7 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.False(vm.IsOpenEditor);
         Assert.True(vm.IsListOpen);
         Assert.Contains("规则已保存", _host.Toasts);
-        var custom = vm.Rules.Last();
+        var custom = vm.GlobalRules.Last();
         Assert.True(custom.ShowCustomTag);
         Assert.False(custom.ShowBookTag);
         Assert.True(custom.IsEnabled);
@@ -360,7 +438,7 @@ public sealed class CleanupSettingsTests : IDisposable
 
         // 持久化：重新载入后自建规则仍在且启用
         var reloaded = await CreateAsync();
-        Assert.Contains(reloaded.Rules, r => r.Rule.Kind == CleanupRuleKind.Custom && r.Rule.Name == "屏蔽首发站" && r.Rule.Enabled);
+        Assert.Contains(reloaded.GlobalRules, r => r.Rule.Kind == ReplacementRuleKind.Custom && r.Rule.Name == "屏蔽首发站" && r.Rule.Enabled);
     }
 
     [Fact]
@@ -368,11 +446,11 @@ public sealed class CleanupSettingsTests : IDisposable
     {
         var vm = await CreateAsync();
         await vm.EnableSelectedAsync();
-        var rule = vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.TitleSuffixId).Rule;
-        var defaults = BuiltinCleanupRules.CreateDefault(rule.Id);
+        var rule = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.TitleSuffixId).Rule;
+        var defaults = BuiltinReplacementRules.CreateDefault(rule.Id);
         var editor = vm.Editor;
 
-        editor.Open(rule);
+        editor.Open(rule, inBookProfile: false);
         Assert.Equal("编辑规则", editor.EditorTitle);
         Assert.Equal("保存规则", editor.SaveButtonText);
         Assert.True(editor.IsBuiltinRule);
@@ -396,17 +474,17 @@ public sealed class CleanupSettingsTests : IDisposable
 
         _host.AcceptLastConfirm();
         Assert.False(editor.IsOpen);
-        Assert.Equal(defaults.Name, vm.Rules.First(r => r.Rule.Id == rule.Id).Name);   // 未写入
+        Assert.Equal(defaults.Name, vm.GlobalRules.First(r => r.Rule.Id == rule.Id).Name);   // 未写入
 
         // 没有修改时返回直接回到列表，不再弹确认
         int before = _host.Confirms.Count;
-        editor.Open(rule);
+        editor.Open(rule, inBookProfile: false);
         Assert.True(vm.HandleEditorBack());
         Assert.False(editor.IsOpen);
         Assert.Equal(before, _host.Confirms.Count);
 
         // 恢复此规则默认值：字段回到内置初始值（未保存）
-        editor.Open(rule);
+        editor.Open(rule, inBookProfile: false);
         editor.Name = "改过的名字";
         editor.Pattern = "改过的正则";
         editor.RestoreBuiltinDefault();
@@ -422,21 +500,20 @@ public sealed class CleanupSettingsTests : IDisposable
     public async Task 删除自建规则_确认后移除并提示_内置规则不可删除()
     {
         var vm = await CreateAsync();
-        var rule = new CleanupRule
+        var rule = new ReplacementRule
         {
             Id = "custom.test",
             Name = "临时规则",
-            Target = CleanupTarget.Body,
-            Scope = CleanupScope.Global,
-            Kind = CleanupRuleKind.Custom,
+            Target = ReplacementTarget.Body,
+            Kind = ReplacementRuleKind.Custom,
             Pattern = "广告",
             Replacement = string.Empty,
             Enabled = true,
         };
-        await vm.SaveRuleAsync(null, rule);
-        var stored = vm.Rules.First(r => r.Rule.Id == "custom.test").Rule;
+        await vm.SaveRuleAsync(null, rule, RuleScope.Global);
+        var stored = vm.GlobalRules.First(r => r.Rule.Id == "custom.test").Rule;
 
-        vm.Editor.Open(stored);
+        vm.Editor.Open(stored, inBookProfile: false);
         Assert.True(vm.Editor.CanDelete);
         vm.Editor.RequestDelete();
 
@@ -450,14 +527,14 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.True(await _host.WaitUntilAsync(async () =>
         {
             await Task.Delay(15);
-            return vm.Rules.All(r => r.Rule.Id != "custom.test");
+            return vm.GlobalRules.All(r => r.Rule.Id != "custom.test");
         }));
         Assert.Contains("规则已删除", _host.Toasts);
         Assert.DoesNotContain(vm.CleanChapter("这里有广告内容").Text, "广告");
 
         // 内置规则没有删除入口
-        var builtin = vm.Rules.First(r => r.Rule.Kind == CleanupRuleKind.Builtin).Rule;
-        vm.Editor.Open(builtin);
+        var builtin = vm.GlobalRules.First(r => r.Rule.Kind == ReplacementRuleKind.Builtin).Rule;
+        vm.Editor.Open(builtin, inBookProfile: false);
         Assert.False(vm.Editor.CanDelete);
         vm.Editor.RequestDelete();
         Assert.Single(_host.Confirms);
@@ -469,26 +546,25 @@ public sealed class CleanupSettingsTests : IDisposable
     {
         var vm = await CreateAsync();
         await vm.EnableSelectedAsync();
-        var watermark = vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Rule;
-        var defaults = BuiltinCleanupRules.CreateDefault(watermark.Id);
+        var watermark = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Rule;
+        var defaults = BuiltinReplacementRules.CreateDefault(watermark.Id);
 
-        // 改坏内置规则并停用另一条，再建一条自建规则
-        vm.Editor.Open(watermark);
+        // 改坏内置规则并停用另一条，再建一条全局自建规则
+        vm.Editor.Open(watermark, inBookProfile: false);
         vm.Editor.Name = "我的水印规则";
         await vm.Editor.SaveAsync();
-        var nav = vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.NavigationId).Rule;
+        var nav = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.NavigationId).Rule;
         await vm.SetRuleEnabledAsync(nav, false);
-        await vm.SaveRuleAsync(null, new CleanupRule
+        await vm.SaveRuleAsync(null, new ReplacementRule
         {
             Id = "custom.keep",
             Name = "保留的自建",
-            Target = CleanupTarget.Body,
-            Scope = CleanupScope.Global,
-            Kind = CleanupRuleKind.Custom,
+            Target = ReplacementTarget.Body,
+            Kind = ReplacementRuleKind.Custom,
             Pattern = "广告",
             Replacement = string.Empty,
             Enabled = true,
-        });
+        }, RuleScope.Global);
 
         vm.RequestResetBuiltins();
         var confirm = Assert.Single(_host.Confirms);
@@ -499,71 +575,156 @@ public sealed class CleanupSettingsTests : IDisposable
         Assert.True(await _host.WaitUntilAsync(async () =>
         {
             await Task.Delay(15);
-            return vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Name == defaults.Name;
+            return vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Name == defaults.Name;
         }));
         Assert.Contains("内置规则已恢复默认", _host.Toasts);
-        Assert.Equal(defaults.Pattern, vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Rule.Pattern);
-        Assert.True(vm.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.NavigationId).Rule.Enabled);
-        Assert.Contains(vm.Rules, r => r.Rule.Id == "custom.keep");
+        Assert.Equal(defaults.Pattern, vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Rule.Pattern);
+        Assert.True(vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.NavigationId).Rule.Enabled);
+        Assert.Contains(vm.GlobalRules, r => r.Rule.Id == "custom.keep");
         Assert.True(vm.IsMasterEnabled);
         Assert.False(vm.IsPendingConfirmation);
     }
 
     [Fact]
-    public async Task 设置页_净化入口与三级编辑返回_Esc与返回条分级()
+    public async Task 旧版净化配置迁移_全局与仅本书自建规则拆分到对应页签()
+    {
+        // 旧版 cleanup.global：7 条内置（作者话为修订 3 默认正则、水印启用）+ 一条全局自建 + 一条绑定书 1 的仅本书自建
+        string legacyGlobal =
+            "{\"Confirmation\":\"Confirmed\",\"MasterEnabled\":true,\"BuiltinRevision\":3,\"Rules\":["
+            + "{\"Id\":\"builtin.watermark\",\"Name\":\"站点水印 / 广告整行\",\"Target\":\"Body\",\"Scope\":\"Global\",\"Kind\":\"Builtin\",\"Pattern\":\"x\",\"Replacement\":\"\",\"Enabled\":true,\"BookId\":0},"
+            + "{\"Id\":\"builtin.author-note\",\"Name\":\"作者话折叠\",\"Target\":\"Body\",\"Scope\":\"Global\",\"Kind\":\"Builtin\",\"Pattern\":" + System.Text.Json.JsonSerializer.Serialize(BuiltinReplacementRules.Revision3AuthorNotePattern) + ",\"Replacement\":\"\",\"Enabled\":true,\"BookId\":0},"
+            + "{\"Id\":\"custom.global\",\"Name\":\"旧全局自建\",\"Target\":\"Body\",\"Scope\":\"Global\",\"Kind\":\"Custom\",\"Pattern\":\"全局广告\",\"Replacement\":\"\",\"Enabled\":true,\"BookId\":0},"
+            + "{\"Id\":\"custom.book1\",\"Name\":\"旧仅本书自建\",\"Target\":\"Body\",\"Scope\":\"Book\",\"Kind\":\"Custom\",\"Pattern\":\"本书广告\",\"Replacement\":\"\",\"Enabled\":true,\"BookId\":1}"
+            + "]}";
+        string legacyBook1 =
+            "{\"Rules\":[{\"Id\":\"learned.1.abc\",\"Name\":\"本书水印 · 旧\",\"Target\":\"Body\",\"Scope\":\"Book\",\"Kind\":\"Learned\",\"Pattern\":\"^旧水印$\",\"Replacement\":\"\",\"Enabled\":true,\"BookId\":1}],\"Ignored\":[\"忽略键\"]}";
+        var store = _host.CreateStore();
+        await store.SaveAsync("cleanup.global", legacyGlobal);
+        await store.SaveAsync("cleanup.master", "1");
+        await store.SaveAsync("cleanup.book.1", legacyBook1);
+
+        var vm = await CreateAsync(store);
+
+        // 全局：内置水印保留启用、修订 3 作者话升级到新默认（含请假条 / 卷后语）、全局自建迁入、仅本书自建不留在全局
+        Assert.False(vm.IsPendingConfirmation);
+        Assert.True(vm.IsMasterEnabled);
+        Assert.Contains(vm.GlobalRules, r => r.Rule.Id == BuiltinReplacementRules.WatermarkId && r.Rule.Enabled);
+        Assert.Contains(vm.GlobalRules, r => r.Name == "旧全局自建" && r.ShowCustomTag);
+        Assert.DoesNotContain(vm.GlobalRules, r => r.Name == "旧仅本书自建");
+        var note = vm.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.AuthorNoteId).Rule;
+        Assert.Equal(BuiltinReplacementRules.DefaultAuthorNotePattern, note.Pattern);
+        var cleanedNote = vm.CleanChapter("正文。\n卷后语：感谢大家支持。");
+        Assert.Single(cleanedNote.Notes);
+
+        // 本书 1：学习规则 + 忽略表 + 旧全局里绑定本书的自建规则一起迁入本书配置
+        string path = WriteWatermarkBook("迁移书");
+        var (ctx, bookId, _) = await _host.Library.OpenBookAsync(path);
+        // 旧配置按书 id=1 绑定：直接调用迁移方法验证绑定书 1 的自建规则被收入（AttachBook 用真实 bookId）
+        ReplacementLegacyMigration.LoadGlobal(legacyGlobal, out var bookCustoms);
+        Assert.True(bookCustoms.TryGetValue(bookId, out var bookCustomRules));
+        Assert.Single(bookCustomRules!);
+        Assert.Equal("旧仅本书自建", bookCustomRules![0].Name);
+
+        await vm.AttachBookAsync(bookId, ctx, "迁移书");
+        if (vm.PendingScan is { } scan) await scan;
+
+        // 本书配置：旧 cleanup.book.{id} 的学习规则 + 旧全局里绑定本书的自建规则 + 忽略表
+        Assert.Equal(2, vm.BookRules.Count);
+        Assert.Contains(vm.BookRules, r => r.Rule.Kind == ReplacementRuleKind.Learned && r.Name == "本书水印 · 旧" && r.ShowBookTag);
+        Assert.Contains(vm.BookRules, r => r.Rule.Kind == ReplacementRuleKind.Custom && r.Name == "旧仅本书自建" && r.ShowCustomTag && r.ShowBookTag);
+        Assert.Contains("忽略键", vm.BookProfile.Ignored);
+        // 未打开的书不会错挂绑定到这本书的旧仅本书规则
+        ReplacementLegacyMigration.LoadGlobal(legacyGlobal, out var bookCustoms2);
+        Assert.All(bookCustoms2.Keys, k => Assert.Equal(bookId, k));
+
+        // 直接验证旧书配置迁移：学习规则 + 忽略表
+        var legacyProfile = ReplacementLegacyMigration.LoadBook(legacyBook1, bookCustomRules);
+        Assert.Contains(legacyProfile.Rules, r => r.Kind == ReplacementRuleKind.Learned && r.Name == "本书水印 · 旧");
+        Assert.Contains(legacyProfile.Rules, r => r.Kind == ReplacementRuleKind.Custom && r.Name == "旧仅本书自建");
+        Assert.Contains("忽略键", legacyProfile.Ignored);
+
+        // 迁移结果写回新键，后续不再读旧键
+        Assert.NotNull(await store.GetSettingAsync<string>("replace.global"));
+        Assert.Equal("1", await store.GetSettingAsync<string>("replace.master"));
+        Assert.NotNull(await store.GetSettingAsync<string>($"replace.book.{bookId}"));
+    }
+
+    [Fact]
+    public async Task 设置页_两个入口与三级编辑返回_Esc与返回条分级()
     {
         var settings = await _host.CreateSettingsAsync();
         Assert.True(settings.IsHomeOpen);
-        Assert.True(settings.Cleanup.IsPendingConfirmation);
+        Assert.True(settings.Replacement.IsPendingConfirmation);
+        Assert.Equal(5, settings.Toc.GlobalRules.Count);
 
-        settings.OpenCleanupCommand.Execute(null);
-        Assert.True(settings.IsCleanupOpen);
+        // 目录规则面板导航
+        settings.OpenTocCommand.Execute(null);
+        Assert.True(settings.IsTocOpen);
         Assert.False(settings.IsHomeOpen);
-        Assert.False(settings.IsCleanupEditorOpen);
+        settings.Toc.NewRuleCommand.Execute(null);
+        Assert.True(settings.IsTocEditorOpen);
+        settings.Toc.Editor.Name = "草稿";
+        Assert.True(settings.HandleEscape());
+        var tocConfirm = Assert.Single(_host.Confirms);
+        Assert.Equal("放弃未保存的修改？", tocConfirm.Title);
+        Assert.Equal("放弃未保存的修改？", tocConfirm.Title);
+        _host.AcceptLastConfirm();
+        Assert.False(settings.Toc.IsOpenEditor);
+        Assert.True(settings.IsTocOpen);
+        Assert.False(settings.HandleEscape());
+        settings.BackToHomeCommand.Execute(null);
+        Assert.True(settings.IsHomeOpen);
+
+        // 替换净化面板导航
+        settings.OpenReplacementCommand.Execute(null);
+        Assert.True(settings.IsReplacementOpen);
+        Assert.False(settings.IsHomeOpen);
+        Assert.False(settings.IsReplacementEditorOpen);
 
         // 进入规则编辑（三级视图）
-        settings.Cleanup.NewRuleCommand.Execute(null);
-        Assert.True(settings.Cleanup.IsOpenEditor);
-        Assert.True(settings.IsCleanupEditorOpen);
-        Assert.False(settings.Cleanup.IsListOpen);
+        settings.Replacement.NewRuleCommand.Execute(null);
+        Assert.True(settings.Replacement.IsOpenEditor);
+        Assert.True(settings.IsReplacementEditorOpen);
+        Assert.False(settings.Replacement.IsListOpen);
 
         // 有未保存修改：Esc 只弹确认框，不退出
-        settings.Cleanup.Editor.Name = "草稿";
+        settings.Replacement.Editor.Name = "草稿";
         Assert.True(settings.HandleEscape());
-        var confirm = Assert.Single(_host.Confirms);
+        var confirm = _host.Confirms[^1];
         Assert.Equal("放弃未保存的修改？", confirm.Title);
-        Assert.True(settings.IsCleanupEditorOpen);
+        Assert.True(settings.IsReplacementEditorOpen);
 
         _host.AcceptLastConfirm();
-        Assert.False(settings.Cleanup.IsOpenEditor);
-        Assert.True(settings.IsCleanupOpen);
-        Assert.False(settings.IsCleanupEditorOpen);
-        Assert.True(settings.Cleanup.IsListOpen);
+        Assert.False(settings.Replacement.IsOpenEditor);
+        Assert.True(settings.IsReplacementOpen);
+        Assert.False(settings.IsReplacementEditorOpen);
+        Assert.True(settings.Replacement.IsListOpen);
 
         // 列表态 Esc 交还外层关闭二级面板
         Assert.False(settings.HandleEscape());
 
         // 返回条：编辑态先回列表，列表态回设置首页
-        settings.Cleanup.NewRuleCommand.Execute(null);
+        settings.Replacement.NewRuleCommand.Execute(null);
         settings.BackToHomeCommand.Execute(null);
-        Assert.False(settings.Cleanup.IsOpenEditor);   // 无修改直接关闭编辑
-        Assert.True(settings.IsCleanupOpen);
+        Assert.False(settings.Replacement.IsOpenEditor);   // 无修改直接关闭编辑
+        Assert.True(settings.IsReplacementOpen);
         settings.BackToHomeCommand.Execute(null);
         Assert.True(settings.IsHomeOpen);
-        Assert.False(settings.IsCleanupOpen);
+        Assert.False(settings.IsReplacementOpen);
 
         // 切到其他设置页：编辑区自动收起，不弹确认框
-        settings.OpenCleanupCommand.Execute(null);
-        settings.Cleanup.NewRuleCommand.Execute(null);
-        settings.Cleanup.Editor.Name = "草稿";
+        int confirmsBeforeClose = _host.Confirms.Count;
+        settings.OpenReplacementCommand.Execute(null);
+        settings.Replacement.NewRuleCommand.Execute(null);
+        settings.Replacement.Editor.Name = "草稿";
         settings.CloseSubPage();
         Assert.True(settings.IsHomeOpen);
-        Assert.False(settings.Cleanup.IsOpenEditor);
-        Assert.Single(_host.Confirms);
+        Assert.False(settings.Replacement.IsOpenEditor);
+        Assert.Equal(confirmsBeforeClose, _host.Confirms.Count);   // 切页直接收起编辑区，不再弹确认框
 
         // 确认内置规则后入口不再「待确认」
-        await settings.Cleanup.SkipConfirmationAsync();
-        Assert.False(settings.Cleanup.IsPendingConfirmation);
-        Assert.True(settings.Cleanup.ShowSkippedHint);
+        await settings.Replacement.SkipConfirmationAsync();
+        Assert.False(settings.Replacement.IsPendingConfirmation);
+        Assert.True(settings.Replacement.ShowSkippedHint);
     }
 }

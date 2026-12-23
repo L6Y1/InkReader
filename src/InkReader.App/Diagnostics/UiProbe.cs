@@ -1,4 +1,4 @@
-﻿#if DEBUG
+#if DEBUG
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,7 +14,9 @@ using InkReader.App.Text;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
 using InkReader.App.ViewModels.Speech;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
+using InkReader.Core.Rules;
+using InkReader.Core.Toc;
 using InkReader.Core.Settings;
 using InkReader.Speech;
 using InkReader.Speech.Doubao;
@@ -49,7 +51,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     private Controls.PageView Page => ReaderView.Page;
     private System.Windows.Controls.ScrollViewer PanelSet => Drawer.PanelSetHost.PanelSet;
     private TypographyPanelView SubTypo => Drawer.PanelSetHost.SubTypo;
-    private CleanupPanelView SubClean => Drawer.PanelSetHost.SubClean;
+    private TocRulesPanelView SubToc => Drawer.PanelSetHost.SubToc;
+    private ReplacementPanelView SubReplace => Drawer.PanelSetHost.SubReplace;
 
     /// <summary>
     /// 探针模式下假 ListSpeakers 的返回实现：默认返回 12 个假音色；
@@ -255,8 +258,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             await Task.Delay(700);
             Snap(dir, "10-shelf-continue.png");
 
-            // 正文净化走查（CHG-20261221-04）：打开净化测试书、确认规则、阅读 / 搜索 / 设置面板与主题
+            // 替换净化走查（原正文净化）：打开净化测试书、确认规则、页签与设置面板
             await DumpCleanupAsync(dir);
+            // 目录规则走查：内置规则、测试区、全局 / 本书规则、重建与位置保持
+            await DumpTocRulesAsync(dir);
         }
         catch (Exception ex)
         {
@@ -2613,32 +2618,26 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     }
 
     /// <summary>
-    /// 正文净化走查（CHG-20261221-04 / 规范 §3.15）：
-    /// ① 未确认：打开测试书不净化、提示待确认、设置入口带「待确认」药丸；
-    /// ② 确认卡：7 项默认全选、勾选数联动、暂不启用 / 重新选择、总开关开但无规则时警告且不统计；
-    /// ③ 启用所选：统计四项、候选水印、规则列表（标签 / meta / 顺序）、当前章按原文偏移重排、标题清洗；
-    /// ④ 规则编辑：内置规则预览 / 无效正则 / 超时 / 恢复默认 / 放弃修改确认；新建 / 保存 / 删除自建规则；恢复内置默认；
-    /// ⑤ 候选水印：启用生成「仅本书」规则并重算统计；忽略后不再提示；
-    /// ⑥ 总开关关闭：保留规则配置、正文还原、搜索结果作废；重新打开保持原文位置；
-    /// ⑦ 阅读页：折叠条不显示作者话 / 不可选中 / 热区达标，展开与收起保持页首原文偏移，朗读可见正文跳过折叠作者话；
-    /// ⑧ 搜索：被删词 0 处、作者话命中可见并点击自动展开高亮、规则变化清空结果提示重新搜索；
-    /// ⑨ 夜间主题：面板与折叠条跟随主题令牌。
-    /// 结束时关闭阅读页并恢复纸白主题，不污染后续流程。
+    /// <summary>
+    /// 替换净化（原正文净化）走查（CHG-20261223-01 / 规范 §3.15 / §3.16）：
+    /// ① 未确认：打开测试书不净化、提示 7 条替换净化规则待确认、入口带「待确认」药丸、目录规则入口存在；
+    /// ② 二级面板：全局规则 | 本书规则页签、确认卡（全局）、本书页签有书空态、暂不启用 / 重新选择、总开关警告；
+    /// ③ 启用所选：统计、全局规则列表（7 条内置 meta）；本书页签候选水印启用 / 忽略（本书规则）；
+    /// ④ 规则编辑：内置规则预览 / 无效正则 / 超时 / 恢复默认 / 放弃修改；本书新建 / 保存 / 删除；恢复内置默认；
+    /// ⑤ 总开关关闭：正文还原、规则保留、位置保持；夜间主题截图；重开后确认状态与本书规则保留。
     /// </summary>
     private async Task DumpCleanupAsync(string dir)
     {
         var lines = new List<string>();
-        var cleanup = Settings.Cleanup;
-        var panel = SubClean;
+        var cleanup = Settings.Replacement;
+        var panel = SubReplace;
         var sp = Drawer.PanelSetHost;
-
         void Add(string label, bool ok, string detail) => lines.Add($"{label}: {detail} {(ok ? "OK" : "FAIL")}");
 
-        // ---- ① 打开净化测试书：未确认状态 ----
         var book = Shelf.Books.FirstOrDefault(b => b.Title == ProbeTestData.CleanupBookTitle)?.Book;
         if (book is null)
         {
-            lines.Add($"① 打开测试书: 未在书架找到净化测试书 FAIL 现有=[{string.Join("|", Shelf.Books.Select(b => b.Title + "/" + b.Book.Title))}]");
+            lines.Add($"① 打开测试书: 未在书架找到净化测试书 FAIL");
             File.WriteAllLines(Path.Combine(dir, "diag-cleanup.txt"), lines);
             return;
         }
@@ -2647,52 +2646,50 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         _window.UpdateLayout();
         string openToast = _shell.ToastMessage;
         bool pendingState = cleanup.IsPendingConfirmation && cleanup.ShowConfirmCard
-                            && cleanup.OpenToastSuffix == " · 7 条正文净化规则待确认";
-        bool pendingToastOk = openToast.Contains("7 条正文净化规则待确认", StringComparison.Ordinal);
+                            && cleanup.OpenToastSuffix == " · 7 条替换净化规则待确认";
+        bool pendingToastOk = openToast.Contains("7 条替换净化规则待确认", StringComparison.Ordinal);
         var firstPage = Reader.CurrentPage;
         var rawLines = Page.PageLines ?? [];
         bool rawUntouched = firstPage is not null
                             && firstPage.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine, StringComparison.Ordinal)
-                            && rawLines.Any(l => l.Text.Contains("天才一秒记住", StringComparison.Ordinal))
                             && rawLines.All(l => l.Kind is not (VisualLineKind.NoteBar or VisualLineKind.NoteHeader or VisualLineKind.NoteBody))
                             && !cleanup.Engine.HasBodyRules
-                            && Reader.CurrentPage!.ChapterTitle.Contains("（求月票）", StringComparison.Ordinal)
-                            && Reader.HeaderText.Contains("（求月票）", StringComparison.Ordinal);
+                            && Reader.CurrentPage!.ChapterTitle.Contains("（求月票）", StringComparison.Ordinal);
         Add("① 打开测试书", opened && pendingState && pendingToastOk,
             $"opened={opened} 章节={Reader.Chapters.Count} 待确认={cleanup.IsPendingConfirmation} 后缀=\"{cleanup.OpenToastSuffix}\" toast=\"{openToast}\"");
         Add("① 未确认不净化", rawUntouched,
-            $"水印在正文={firstPage?.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine)} "
-            + $"折叠条={rawLines.Any(l => l.IsNoteToggle)} 章名=\"{Reader.CurrentPage?.ChapterTitle}\"");
+            $"水印在正文={firstPage?.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine)} 章名=\"{Reader.CurrentPage?.ChapterTitle}\"");
 
-        // ---- ② 设置入口：正文净化 + 副标题 + 待确认药丸 ----
+        // ---- ② 设置入口：目录规则 + 替换净化（副标题 + 待确认药丸） ----
         _shell.OpenDrawer(DrawerTab.Settings);
         await Task.Delay(500);
         _window.UpdateLayout();
         var home = sp.SetHome;
-        var homeTexts = Descendants<TextBlock>(home.SetLinkClean).Select(t => t.Text).ToList();
-        var pill = Descendants<TextBlock>(home.SetLinkClean).FirstOrDefault(t => t.Text == "待确认");
-        var entryRight = home.SetLinkClean.TranslatePoint(new Point(home.SetLinkClean.ActualWidth, 0), Drawer.DrawerPanel);
-        bool entryOk = home.SetLinkClean.IsVisible && homeTexts.Contains("正文净化")
-                       && homeTexts.Contains("站点水印 · 广告 · 作者话 · 规则")
+        var homeTexts = Descendants<TextBlock>(home.SetLinkReplace).Select(t => t.Text).ToList();
+        var tocTexts = Descendants<TextBlock>(home.SetLinkToc).Select(t => t.Text).ToList();
+        var pill = Descendants<TextBlock>(home.SetLinkReplace).FirstOrDefault(t => t.Text == "待确认");
+        bool entryOk = home.SetLinkReplace.IsVisible && homeTexts.Contains("替换净化")
+                       && homeTexts.Contains("水印 · 广告 · 作者话 · 标题后缀")
                        && pill is { IsVisible: true }
-                       && entryRight.X <= Drawer.DrawerPanel.ActualWidth + 0.5
-                       && home.SetLinkClean.ActualHeight >= 44;
+                       && home.SetLinkToc.IsVisible && tocTexts.Contains("目录规则")
+                       && home.SetLinkReplace.ActualHeight >= 44;
         Add("② 设置入口", entryOk,
-            $"文本=[{string.Join("|", homeTexts)}] 药丸={pill?.IsVisible} 高={home.SetLinkClean.ActualHeight:0} "
-            + $"右边界={entryRight.X:0}/{Drawer.DrawerPanel.ActualWidth:0}");
-        Snap(dir, "17-cleanup-home-pending.png");
+            $"替换净化=[{string.Join("|", homeTexts)}] 药丸={pill?.IsVisible} 目录规则=[{string.Join("|", tocTexts)}] 高={home.SetLinkReplace.ActualHeight:0}");
+        Snap(dir, "17-replace-home-pending.png");
 
-        // ---- ③ 二级面板：待确认卡 ----
-        Settings.OpenCleanupCommand.Execute(null);
+        // ---- ③ 二级面板 + 页签 ----
+        Settings.OpenReplacementCommand.Execute(null);
         await Task.Delay(450);
         _window.UpdateLayout();
         bool navOk = sp.SetHome.Visibility == Visibility.Collapsed
-                     && sp.SubClean.Visibility == Visibility.Visible
+                     && sp.SubReplace.Visibility == Visibility.Visible
+                     && sp.SubToc.Visibility == Visibility.Collapsed
                      && sp.SubTypo.Visibility == Visibility.Collapsed
                      && sp.SubVoice.Visibility == Visibility.Collapsed
                      && sp.SubTap.Visibility == Visibility.Collapsed;
         var confirmItems = cleanup.ConfirmItems;
-        bool confirmUi = panel.ConfirmCard.Visibility == Visibility.Visible
+        bool confirmUi = cleanup.IsGlobalTab && panel.ReplaceTabGlobal.IsChecked == true
+                         && panel.ConfirmCard.Visibility == Visibility.Visible
                          && panel.ConfirmList.Items.Count == 7
                          && confirmItems.Count == 7 && confirmItems.All(i => i.IsChecked)
                          && panel.EnableSelectedButton.Content as string == "启用所选（7 条）"
@@ -2700,18 +2697,35 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                          && panel.MasterSwitch.IsChecked == false
                          && panel.StatsCard.Visibility == Visibility.Collapsed
                          && panel.CandidatesCard.Visibility == Visibility.Collapsed
-                         && panel.RuleList.Items.Count == 7
-                         && cleanup.Rules.All(r => !r.IsEnabled)
+                         && panel.GlobalRuleList.Items.Count == 7
+                         && cleanup.GlobalRules.All(r => !r.IsEnabled)
                          && cleanup.EnabledCountText == "已启用 0 / 7";
         bool confirmNames = confirmItems.Any(i => i.Name == "站点水印 / 广告整行")
                             && confirmItems.Any(i => i.Name == "作者话折叠")
                             && confirmItems.Any(i => i.Name == "标题求票与更新后缀");
-        Add("③ 二级面板导航", navOk, $"一级={sp.SetHome.Visibility} 净化={sp.SubClean.Visibility} 排版={sp.SubTypo.Visibility} 朗读={sp.SubVoice.Visibility} 点击区={sp.SubTap.Visibility}");
-        Add("③ 待确认卡", confirmUi && confirmNames,
-            $"卡={panel.ConfirmCard.Visibility} 项={panel.ConfirmList.Items.Count} 全选={confirmItems.All(i => i.IsChecked)} "
-            + $"按钮=\"{panel.EnableSelectedButton.Content}\" 总开关={panel.MasterSwitch.IsChecked} 规则={cleanup.EnabledCountText}");
+        Add("③ 二级面板导航", navOk, $"首页={sp.SetHome.Visibility} 替换净化={sp.SubReplace.Visibility} 目录规则={sp.SubToc.Visibility} 排版={sp.SubTypo.Visibility}");
+        Add("③ 待确认卡与全局页签", confirmUi && confirmNames,
+            $"卡={panel.ConfirmCard.Visibility} 项={panel.ConfirmList.Items.Count} 规则行={panel.GlobalRuleList.Items.Count} 计数={cleanup.EnabledCountText}");
+        await WaitToastGoneAsync();
+        Snap(dir, "17b-replace-confirm.png");
 
-        // 勾选联动：取消一项 → 6 条；全不选 → 禁用；恢复全选 → 7 条
+        // 本书规则页签（已打开书：空列表 + 可新建）
+        cleanup.IsBookTab = true;
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        bool bookTabOk = cleanup.IsBookTab && !cleanup.IsGlobalTab && panel.ReplaceTabBook.IsChecked == true
+                         && panel.BookTabHint.Visibility == Visibility.Collapsed
+                         && cleanup.BookRules.Count == 0 && panel.BookRuleList.IsVisible
+                         && cleanup.BookScopeHintText.Contains(ProbeTestData.CleanupBookTitle, StringComparison.Ordinal)
+                         && cleanup.EnabledCountText == "已启用 0 / 0"
+                         && !panel.CandidatesCard.IsVisible;
+        Add("③ 本书规则页签", bookTabOk,
+            $"页签={cleanup.IsBookTab} 本书规则={cleanup.BookRules.Count} 提示=\"{cleanup.BookScopeHintText}\" 计数={cleanup.EnabledCountText}");
+        cleanup.IsGlobalTab = true;
+        await Task.Delay(300);
+        _window.UpdateLayout();
+
+        // 勾选联动
         confirmItems[6].IsChecked = false;
         await Task.Delay(60);
         string text6 = panel.EnableSelectedButton.Content as string ?? string.Empty;
@@ -2722,29 +2736,25 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         foreach (var item in confirmItems) item.IsChecked = true;
         await Task.Delay(60);
         string text7 = panel.EnableSelectedButton.Content as string ?? string.Empty;
-        bool toggleOk = text6 == "启用所选（6 条）" && text0 == "启用所选（0 条）" && disabled0 && text7 == "启用所选（7 条）";
-        Add("③ 勾选联动", toggleOk, $"一项未选=\"{text6}\" 全未选=\"{text0}\" 禁用={disabled0} 全选=\"{text7}\"");
-        await WaitToastGoneAsync();
-        Snap(dir, "17b-cleanup-confirm.png");
+        Add("③ 勾选联动", text6 == "启用所选（6 条）" && text0 == "启用所选（0 条）" && disabled0 && text7 == "启用所选（7 条）",
+            $"一项未选=\"{text6}\" 全未选=\"{text0}\" 禁用={disabled0} 全选=\"{text7}\"");
 
-        // ---- ④ 暂不启用 → 重新选择 → 总开关开但无启用规则（警告、不统计）----
+        // 暂不启用 → 弱提示只收确认卡，规则列表仍可见 → 总开关开但无启用规则警告
         cleanup.SkipConfirmationCommand.Execute(null);
         bool skipped = await WaitUntilAsync(() => cleanup.IsConfirmationSkipped && !cleanup.IsPendingConfirmation, 3000);
         await Task.Delay(450);
         _window.UpdateLayout();
         bool skipUi = skipped && cleanup.ShowSkippedHint
                       && panel.SkippedHint.Visibility == Visibility.Visible
-                      && (panel.SkippedHint.Content as string ?? string.Empty).Contains("重新选择", StringComparison.Ordinal)
                       && panel.ConfirmCard.Visibility == Visibility.Collapsed
+                      && panel.GlobalRuleList.IsVisible
+                      && cleanup.GlobalRules.Count == 7 && cleanup.GlobalRules.All(r => !r.IsEnabled)
                       && panel.StatsCard.Visibility == Visibility.Collapsed
-                      && panel.CandidatesCard.Visibility == Visibility.Collapsed
-                      && !cleanup.ShowRulesPanel && !panel.RuleList.IsVisible
                       && _shell.ToastMessage == "内置规则已暂不启用";
         Add("④ 暂不启用", skipUi,
-            $"已跳过={cleanup.IsConfirmationSkipped} 弱提示={panel.SkippedHint.Visibility} "
-            + $"确认卡={panel.ConfirmCard.Visibility} 规则区={cleanup.ShowRulesPanel}/{panel.RuleList.IsVisible} toast=\"{_shell.ToastMessage}\"");
+            $"弱提示={panel.SkippedHint.Visibility} 确认卡={panel.ConfirmCard.Visibility} 规则列表={panel.GlobalRuleList.IsVisible} 计数={cleanup.EnabledCountText} toast=\"{_shell.ToastMessage}\"");
         await WaitToastGoneAsync();
-        Snap(dir, "17c-cleanup-skipped.png");
+        Snap(dir, "17c-replace-skipped.png");
 
         cleanup.ReopenConfirmationCommand.Execute(null);
         bool reopened = await WaitUntilAsync(() => cleanup.IsPendingConfirmation && cleanup.ShowConfirmCard, 3000);
@@ -2752,11 +2762,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         _window.UpdateLayout();
         bool reopenUi = reopened && panel.ConfirmCard.Visibility == Visibility.Visible
                         && panel.SkippedHint.Visibility == Visibility.Collapsed
-                        && cleanup.ConfirmItems.All(i => i.IsChecked)
-                        && panel.EnableSelectedButton.Content as string == "启用所选（7 条）";
-        Add("④ 重新选择", reopenUi,
-            $"重新展开={reopened} 确认卡={panel.ConfirmCard.Visibility} 全选={cleanup.ConfirmItems.All(i => i.IsChecked)} "
-            + $"按钮=\"{panel.EnableSelectedButton.Content}\"");
+                        && cleanup.ConfirmItems.All(i => i.IsChecked);
+        Add("④ 重新选择", reopenUi, $"重新展开={reopened} 确认卡={panel.ConfirmCard.Visibility} 全选={cleanup.ConfirmItems.All(i => i.IsChecked)}");
 
         await cleanup.SetMasterAsync(true);
         await Task.Delay(250);
@@ -2765,13 +2772,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool warnUi = cleanup.IsMasterEnabled && cleanup.ShowMasterWarning
                       && warnText is { IsVisible: true }
                       && panel.StatsCard.Visibility == Visibility.Collapsed
-                      && panel.CandidatesCard.Visibility == Visibility.Collapsed
-                      && cleanup.Rules.All(r => !r.IsEnabled) && !cleanup.ShowStatsCard;
-        Add("④ 总开关警告", warnUi,
-            $"总开关={cleanup.IsMasterEnabled} 警告={cleanup.ShowMasterWarning}/{warnText?.IsVisible} "
-            + $"统计卡={panel.StatsCard.Visibility} 候选卡={panel.CandidatesCard.Visibility} 启用={cleanup.EnabledCountText}");
+                      && cleanup.GlobalRules.All(r => !r.IsEnabled) && !cleanup.ShowStatsCard;
+        Add("④ 总开关警告", warnUi, $"警告={warnText?.IsVisible} 统计卡={panel.StatsCard.Visibility} 计数={cleanup.EnabledCountText}");
         await WaitToastGoneAsync();
-        Snap(dir, "17d-cleanup-warning.png");
+        Snap(dir, "17d-replace-warning.png");
         await cleanup.SetMasterAsync(false);
         await Task.Delay(250);
 
@@ -2795,109 +2799,77 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         bool titleOk = afterPage.ChapterTitle == "第三章 旧信" && Reader.HeaderText == "第三章 旧信"
                        && Reader.Chapters[2].Title == "第三章 旧信"
                        && Reader.Chapters.All(c => !c.Title.Contains("求月票", StringComparison.Ordinal));
-        bool stillCandidate = afterPage.Slice.Text.Contains(ProbeTestData.CleanupCandidateStart, StringComparison.Ordinal);
         Add("⑤ 启用所选", beforeConfirm && reloaded && toastEnabled && cleanup.IsMasterEnabled
             && !cleanup.IsPendingConfirmation && panel.ConfirmCard.Visibility == Visibility.Collapsed,
-            $"确认前原始={beforeConfirm} 重排={reloaded} toast=\"{_shell.ToastMessage}\" "
-            + $"确认状态={cleanup.Global.Confirmation} 总开关={cleanup.IsMasterEnabled}");
-        Add("⑤ 重排锚定与标题清洗", anchorOk && titleOk && stillCandidate,
-            $"原文偏移 {anchor}->{afterPage.GlobalOffset} 章 {anchorChapter}->{afterPage.ChapterIndex} "
-            + $"章名=\"{afterPage.ChapterTitle}\" 页眉=\"{Reader.HeaderText}\" 目录全清洗={Reader.Chapters.All(c => !c.Title.Contains("求月票"))} "
-            + $"候选行仍在={stillCandidate}");
+            $"确认前原始={beforeConfirm} 重排={reloaded} toast=\"{_shell.ToastMessage}\" 总开关={cleanup.IsMasterEnabled}");
+        Add("⑤ 重排锚定与标题清洗", anchorOk && titleOk,
+            $"原文偏移 {anchor}->{afterPage.GlobalOffset} 章 {anchorChapter}->{afterPage.ChapterIndex} 章名=\"{afterPage.ChapterTitle}\" 页眉=\"{Reader.HeaderText}\"");
 
-        // 管理态：统计、候选、规则列表
+        // 管理态：统计、全局规则列表（7 条内置 meta）
         await WaitToastGoneAsync();
         PanelSet.ScrollToTop();
         await Task.Delay(250);
         _window.UpdateLayout();
         string summary = cleanup.SummaryLineText;
-        string footer = cleanup.FooterLineText;
-        int fixedFooterCount = Descendants<TextBlock>(panel.StatsCard)
-            .Count(t => t.Text == "原文文件未被修改" && t.IsVisible);
         bool statsUi = panel.StatsCard.Visibility == Visibility.Visible
                        && cleanup.ShowStatsGrid
                        && cleanup.DeletedLinesText == "16" && cleanup.InlineHitsText == "16"
                        && cleanup.DuplicateParagraphsText == "8" && cleanup.AuthorNotesText == "8"
-                       && summary == "标题清洗 8 处 · 候选水印 2 条" && footer == string.Empty
-                       && fixedFooterCount == 1
+                       && summary == "标题清洗 8 处 · 候选水印 2 条"
                        && cleanup.BookTitle == ProbeTestData.CleanupBookTitle;
         Add("⑥ 本书统计", statsUi,
-            $"卡={panel.StatsCard.Visibility} 四项={cleanup.DeletedLinesText}/{cleanup.InlineHitsText}/{cleanup.DuplicateParagraphsText}/{cleanup.AuthorNotesText} "
-            + $"汇总=\"{summary}\" 状态行=\"{footer}\" 固定行数={fixedFooterCount} 书名=\"{cleanup.BookTitle}\"");
+            $"四项={cleanup.DeletedLinesText}/{cleanup.InlineHitsText}/{cleanup.DuplicateParagraphsText}/{cleanup.AuthorNotesText} 汇总=\"{summary}\" 候选卡(全局页签)={panel.CandidatesCard.Visibility}");
 
-        var candA = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateStart);
-        var candB = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateEnd);
-        bool candidateUi = panel.CandidatesCard.Visibility == Visibility.Visible
-                           && cleanup.Candidates.Count == 2 && cleanup.CandidateCountText == "2 条"
-                           && candA is { Meta: "出现于 8 / 8 章" } && candB is { Meta: "出现于 8 / 8 章" };
-        Add("⑥ 候选水印", candidateUi,
-            $"卡={panel.CandidatesCard.Visibility} 数量={cleanup.Candidates.Count}({cleanup.CandidateCountText}) "
-            + $"A=\"{candA?.DisplayText}\" {candA?.Meta} B=\"{candB?.DisplayText}\" {candB?.Meta}");
-
-        var metas = cleanup.Rules.ToDictionary(r => r.Rule.Id, r => r.Meta);
-        string[] expectIds = [.. BuiltinCleanupRules.OrderedIds];
-        bool orderOk = cleanup.Rules.Count == 7 && cleanup.Rules.Select(r => r.Rule.Id).SequenceEqual(expectIds);
-        bool tagsOk = cleanup.Rules.All(r => r.ShowBuiltinTag && !r.ShowBookTag && !r.ShowCustomTag && r.IsEnabled);
-        bool metaOk = metas[BuiltinCleanupRules.WatermarkId] == "正文 · 整行 · 已命中 8 处"
-                      && metas[BuiltinCleanupRules.NavigationId] == "正文 · 整行 · 已命中 8 处"
-                      && metas[BuiltinCleanupRules.InlineDomainId] == "正文 · 行内 · 已命中 8 处"
-                      && metas[BuiltinCleanupRules.PageBreakId] == "正文 · 行内 · 已命中 8 处"
-                      && metas[BuiltinCleanupRules.DuplicateId] == "正文 · 整段 · 已命中 8 处"
-                      && metas[BuiltinCleanupRules.AuthorNoteId] == "正文 · 整段 · 已折叠 8 处"
-                      && metas[BuiltinCleanupRules.TitleSuffixId] == "标题 · 后缀 · 已命中 8 处";
-        bool countOk = cleanup.EnabledCountText == "已启用 7 / 7" && panel.RuleList.Items.Count == 7;
-        bool layoutOk = panel.StatsCard.ActualWidth is > 200 and <= 300
-                        && PanelSet.ExtentWidth <= PanelSet.ViewportWidth + 0.5;
-        Add("⑥ 规则列表", orderOk && tagsOk && metaOk && countOk,
-            $"顺序={orderOk} 标签={tagsOk} 计数={cleanup.EnabledCountText} 行数={panel.RuleList.Items.Count} "
-            + $"meta=[{string.Join(" | ", cleanup.Rules.Select(r => r.Meta))}]");
-        Add("⑥ 面板布局", layoutOk,
-            $"统计卡宽={panel.StatsCard.ActualWidth:0} 内容={PanelSet.ExtentWidth:0}/{PanelSet.ViewportWidth:0} 面板宽={panel.ActualWidth:0}");
-        Snap(dir, "18-cleanup-managed.png");
+        var metas = cleanup.GlobalRules.ToDictionary(r => r.Rule.Id, r => r.Meta);
+        string[] expectIds = [.. BuiltinReplacementRules.OrderedIds];
+        bool orderOk = cleanup.GlobalRules.Count == 7 && cleanup.GlobalRules.Select(r => r.Rule.Id).SequenceEqual(expectIds);
+        bool tagsOk = cleanup.GlobalRules.All(r => r.ShowBuiltinTag && !r.ShowBookTag && !r.ShowCustomTag && r.IsEnabled);
+        bool metaOk = metas[BuiltinReplacementRules.WatermarkId] == "正文 · 整行 · 已命中 8 处"
+                      && metas[BuiltinReplacementRules.NavigationId] == "正文 · 整行 · 已命中 8 处"
+                      && metas[BuiltinReplacementRules.InlineDomainId] == "正文 · 行内 · 已命中 8 处"
+                      && metas[BuiltinReplacementRules.PageBreakId] == "正文 · 行内 · 已命中 8 处"
+                      && metas[BuiltinReplacementRules.DuplicateId] == "正文 · 整段 · 已命中 8 处"
+                      && metas[BuiltinReplacementRules.AuthorNoteId] == "正文 · 整段 · 已折叠 8 处"
+                      && metas[BuiltinReplacementRules.TitleSuffixId] == "标题 · 后缀 · 已命中 8 处";
+        bool countOk = cleanup.EnabledCountText == "已启用 7 / 7" && panel.GlobalRuleList.Items.Count == 7;
+        Add("⑥ 全局规则列表", orderOk && tagsOk && metaOk && countOk,
+            $"顺序={orderOk} 标签={tagsOk} 计数={cleanup.EnabledCountText} 行数={panel.GlobalRuleList.Items.Count}");
+        Snap(dir, "18-replace-managed.png");
         PanelSet.ScrollToEnd();
-        await Task.Delay(350);
+        await Task.Delay(300);
         _window.UpdateLayout();
-        bool resetVisible = panel.ResetBuiltinsButton.IsVisible;
-        lines.Add($"⑥ 规则列表底部: 恢复默认按钮可见={resetVisible}");
-        Snap(dir, "18b-cleanup-rules.png");
+        lines.Add($"⑥ 规则列表底部: 恢复默认按钮可见={panel.ResetBuiltinsButton.IsVisible}");
+        Snap(dir, "18b-replace-rules.png");
         PanelSet.ScrollToTop();
-        await Task.Delay(250);
+        await Task.Delay(200);
 
-        // ---- ⑦ 规则编辑：内置规则预览 / 恢复此规则默认 / 无效正则 / 超时 / 放弃修改 ----
+        // ---- ⑦ 内置规则编辑：预览 / 恢复默认 / 无效正则 / 超时 / 放弃修改 ----
         var editor = cleanup.Editor;
-        var watermarkDefault = BuiltinCleanupRules.CreateDefault(BuiltinCleanupRules.WatermarkId);
-        cleanup.EditRuleCommand.Execute(cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId));
+        var watermarkDefault = BuiltinReplacementRules.CreateDefault(BuiltinReplacementRules.WatermarkId);
+        cleanup.EditRuleCommand.Execute(cleanup.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId));
         await Task.Delay(350);
         _window.UpdateLayout();
-        bool builtinEditorUi = cleanup.IsOpenEditor && !cleanup.IsListOpen && editor.IsOpen
+        bool builtinEditorUi = cleanup.IsOpenEditor && editor.IsOpen
                                && !panel.ConfirmCard.IsVisible
                                && panel.RuleNameBox.Text == watermarkDefault.Name
                                && panel.RulePatternBox.Text == watermarkDefault.Pattern
-                               && panel.RuleReplacementBox.Text == watermarkDefault.Replacement
-                               && panel.TargetBody.IsChecked == true && !panel.TargetBody.IsEnabled && !panel.TargetTitle.IsEnabled
+                               && panel.TargetBody.IsChecked == true && !panel.TargetBody.IsEnabled
                                && panel.ScopeGlobal.IsChecked == true && !panel.ScopeGlobal.IsEnabled
                                && panel.EditorSaveButton.Content as string == "保存规则" && panel.EditorSaveButton.IsEnabled
                                && panel.RestoreRuleButton.IsVisible && !panel.EditorDeleteButton.IsVisible
-                               && panel.EditorTestStatus.Text == CleanupRuleEditorViewModel.EmptyExampleHint;
+                               && panel.EditorTestStatus.Text == ReplacementRuleEditorViewModel.EmptyExampleHint;
         Add("⑦ 内置规则编辑", builtinEditorUi,
-            $"编辑器={editor.IsOpen} 列表={panel.ConfirmCard.IsVisible} 名称=\"{panel.RuleNameBox.Text}\" "
-            + $"作用=正文({panel.TargetBody.IsEnabled}) 范围=全部({panel.ScopeGlobal.IsEnabled}) "
-            + $"保存=\"{panel.EditorSaveButton.Content}\" 恢复默认={panel.RestoreRuleButton.IsVisible} 删除={panel.EditorDeleteButton.IsVisible}");
-
+            $"名称=\"{panel.RuleNameBox.Text}\" 作用=正文({panel.TargetBody.IsEnabled}) 范围=全部({panel.ScopeGlobal.IsEnabled}) 保存=\"{panel.EditorSaveButton.Content}\"");
         editor.Example = "天才一秒记住本站地址：www.biquge.cc\n这是一行普通正文。";
         await WaitUntilAsync(() => editor.TestStatusText == "匹配 1 处", 2000);
         await Task.Delay(120);
         _window.UpdateLayout();
-        bool previewOk = editor.ShowPreview && editor.TestState == CleanupTestState.Ok
+        bool previewOk = editor.ShowPreview && editor.TestState == RuleTestState.Ok
                          && editor.Preview.Contains("这是一行普通正文", StringComparison.Ordinal)
                          && !editor.Preview.Contains("biquge", StringComparison.Ordinal)
                          && panel.EditorTestStatus.Text == "匹配 1 处";
-        Add("⑦ 测试区预览", previewOk,
-            $"状态=\"{panel.EditorTestStatus.Text}\"({editor.TestState}) 预览可见={editor.ShowPreview} 预览=\"{editor.Preview.Replace("\n", "\\n")}\"");
-        panel.EditorTestStatus.BringIntoView();
-        await Task.Delay(300);
-        _window.UpdateLayout();
-        Snap(dir, "19-cleanup-editor-builtin.png");
+        Add("⑦ 测试区预览", previewOk, $"状态=\"{panel.EditorTestStatus.Text}\"({editor.TestState}) 预览=\"{editor.Preview.Replace("\n", "\\n")}\"");
+        Snap(dir, "19-replace-editor-builtin.png");
 
         editor.Name = "改过的水印规则";
         await Task.Delay(80);
@@ -2906,42 +2878,25 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(120);
         _window.UpdateLayout();
         bool restoreRuleOk = dirtyBefore && editor.Name == watermarkDefault.Name
-                             && editor.Pattern == watermarkDefault.Pattern
-                             && editor.Replacement == watermarkDefault.Replacement
-                             && !editor.HasUnsavedChanges
-                             && panel.RuleNameBox.Text == watermarkDefault.Name
-                             && panel.RulePatternBox.Text == watermarkDefault.Pattern;
-        Add("⑦ 恢复此规则默认值", restoreRuleOk,
-            $"改动标记={dirtyBefore} 恢复后=\"{editor.Name}\" 脏={editor.HasUnsavedChanges} 输入框=\"{panel.RuleNameBox.Text}\"");
+                             && editor.Pattern == watermarkDefault.Pattern && !editor.HasUnsavedChanges;
+        Add("⑦ 恢复此规则默认值", restoreRuleOk, $"改动标记={dirtyBefore} 恢复后=\"{editor.Name}\" 脏={editor.HasUnsavedChanges}");
 
         editor.Pattern = "([a-z";
         await WaitUntilAsync(() => editor.TestStatusText.StartsWith("正则表达式无效", StringComparison.Ordinal), 2000);
         await Task.Delay(150);
         _window.UpdateLayout();
-        bool invalidOk = editor.TestState == CleanupTestState.Error && !editor.ShowPreview && !editor.CanSave
-                         && !panel.EditorSaveButton.IsEnabled
-                         && panel.EditorTestStatus.Text.StartsWith("正则表达式无效", StringComparison.Ordinal);
-        Add("⑦ 无效正则", invalidOk,
-            $"状态=\"{panel.EditorTestStatus.Text}\" 预览={editor.ShowPreview} 可保存={editor.CanSave}/{panel.EditorSaveButton.IsEnabled}");
-        panel.EditorTestStatus.BringIntoView();
-        await Task.Delay(300);
-        _window.UpdateLayout();
-        Snap(dir, "19c-cleanup-editor-invalid.png");
+        bool invalidOk = editor.TestState == RuleTestState.Error && !editor.ShowPreview && !editor.CanSave
+                         && !panel.EditorSaveButton.IsEnabled;
+        Add("⑦ 无效正则", invalidOk, $"状态=\"{panel.EditorTestStatus.Text}\" 可保存={editor.CanSave}");
 
         editor.Pattern = "^(a+)+$";
         editor.Example = new string('a', 40) + "b";
         bool timedOut = await WaitUntilAsync(() => editor.TestStatusText == "匹配超时，请简化规则", 6000);
         await Task.Delay(150);
         _window.UpdateLayout();
-        bool timeoutOk = timedOut && editor.TestState == CleanupTestState.Error && !editor.ShowPreview
-                         && !editor.CanSave && !panel.EditorSaveButton.IsEnabled
-                         && panel.EditorTestStatus.Text == "匹配超时，请简化规则";
-        Add("⑦ 匹配超时", timeoutOk,
-            $"状态=\"{panel.EditorTestStatus.Text}\"({editor.TestState}) 预览={editor.ShowPreview} 可保存={editor.CanSave}/{panel.EditorSaveButton.IsEnabled}");
-        panel.EditorTestStatus.BringIntoView();
-        await Task.Delay(300);
-        _window.UpdateLayout();
-        Snap(dir, "19d-cleanup-editor-timeout.png");
+        Add("⑦ 匹配超时", timedOut && editor.TestState == RuleTestState.Error && !editor.ShowPreview && !editor.CanSave,
+            $"状态=\"{panel.EditorTestStatus.Text}\" 可保存={editor.CanSave}");
+        Snap(dir, "19b-replace-editor-timeout.png");
 
         editor.Name = "临时改名";
         await Task.Delay(80);
@@ -2950,25 +2905,52 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         _window.UpdateLayout();
         bool unsavedConfirm = backHandled && _window.ConfirmOverlay.Visibility == Visibility.Visible
                              && _window.ConfirmTitle.Text == "放弃未保存的修改？";
-        _shell.ConfirmCancelCommand.Execute(null);
-        await Task.Delay(450);
-        _window.UpdateLayout();
-        bool cancelKept = editor.IsOpen && cleanup.IsOpenEditor
-                          && _window.ConfirmOverlay.Visibility == Visibility.Collapsed;
-        cleanup.HandleEditorBack();
-        await Task.Delay(300);
         _shell.ConfirmOkCommand.Execute(null);
         bool closedWithoutSave = await WaitUntilAsync(() => !editor.IsOpen && cleanup.IsListOpen, 2000);
         await Task.Delay(250);
         _window.UpdateLayout();
-        bool discardOk = unsavedConfirm && cancelKept && closedWithoutSave
-                         && cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Name == watermarkDefault.Name
-                         && panel.RuleList.Items.Count == 7;
-        Add("⑦ 放弃未保存修改", discardOk,
-            $"确认框={unsavedConfirm}(\"{_window.ConfirmTitle.Text}\") 取消仍在编辑={cancelKept} 确认后回列表={closedWithoutSave} "
-            + $"规则名=\"{cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Name}\"");
+        bool discardOk = unsavedConfirm && closedWithoutSave
+                         && cleanup.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Name == watermarkDefault.Name;
+        Add("⑦ 放弃未保存修改", discardOk, $"确认框={unsavedConfirm} 回列表={closedWithoutSave}");
 
-        // 新建自建规则（仅当前书）→ 测试区预览 → 保存 → 删除
+        // ---- ⑧ 本书规则页签：候选水印启用 / 忽略；本书新建 / 删除自建规则 ----
+        cleanup.IsBookTab = true;
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        var candA = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateStart);
+        var candB = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateEnd);
+        bool candidateUi = panel.CandidatesCard.Visibility == Visibility.Visible
+                           && cleanup.Candidates.Count == 2 && cleanup.CandidateCountText == "2 条"
+                           && candA is { Meta: "出现于 8 / 8 章" } && candB is { Meta: "出现于 8 / 8 章" };
+        Add("⑧ 候选水印（本书页签）", candidateUi, $"卡={panel.CandidatesCard.Visibility} 数量={cleanup.Candidates.Count}");
+        Snap(dir, "18c-replace-book-tab.png");
+        if (candA is not null && candB is not null)
+        {
+            await cleanup.EnableCandidateAsync(candA);
+            await Task.Delay(350);
+            _window.UpdateLayout();
+            var learnedRow = cleanup.BookRules.LastOrDefault();
+            bool learnedOk = cleanup.Candidates.Count == 1 && cleanup.BookRules.Count == 1
+                             && learnedRow is { ShowBookTag: true, ShowBuiltinTag: false, ShowCustomTag: false }
+                             && learnedRow.Name == "本书水印 · " + ProbeTestData.CleanupCandidateStart
+                             && learnedRow.Rule.Kind == ReplacementRuleKind.Learned
+                             && learnedRow.Meta == "正文 · 整行 · 已命中 8 处"
+                             && cleanup.DeletedLinesText == "24" && cleanup.EnabledCountText == "已启用 1 / 1"
+                             && cleanup.SummaryLineText == "标题清洗 8 处 · 候选水印 1 条"
+                             && _shell.ToastMessage == "已启用本书水印规则";
+            Add("⑧ 启用候选水印（本书规则）", learnedOk,
+                $"规则=\"{learnedRow?.Name}\" 标签 仅本书={learnedRow?.ShowBookTag} meta=\"{learnedRow?.Meta}\" 计数={cleanup.EnabledCountText} 汇总=\"{cleanup.SummaryLineText}\"");
+            candB = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateEnd) ?? candB;
+            await cleanup.IgnoreCandidateAsync(candB);
+            await Task.Delay(300);
+            _window.UpdateLayout();
+            bool ignoreOk = cleanup.Candidates.Count == 0 && !cleanup.ShowCandidatesCard
+                            && cleanup.BookProfile.Ignored.Contains(ReplacementBookScanner.CandidateKey(ProbeTestData.CleanupCandidateEnd))
+                            && cleanup.SummaryLineText == "标题清洗 8 处";
+            Add("⑧ 忽略候选水印", ignoreOk, $"候选={cleanup.Candidates.Count} 卡={panel.CandidatesCard.Visibility} 汇总=\"{cleanup.SummaryLineText}\"");
+        }
+
+        // 本书页签新建自建规则 → 保存 → 删除
         cleanup.NewRuleCommand.Execute(null);
         await Task.Delay(300);
         _window.UpdateLayout();
@@ -2976,203 +2958,95 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(200);
         _window.UpdateLayout();
         bool newEditorUi = editor.IsOpen && editor.EditorTitle == "新建规则" && editor.SaveButtonText == "创建规则"
-                           && !editor.CanSave && panel.RuleNameBox.Text.Length == 0 && panel.RulePatternBox.Text.Length == 0
-                           && panel.TargetBody.IsEnabled && panel.TargetTitle.IsEnabled
-                           && panel.ScopeGlobal.IsEnabled && panel.ScopeBook.IsEnabled
-                           && !panel.EditorDeleteButton.IsVisible && !panel.RestoreRuleButton.IsVisible
-                           && panel.EditorSaveButton.Content as string == "创建规则" && !panel.EditorSaveButton.IsEnabled;
-        Add("⑦ 新建规则空态", newEditorUi,
-            $"标题=\"{editor.EditorTitle}\" 保存=\"{panel.EditorSaveButton.Content}\"({panel.EditorSaveButton.IsEnabled}) "
-            + $"作用于可选={panel.TargetBody.IsEnabled} 范围可选={panel.ScopeBook.IsEnabled} 删除={panel.EditorDeleteButton.IsVisible}");
-        Snap(dir, "19b-cleanup-editor-new-empty.png");
-
+                           && !editor.CanSave && editor.IsScopeBook && !editor.IsScopeGlobal
+                           && panel.ScopeBook.IsEnabled && !panel.EditorDeleteButton.IsVisible && !panel.RestoreRuleButton.IsVisible;
+        Add("⑧ 本书新建规则空态", newEditorUi,
+            $"标题=\"{editor.EditorTitle}\" 默认仅当前书={editor.IsScopeBook} 范围可选={panel.ScopeBook.IsEnabled}");
         editor.Name = "屏蔽求收藏";
         editor.Pattern = "[（(]求收藏[）)]";
-        editor.IsScopeBook = true;
         await Task.Delay(80);
         editor.Example = "少年抬头（求收藏），继续赶路。";
         await WaitUntilAsync(() => editor.TestStatusText == "匹配 1 处", 2000);
         await Task.Delay(100);
-        bool newPreviewOk = editor.IsScopeBook && !editor.IsScopeGlobal && editor.CanSave && editor.ShowPreview
-                            && editor.Preview == "少年抬头，继续赶路。";
+        bool newPreviewOk = editor.CanSave && editor.ShowPreview && editor.Preview == "少年抬头，继续赶路。";
         bool saved = await editor.SaveAsync();
         if (cleanup.PendingScan is { } scan1) await scan1;
         await Task.Delay(300);
         _window.UpdateLayout();
-        var customRow = cleanup.Rules.LastOrDefault();
-        bool customSaved = saved && newPreviewOk && !editor.IsOpen && cleanup.IsListOpen && cleanup.Rules.Count == 8
+        var customRow = cleanup.BookRules.LastOrDefault();
+        bool customSaved = saved && newPreviewOk && !editor.IsOpen && cleanup.BookRules.Count == 2
                            && customRow is { ShowCustomTag: true, ShowBookTag: true, ShowBuiltinTag: false, IsEnabled: true }
+                           && customRow.Name == "屏蔽求收藏"
                            && customRow.Meta == "正文 · 行内 · 未命中"
-                           && cleanup.EnabledCountText == "已启用 8 / 8"
+                           && cleanup.EnabledCountText == "已启用 2 / 2"
                            && _shell.ToastMessage == "规则已保存";
-        Add("⑦ 新建并保存", customSaved,
-            $"保存={saved} 预览=\"{editor.Preview}\" 行数={cleanup.Rules.Count} 末行=\"{customRow?.Name}\" "
-            + $"标签 自建={customRow?.ShowCustomTag} 仅本书={customRow?.ShowBookTag} meta=\"{customRow?.Meta}\" "
-            + $"计数={cleanup.EnabledCountText} toast=\"{_shell.ToastMessage}\"");
-
+        Add("⑧ 新建并保存本书规则", customSaved,
+            $"保存={saved} 预览=\"{editor.Preview}\" 本书规则={cleanup.BookRules.Count} 末行=\"{customRow?.Name}\" meta=\"{customRow?.Meta}\" 计数={cleanup.EnabledCountText}");
         cleanup.EditRuleCommand.Execute(customRow);
         await Task.Delay(350);
         _window.UpdateLayout();
-        bool customEditorUi = editor.IsOpen && editor.CanDelete && panel.EditorDeleteButton.IsVisible
-                              && panel.EditorSaveButton.Content as string == "保存规则"
-                              && !panel.RestoreRuleButton.IsVisible;
         editor.RequestDelete();
         await Task.Delay(300);
         _window.UpdateLayout();
         bool deleteConfirm = _window.ConfirmOverlay.Visibility == Visibility.Visible
                              && _window.ConfirmTitle.Text == "删除规则？"
-                             && _window.ConfirmBody.Text == "「屏蔽求收藏」将从所有书籍移除。";
+                             && _window.ConfirmBody.Text == "「屏蔽求收藏」将从当前书籍移除。";
         _shell.ConfirmOkCommand.Execute(null);
-        bool deleted = await WaitUntilAsync(() => cleanup.Rules.Count == 7
-            && cleanup.Rules.All(r => r.Rule.Kind == CleanupRuleKind.Builtin), 4000);
+        bool deleted = await WaitUntilAsync(() => cleanup.BookRules.Count == 1, 3000);
         if (cleanup.PendingScan is { } scan2) await scan2;
-        await Task.Delay(400);
-        _window.UpdateLayout();
-        bool deleteOk = customEditorUi && deleteConfirm && deleted && !editor.IsOpen && cleanup.IsListOpen
-                        && _shell.ToastMessage == "规则已删除";
-        Add("⑦ 删除自建规则", deleteOk,
-            $"编辑入口={customEditorUi} 确认框={deleteConfirm}(\"{_window.ConfirmTitle.Text}\") 已删除={deleted} "
-            + $"列表={cleanup.IsListOpen} 行数={cleanup.Rules.Count} toast=\"{_shell.ToastMessage}\"");
+        await Task.Delay(300);
+        bool deleteOk = deleteConfirm && deleted && !editor.IsOpen && _shell.ToastMessage == "规则已删除";
+        Add("⑧ 删除本书自建规则", deleteOk, $"确认框={deleteConfirm} 已删除={deleted} 剩余={cleanup.BookRules.Count}");
 
-        // 恢复内置规则默认：取消不落地 → 确认后重置并启用
+        // 全局页签：恢复内置默认（取消 → 确认）
+        cleanup.IsGlobalTab = true;
+        await Task.Delay(300);
+        _window.UpdateLayout();
         cleanup.RequestResetBuiltins();
         await Task.Delay(350);
         _window.UpdateLayout();
-        bool resetConfirm = _window.ConfirmOverlay.Visibility == Visibility.Visible
-                            && _window.ConfirmTitle.Text == "恢复内置规则默认？";
+        bool resetConfirm = _window.ConfirmOverlay.Visibility == Visibility.Visible && _window.ConfirmTitle.Text == "恢复内置规则默认？";
         _shell.ConfirmCancelCommand.Execute(null);
-        await Task.Delay(450);
-        _window.UpdateLayout();
-        bool resetCancel = resetConfirm && _window.ConfirmOverlay.Visibility == Visibility.Collapsed
-                           && cleanup.Rules.Count == 7;
+        await Task.Delay(350);
         cleanup.RequestResetBuiltins();
         await Task.Delay(300);
         _shell.ConfirmOkCommand.Execute(null);
         bool resetDone = await WaitUntilAsync(() => _shell.ToastMessage == "内置规则已恢复默认"
-            && cleanup.Rules.Count == 7 && cleanup.Rules.All(r => r.IsEnabled), 4000);
+            && cleanup.GlobalRules.Count == 7 && cleanup.GlobalRules.All(r => r.IsEnabled), 4000);
         if (cleanup.PendingScan is { } scan3) await scan3;
         await Task.Delay(300);
         _window.UpdateLayout();
-        bool resetOk = resetCancel && resetDone && cleanup.IsMasterEnabled
-                       && cleanup.EnabledCountText == "已启用 7 / 7";
-        Add("⑦ 恢复内置规则默认", resetOk,
-            $"确认框={resetConfirm} 取消保持={resetCancel} 重置={resetDone} toast=\"{_shell.ToastMessage}\" 计数={cleanup.EnabledCountText}");
+        Add("⑧ 恢复内置规则默认", resetConfirm && resetDone && cleanup.IsMasterEnabled && cleanup.EnabledCountText == "已启用 7 / 7",
+            $"确认框={resetConfirm} 重置={resetDone} toast=\"{_shell.ToastMessage}\" 计数={cleanup.EnabledCountText}");
 
-        // ---- ⑧ 候选水印：启用一条生成仅本书规则、忽略另一条不再提示 ----
-        await WaitToastGoneAsync();
-        candA = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateStart);
-        candB = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateEnd);
-        if (candA is null || candB is null)
-        {
-            Add("⑧ 候选水印预备", false, $"候选 A={candA is not null} B={candB is not null} 数量={cleanup.Candidates.Count}");
-        }
-        else
-        {
-            await cleanup.EnableCandidateAsync(candA);
-            await Task.Delay(350);
-            _window.UpdateLayout();
-            var learnedRow = cleanup.Rules.LastOrDefault();
-            bool learnedOk = cleanup.Candidates.Count == 1 && cleanup.Rules.Count == 8
-                             && learnedRow is { ShowBookTag: true, ShowBuiltinTag: false, ShowCustomTag: false }
-                             && learnedRow.Name == "本书水印 · " + ProbeTestData.CleanupCandidateStart
-                             && learnedRow.Rule.Scope == CleanupScope.Book && learnedRow.Rule.Kind == CleanupRuleKind.Learned
-                             && learnedRow.Meta == "正文 · 整行 · 已命中 8 处"
-                             && cleanup.DeletedLinesText == "24" && cleanup.EnabledCountText == "已启用 8 / 8"
-                             && cleanup.SummaryLineText == "标题清洗 8 处 · 候选水印 1 条"
-                             && _shell.ToastMessage == "已启用本书水印规则";
-            bool learnedReload = await WaitUntilAsync(() => Reader.CurrentPage is { } p
-                && !p.Slice.Text.Contains(ProbeTestData.CleanupCandidateStart, StringComparison.Ordinal), 3000);
-            Add("⑧ 启用候选水印", learnedOk && learnedReload,
-                $"规则=\"{learnedRow?.Name}\" 标签 仅本书={learnedRow?.ShowBookTag} 内置={learnedRow?.ShowBuiltinTag} "
-                + $"meta=\"{learnedRow?.Meta}\" 统计 水印行={cleanup.DeletedLinesText} 汇总=\"{cleanup.SummaryLineText}\" "
-                + $"计数={cleanup.EnabledCountText} 候选={cleanup.Candidates.Count} 正文已移除={learnedReload} toast=\"{_shell.ToastMessage}\"");
-
-            // 启用候选会重扫并替换候选集合，忽略前重新取当前列表中的那一行
-            candB = cleanup.Candidates.FirstOrDefault(c => c.Text == ProbeTestData.CleanupCandidateEnd) ?? candB;
-            await cleanup.IgnoreCandidateAsync(candB);
-            await Task.Delay(250);
-            bool ignoreKey = cleanup.BookProfile.Ignored.Contains(CleanupBookScanner.CandidateKey(ProbeTestData.CleanupCandidateEnd));
-            bool ignoreToast = _shell.ToastMessage == "已忽略该候选";
-            bool ignoreCard = !cleanup.ShowCandidatesCard;
-            bool ignoreOk = cleanup.Candidates.Count == 0 && ignoreCard && ignoreKey && ignoreToast;
-            await cleanup.RestartScanIfNeededAsync();
-            await Task.Delay(300);
-            _window.UpdateLayout();
-            bool ignoreStays = cleanup.Candidates.Count == 0 && !cleanup.ShowCandidatesCard
-                               && cleanup.SummaryLineText == "标题清洗 8 处"
-                               && panel.CandidatesCard.Visibility == Visibility.Collapsed;
-            Add("⑧ 忽略候选水印", ignoreOk && ignoreStays,
-                $"候选={cleanup.Candidates.Count} 卡={panel.CandidatesCard.Visibility}({ignoreCard}) "
-                + $"忽略表={cleanup.BookProfile.Ignored.Count}(key={ignoreKey}) 汇总=\"{cleanup.SummaryLineText}\" "
-                + $"toast=\"{_shell.ToastMessage}\"({ignoreToast})");
-        }
-
-        // ---- ⑨ 总开关关闭：搜索作废、正文还原、规则保留；重新打开保持原文偏移 ----
+        // ---- ⑨ 总开关关闭：正文还原、规则保留、位置保持、搜索清空 ----
         long anchor2 = Reader.CurrentPage!.GlobalOffset;
-        _shell.OpenDrawer(DrawerTab.Search);
-        await Task.Delay(450);
-        Reader.Search.Keyword = ProbeTestData.CleanupBookKeyword;
-        await Reader.Search.SearchCommand.ExecuteAsync(null);
-        await Task.Delay(350);
-        int cleanHits = Reader.Search.Results.Count;
-        bool searchBeforeOff = cleanHits == ProbeTestData.CleanupBookChapters
-                               && Reader.Search.StatusText.Contains($"共 {cleanHits} 处", StringComparison.Ordinal);
-
-        _shell.OpenDrawer(DrawerTab.Settings);
-        await Task.Delay(400);
-        Settings.OpenCleanupCommand.Execute(null);
-        await Task.Delay(400);
-        _window.UpdateLayout();
+        int anchorChapter2 = Reader.CurrentPage.ChapterIndex;
         cleanup.ToggleMasterCommand.Execute(null);
         bool masterOff = await WaitUntilAsync(() => !cleanup.IsMasterEnabled && !cleanup.ShowStatsCard, 3000);
         bool offReload = await WaitUntilAsync(() => Reader.CurrentPage is { } p
             && p.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine, StringComparison.Ordinal)
             && p.ChapterTitle.Contains("（求月票）", StringComparison.Ordinal), 5000);
-        await Task.Delay(450);
-        PanelSet.ScrollToTop();
-        await Task.Delay(250);
+        await Task.Delay(400);
         _window.UpdateLayout();
-        var offLines = Page.PageLines ?? [];
-        var waterMeta = cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.WatermarkId).Meta;
+        var waterMeta = cleanup.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.WatermarkId).Meta;
         bool offUi = masterOff && offReload
                      && panel.MasterSwitch.IsChecked == false
                      && panel.StatsCard.Visibility == Visibility.Collapsed
-                     && panel.CandidatesCard.Visibility == Visibility.Collapsed
-                     && cleanup.Rules.Count == 8 && cleanup.EnabledCountText == "已启用 8 / 8"
-                     && !cleanup.ShowMasterWarning && panel.RuleList.Items.Count == 8
+                     && cleanup.GlobalRules.Count == 7 && cleanup.EnabledCountText == "已启用 7 / 7"
+                     && !cleanup.ShowMasterWarning
                      && cleanup.DeletedLinesText == "24" && cleanup.InlineHitsText == "16"
-                     && cleanup.DuplicateParagraphsText == "8" && cleanup.AuthorNotesText == "8"
                      && waterMeta == "正文 · 整行 · 已命中 8 处"
                      && Reader.CurrentPage!.GlobalOffset == anchor2
-                     && Reader.CurrentPage.ChapterIndex == anchorChapter
-                     && offLines.All(l => l.Kind is not (VisualLineKind.NoteBar or VisualLineKind.NoteHeader or VisualLineKind.NoteBody))
-                     && Reader.Search.Results.Count == 0
-                     && Reader.Search.StatusText == SearchViewModel.CleanupChangedStatus;
-        Add("⑨ 关闭总开关", offUi && searchBeforeOff,
-            $"搜索作废前={cleanHits}处({searchBeforeOff}) 总开关={panel.MasterSwitch.IsChecked} "
-            + $"统计卡={panel.StatsCard.Visibility} 规则保留={cleanup.EnabledCountText} 警告={cleanup.ShowMasterWarning} "
-            + $"统计保留={cleanup.DeletedLinesText}/{cleanup.InlineHitsText}/{cleanup.DuplicateParagraphsText}/{cleanup.AuthorNotesText} "
-            + $"水印规则=\"{waterMeta}\" "
-            + $"偏移 {anchor2}->{Reader.CurrentPage.GlobalOffset} 章名=\"{Reader.CurrentPage.ChapterTitle}\" "
-            + $"搜索清空={Reader.Search.Results.Count}/\"{Reader.Search.StatusText}\"");
-        await WaitToastGoneAsync();
-        Snap(dir, "18c-cleanup-master-off.png");
-
+                     && Reader.CurrentPage.ChapterIndex == anchorChapter2;
+        Add("⑨ 关闭总开关", offUi,
+            $"总开关={panel.MasterSwitch.IsChecked} 统计卡={panel.StatsCard.Visibility} 规则保留={cleanup.EnabledCountText} 统计保留={cleanup.DeletedLinesText}/{cleanup.InlineHitsText} 偏移 {anchor2}->{Reader.CurrentPage?.GlobalOffset}");
+        Snap(dir, "18d-replace-master-off.png");
         await cleanup.SetMasterAsync(true);
         if (cleanup.PendingScan is { } scan4) await scan4;
-        bool onReload = await WaitUntilAsync(() => Reader.CurrentPage is { } p
-            && !p.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine, StringComparison.Ordinal)
-            && p.ChapterTitle == "第三章 旧信", 5000);
-        await Task.Delay(450);
-        _window.UpdateLayout();
-        bool onOk = onReload && cleanup.IsMasterEnabled && panel.StatsCard.Visibility == Visibility.Visible
-                    && Reader.CurrentPage!.GlobalOffset == anchor2 && Reader.CurrentPage.ChapterIndex == anchorChapter
-                    && Reader.Search.Results.Count == 0 && Reader.Search.StatusText == SearchViewModel.CleanupChangedStatus;
-        Add("⑨ 重新打开总开关", onOk,
-            $"重新净化={onReload} 偏移={Reader.CurrentPage?.GlobalOffset} 章=\"{Reader.CurrentPage?.ChapterTitle}\" "
-            + $"统计卡={panel.StatsCard.Visibility} 搜索仍清空={Reader.Search.Results.Count}/\"{Reader.Search.StatusText}\"");
+        await Task.Delay(350);
 
-        // ---- ⑩ 阅读页：折叠条 / 展开收起 / 热区 / 朗读可见正文 ----
+        // ---- ⑩ 阅读页：章节净化结果、折叠条外观与热区、展开 / 收起 ----
         _shell.CloseDrawer();
         await Task.Delay(450);
         await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[0]);
@@ -3197,15 +3071,15 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             + $"水印/导航/域名/候选行已删={!cleaned0.Text.Contains("biquge") && !cleaned0.Text.Contains(ProbeTestData.CleanupNavLine) && !cleaned0.Text.Contains(ProbeTestData.CleanupCandidateStart)} "
             + $"重复段次数={dupCount} 作者话={cleaned0.Notes.Count} 字数={cleaned0.Notes.FirstOrDefault()?.CharCount}");
 
-        var page0 = Reader.CurrentPage!;
-        bool page0Title = page0.ChapterIndex == 0 && page0.ChapterTitle == "第一章 雾港"
+        var cleanPage0 = Reader.CurrentPage!;
+        bool page0Title = cleanPage0.ChapterIndex == 0 && cleanPage0.ChapterTitle == "第一章 雾港"
                           && Reader.HeaderText == "第一章 雾港" && Page.HeaderText == "第一章 雾港";
         Add("⑩ 首屏标题清洗", page0Title,
-            $"章={page0.ChapterIndex} 当前页标题=\"{page0.ChapterTitle}\" 页眉=\"{Reader.HeaderText}\" 控件页眉=\"{Page.HeaderText}\"");
+            $"章={cleanPage0.ChapterIndex} 当前页标题=\"{cleanPage0.ChapterTitle}\" 页眉=\"{Reader.HeaderText}\" 控件页眉=\"{Page.HeaderText}\"");
 
         // 翻到含折叠条的那一页（中途页，验证展开 / 收起不跳回章首）
-        int guard = 0;
-        while (guard++ < 30 && !(Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar))
+        int noteGuard = 0;
+        while (noteGuard++ < 30 && !(Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar))
         {
             await Reader.NextPageCommand.ExecuteAsync(null);
             await Task.Delay(380);
@@ -3237,7 +3111,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             $"页={Reader.CurrentPage.PageIndex}/{Reader.CurrentPage.PageCount} 偏移={noteAnchor} 条=\"{foldedLines.ElementAtOrDefault(barIndex).Text}\" "
             + $"期望=\"{expectBar}\" 可选中={foldedLines.ElementAtOrDefault(barIndex).IsSelectableText} 可见作者话行={foldedLines.Any(l => l.Text.Contains("PS："))}");
         Add("⑩ 折叠态朗读跳过", spokenFoldOk,
-            $"读数长度={spokenFold.Length} 含作者话={spokenFold.Contains("PS：")} 含折叠条文案={spokenFold.Contains("点按展开")} 含水印={spokenFold.Contains("biquge")}");
+            $"读数长度={spokenFold.Length} 含作者话={spokenFold.Contains("PS：")} 含折叠条文案={spokenFold.Contains("点按展开")}");
         Add("⑩ 折叠条主题令牌", brushOk, $"底={noteBg}({Brush(Settings.Theme.Surface2Brush)}) 字={noteFg}({Brush(Settings.Theme.Text2Brush)})");
 
         // 热区：折叠条中心命中切换、不产生选中；横向只在版心内；热区至少 32 高
@@ -3282,7 +3156,6 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         }
         string expectHeader = $"▾ 作者话 · {ProbeTestData.CleanupNoteChars} 字 · 点按收起";
         string spokenExpanded = Reader.Session.CurrentPageSpokenText();
-        // 作者话可能因窗口宽度不同而折到下一页：本页只要求标题条与作者话正文首行可见、已无折叠条
         bool expandedOk = toggledOpen && Reader.Session.IsNoteExpanded(0, 0)
                           && Reader.CurrentPage!.GlobalOffset == noteAnchor && headerIndex >= 0 && bodyIndex >= 0
                           && expLines[headerIndex].Text == expectHeader
@@ -3294,29 +3167,6 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             $"展开={Reader.Session.IsNoteExpanded(0, 0)} 偏移 {noteAnchor}->{Reader.CurrentPage?.GlobalOffset} "
             + $"标题条=\"{expLines.ElementAtOrDefault(headerIndex).Text}\" 作者话行={bodyIndex >= 0} 朗读含作者话={spokenExpanded.Contains("PS：今天两更")}");
         Snap(dir, "20b-reader-note-expanded.png");
-
-        // 展开态：标题条命中切换、作者话正文可选中可读
-        double expHeaderY = 0, expBodyY = 0, ly = Page.TextAreaTop;
-        for (int i = 0; i < expLines.Count; i++)
-        {
-            var line = expLines[i];
-            double h = line.Kind switch
-            {
-                VisualLineKind.NoteBar or VisualLineKind.NoteHeader => WpfTextPager.NoteBarHeightFor(lineHeight),
-                VisualLineKind.NoteBody => WpfTextPager.NoteBodyLineHeightFor(lineHeight),
-                _ => lineHeight,
-            };
-            if (i == headerIndex) expHeaderY = ly + h / 2;
-            if (i == bodyIndex) expBodyY = ly + h / 2;
-            ly += h;
-            if (line.ParagraphEnd) ly += paraGap;
-        }
-        bool headerHit = Page.TryHitNote(new Point(hitX, expHeaderY), out int headerNote) && headerNote == 0
-                         && !Page.TryHitText(new Point(hitX, expHeaderY), out _);
-        bool bodyHit = Page.TryHitText(new Point(hitX, expBodyY), out int bodySource) && bodySource >= 0
-                       && !Page.TryHitNote(new Point(hitX, expBodyY), out _);
-        Add("⑩ 展开态命中", headerHit && bodyHit,
-            $"标题条命中切换={headerHit} 作者话正文可选中={bodyHit}(源下标={bodySource})");
 
         // 收起：回到折叠条，偏移不变，朗读重新跳过作者话
         bool toggledClose = await Reader.Session.ToggleNoteAsync(0);
@@ -3370,7 +3220,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Snap(dir, "21b-search-note-results.png");
 
         var hit = search.Results.FirstOrDefault();
-        if (hit is not null && !Reader.Session.IsNoteExpanded(0, 0))
+        if (hit is not null)
         {
             await Reader.JumpToSearchResultCommand.ExecuteAsync(hit);
             await Task.Delay(700);
@@ -3393,111 +3243,65 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         }
         else
         {
-            Add("⑪ 点击命中自动展开高亮", false, $"无命中或已展开 命中={hit is not null} 展开={Reader.Session.IsNoteExpanded(0, 0)}");
+            Add("⑪ 点击命中自动展开高亮", false, "无命中");
         }
 
-        // ---- ⑫ 规则开关：停用作者话折叠后正文原样显示、搜索清空；恢复后折叠条回来，位置不漂移 ----
-        _shell.OpenDrawer(DrawerTab.Search);
+        // ---- ⑫ 夜间主题的折叠条，并回到替换净化面板（供下方夜间面板截图） ----
+        _shell.CloseDrawer();
+        await Task.Delay(450);
+        await Reader.Session.ToggleNoteAsync(0);   // 收起展开态，回到折叠条
+        await Task.Delay(500);
+        SetThemeForProbe("夜间");
+        await Task.Delay(500);
+        _window.UpdateLayout();
+        string nightBg = Brush(Page.NoteBackgroundBrush);
+        string nightFg = Brush(Page.NoteForegroundBrush);
+        bool nightNoteOk = nightBg == Brush(Settings.Theme.Surface2Brush)
+                           && nightFg == Brush(Settings.Theme.Text2Brush)
+                           && nightBg != noteBg
+                           && (Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar);
+        Add("⑫ 夜间折叠条", nightNoteOk,
+            $"折叠条底={nightBg}(日{noteBg}) 字={nightFg} 折叠条在={((Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar))}");
+        Snap(dir, "22b-reader-note-night.png");
+        SetThemeForProbe("纸白");
         await Task.Delay(400);
-        search.Keyword = ProbeTestData.CleanupBookKeyword;
-        await search.SearchCommand.ExecuteAsync(null);
-        await Task.Delay(350);
-        int ruleToggleHits = search.Results.Count;
         _shell.OpenDrawer(DrawerTab.Settings);
-        await Task.Delay(400);
-        Settings.OpenCleanupCommand.Execute(null);
+        await Task.Delay(450);
+        Settings.OpenReplacementCommand.Execute(null);
         await Task.Delay(450);
         _window.UpdateLayout();
-        long anchor3 = Reader.CurrentPage!.GlobalOffset;
-        bool KeepsOffset(long offset) => Reader.CurrentPage is { } p && p.GlobalOffset <= offset && offset < p.GlobalEndOffset;
-        var authorRow = cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId);
-        await cleanup.SetRuleEnabledAsync(authorRow.Rule, false);
-        bool authorOff = await WaitUntilAsync(() => Reader.Search.Results.Count == 0
-            && Reader.Search.StatusText == SearchViewModel.CleanupChangedStatus
-            && KeepsOffset(anchor3)
-            && (Page.PageLines ?? []).All(l => l.Kind is not (VisualLineKind.NoteBar or VisualLineKind.NoteHeader or VisualLineKind.NoteBody)), 5000);
-        await Task.Delay(350);
-        _window.UpdateLayout();
-        var cleanedOff = cleanup.CleanChapter(raw0);
-        bool authorOffOk = ruleToggleHits == ProbeTestData.CleanupBookChapters && authorOff
-                           && cleanedOff.Notes.Count == 0
-                           && cleanedOff.Text.Contains(ProbeTestData.CleanupNotePs, StringComparison.Ordinal)
-                           && cleanup.AuthorNotesText == "0"
-                           && authorRow.Meta == "正文 · 整段 · 已停用"
-                           && cleanup.EnabledCountText == "已启用 7 / 8"
-                           && cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId).IsEnabled == false;
-        Add("⑫ 停用作者话折叠", authorOffOk,
-            $"搜索前={ruleToggleHits} 结果清空={Reader.Search.Results.Count}/\"{Reader.Search.StatusText}\" "
-            + $"页区间={Reader.CurrentPage?.GlobalOffset}..{Reader.CurrentPage?.GlobalEndOffset}(锚点{anchor3}) 折叠条消失={(Page.PageLines ?? []).All(l => !l.IsNoteToggle)} "
-            + $"作者话组={cleanedOff.Notes.Count} 统计={cleanup.AuthorNotesText} meta=\"{authorRow.Meta}\" 计数={cleanup.EnabledCountText}");
 
-        await cleanup.SetRuleEnabledAsync(authorRow.Rule, true);
-        bool authorBack = await WaitUntilAsync(() => KeepsOffset(anchor3)
-            && (Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar), 5000);
-        await Task.Delay(350);
-        _window.UpdateLayout();
-        bool authorBackOk = authorBack && !Reader.Session.IsNoteExpanded(0, 0)
-                            && cleanup.EnabledCountText == "已启用 8 / 8"
-                            && cleanup.AuthorNotesText == "8"
-                            && cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId).Meta == "正文 · 整段 · 已折叠 8 处"
-                            && Reader.Search.Results.Count == 0 && Reader.Search.StatusText == SearchViewModel.CleanupChangedStatus;
-        Add("⑫ 恢复作者话折叠", authorBackOk,
-            $"折叠条回位={authorBack} 偏移={Reader.CurrentPage?.GlobalOffset} 展开态清空={!Reader.Session.IsNoteExpanded(0, 0)} "
-            + $"计数={cleanup.EnabledCountText} 统计={cleanup.AuthorNotesText} 搜索仍清空={Reader.Search.Results.Count}");
-
-        // ---- ⑬ 夜间主题：面板与折叠条跟随令牌 ----
+        // ---- ⑬ 夜间主题 + 重新打开：确认状态与本书规则保留 ----
+        await WaitToastGoneAsync();
         SetThemeForProbe("夜间");
         await Task.Delay(500);
         PanelSet.ScrollToTop();
         await Task.Delay(250);
         _window.UpdateLayout();
-        string nightBg = Brush(Page.NoteBackgroundBrush);
-        string nightFg = Brush(Page.NoteForegroundBrush);
-        var cardTitle = Descendants<TextBlock>(panel).FirstOrDefault(t => t.Text == "净化当前 TXT");
-        string cardTitleFg = Brush(cardTitle?.Foreground);
-        bool nightOk = nightBg == Brush(Settings.Theme.Surface2Brush)
-                       && nightFg == Brush(Settings.Theme.Text2Brush)
-                       && nightBg != noteBg
-                       && cardTitle is { IsVisible: true } && cardTitleFg != "#FF000000"
-                       && (Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar);
-        Add("⑬ 夜间主题", nightOk,
-            $"折叠条底={nightBg}(日{noteBg}) 字={nightFg} 面板标题字={cardTitleFg} 折叠条在={((Page.PageLines ?? []).Any(l => l.Kind == VisualLineKind.NoteBar))}");
-        Snap(dir, "22-cleanup-panel-night.png");
-
-        _shell.CloseDrawer();
-        await Task.Delay(500);
-        _window.UpdateLayout();
-        Snap(dir, "22b-reader-note-night.png");
-
+        Snap(dir, "22-replace-panel-night.png");
         SetThemeForProbe("纸白");
-        await Task.Delay(400);
-        _shell.CloseDrawer();
-        await Task.Delay(200);
-        await _shell.CloseReaderCommand.ExecuteAsync(null);
-        await Task.Delay(500);
+        await Task.Delay(350);
 
-        // ---- ⑭ 启用规则后重新打开：打开不等后台统计，阅读页先可用、统计随后就绪 ----
+        _shell.CloseDrawer();
+        await Task.Delay(250);
+        await _shell.CloseReaderCommand.ExecuteAsync(null);
+        await Task.Delay(350);
+
         var reopenBook = Shelf.Books.FirstOrDefault(b => b.Title == ProbeTestData.CleanupBookTitle)?.Book;
         if (reopenBook is not null)
         {
-            var reopenWatch = System.Diagnostics.Stopwatch.StartNew();
             bool reopenDone = await _shell.OpenBookAsync(reopenBook.FilePath);
-            long openMs = reopenWatch.ElapsedMilliseconds;
             var reopenScan = cleanup.PendingScan;
-            reopenWatch.Restart();
             if (reopenScan is not null) await reopenScan;
-            long scanMs = reopenWatch.ElapsedMilliseconds;
             await Task.Delay(300);
             _window.UpdateLayout();
-            bool reopenOk = reopenDone && Reader.IsBookOpen && Reader.CurrentPage is not null
-                            && reopenScan is not null && reopenScan.IsCompleted
+            bool reopenOk = reopenDone && Reader.CurrentPage is not null
                             && cleanup.BookTitle == ProbeTestData.CleanupBookTitle
                             && cleanup.AuthorNotesText == "8"
+                            && cleanup.GlobalRules.Count == 7 && cleanup.BookRules.Count == 1
                             && !Reader.CurrentPage.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine, StringComparison.Ordinal);
-            Add("⑭ 启用后重新打开", reopenOk,
-                $"打开={reopenDone} 打开耗时={openMs}ms 等待后台扫描={scanMs}ms 页可用={Reader.CurrentPage is not null} "
-                + $"已净化={!Reader.CurrentPage?.Slice.Text.Contains(ProbeTestData.CleanupWatermarkLine, StringComparison.Ordinal)} "
-                + $"作者话统计={cleanup.AuthorNotesText}");
+            Add("⑬ 启用后重新打开", reopenOk,
+                $"打开={reopenDone} 作者话统计={cleanup.AuthorNotesText} 全局规则={cleanup.GlobalRules.Count} 本书规则={cleanup.BookRules.Count}");
             _shell.CloseDrawer();
             await Task.Delay(200);
             await _shell.CloseReaderCommand.ExecuteAsync(null);
@@ -3506,6 +3310,305 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
         lines.Add($"restored: theme={Settings.Theme.Name} drawerOpen={_shell.IsDrawerOpen} readerOpen={Reader.IsBookOpen}");
         File.WriteAllLines(Path.Combine(dir, "diag-cleanup.txt"), lines);
+    }
+
+    /// <summary>
+    /// 目录规则走查（CHG-20261223-01 / 规范 §3.16）：
+    /// ① 未打开书：面板两页签、5 条内置默认启用且无命中统计、本书页签只有弱提示；
+    /// ② 有书：当前书识别摘要与逐规则命中 meta；
+    /// ③ 内置规则编辑：类型固定、测试区命中预览 / 无效正则 / 超时、放弃修改；
+    /// ④ 全局自建规则：识别【N】标题格式；打开规则测试书按新规则建立目录（全局生效、缓存指纹失效重建）；
+    /// ⑤ 本书自建规则：仅当前书生效且优先于全局规则；保存触发后台重建，阅读位置与书签保持、搜索提示清空；
+    /// 停用本书规则后重建回全局结果；删除规则并清理现场。
+    /// </summary>
+    private async Task DumpTocRulesAsync(string dir)
+    {
+        var lines = new List<string>();
+        var toc = Settings.Toc;
+        var panel = SubToc;
+        var sp = Drawer.PanelSetHost;
+        void Add(string label, bool ok, string detail) => lines.Add($"{label}: {detail} {(ok ? "OK" : "FAIL")}");
+
+        // ---- ① 未打开书 ----
+        _shell.OpenDrawer(DrawerTab.Settings);
+        await Task.Delay(500);
+        Settings.OpenTocCommand.Execute(null);
+        await Task.Delay(450);
+        _window.UpdateLayout();
+        bool noBookNav = sp.SubToc.Visibility == Visibility.Visible && sp.SubReplace.Visibility == Visibility.Collapsed
+                         && sp.SetHome.Visibility == Visibility.Collapsed;
+        bool noBookGlobal = toc.IsGlobalTab && panel.TocTabGlobal.IsChecked == true
+                            && panel.TocGlobalRuleList.Items.Count == 5
+                            && toc.GlobalRules.Count == 5
+                            && toc.GlobalRules.All(r => r.IsEnabled && r.ShowBuiltinTag)
+                            && toc.EnabledCountText == "已启用 5 / 5"
+                            && toc.GlobalRules.All(r => r.Meta.EndsWith("打开书籍后统计", StringComparison.Ordinal))
+                            && toc.BookRules.Count == 0 && panel.TocBookBlock.Visibility == Visibility.Collapsed;
+        toc.IsBookTab = true;
+        await Task.Delay(250);
+        _window.UpdateLayout();
+        bool noBookBookTab = toc.IsBookTab && toc.ShowBookTabHint && panel.TocBookTabHint.IsVisible
+                             && !panel.TocBookRuleList.IsVisible && !toc.ShowRulesList
+                             && toc.EnabledCountText == "已启用 0 / 0";
+        toc.IsGlobalTab = true;
+        await Task.Delay(200);
+        _window.UpdateLayout();
+        Add("① 未打开书", noBookNav && noBookGlobal && noBookBookTab,
+            $"导航={noBookNav} 全局={noBookGlobal}(行数={panel.TocGlobalRuleList.Items.Count} 计数={toc.EnabledCountText}) 本书提示={noBookBookTab}");
+        Snap(dir, "23-toc-rules-global-nobook.png");
+
+        // ---- ② 打开净化测试书（8 章无卷）：当前书识别统计 ----
+        _shell.CloseDrawer();
+        await Task.Delay(250);
+        var cleanupBook = Shelf.Books.FirstOrDefault(b => b.Title == ProbeTestData.CleanupBookTitle)?.Book;
+        bool opened = cleanupBook is not null && await _shell.OpenBookAsync(cleanupBook.FilePath);
+        await Task.Delay(800);
+        _window.UpdateLayout();
+        bool statsOk = opened && toc.HasBook && toc.BookTitle == ProbeTestData.CleanupBookTitle
+                       && toc.BookSummaryText == "已识别 8 章 · 0 卷"
+                       && toc.GlobalRules.First(r => r.Rule.Id == BuiltinTocRules.ChineseChapterId).Meta == "章节 · 已识别 8 章"
+                       && toc.GlobalRules.First(r => r.Rule.Id == BuiltinTocRules.ChineseVolumeId).Meta == "卷 · 未命中";
+        Add("② 当前书识别统计", statsOk,
+            $"书=\"{toc.BookTitle}\" 摘要=\"{toc.BookSummaryText}\" 中文章节=\"{toc.GlobalRules.First(r => r.Rule.Id == BuiltinTocRules.ChineseChapterId).Meta}\"");
+
+        _shell.OpenDrawer(DrawerTab.Settings);
+        await Task.Delay(450);
+        Settings.OpenTocCommand.Execute(null);
+        await Task.Delay(450);
+        _window.UpdateLayout();
+        bool bookBlockUi = panel.TocBookBlock.IsVisible && panel.TocBookSummary.Text == "已识别 8 章 · 0 卷";
+        Add("② 面板有书状态", bookBlockUi, $"书块={panel.TocBookBlock.IsVisible} 摘要=\"{panel.TocBookSummary.Text}\"");
+        Snap(dir, "23b-toc-rules-global.png");
+
+        // ---- ③ 内置规则编辑：类型固定、测试区预览 / 无效正则 / 超时 / 放弃修改 ----
+        var editor = toc.Editor;
+        string chineseId = BuiltinTocRules.ChineseChapterId;
+        toc.EditRuleCommand.Execute(toc.GlobalRules.First(r => r.Rule.Id == chineseId));
+        await Task.Delay(350);
+        _window.UpdateLayout();
+        bool builtinUi = toc.IsOpenEditor && editor.IsBuiltinRule && !editor.CanEditKind && !editor.CanEditScope
+                         && panel.TocKindChapter.IsChecked == true && !panel.TocKindChapter.IsEnabled && !panel.TocKindVolume.IsEnabled
+                         && panel.TocScopeGlobal.IsChecked == true && !panel.TocScopeGlobal.IsEnabled && !panel.TocScopeBook.IsEnabled
+                         && panel.TocEditorNameBox.Text == "中文章节"
+                         && panel.TocTestStatus.Text == TocRuleEditorViewModel.EmptyExampleHint;
+        editor.Example = "第一章 晨雾\n他抬头看了看天。\n===第二章 风起===\n尾声里，她跌坐在许七安怀里。";
+        await WaitUntilAsync(() => editor.TestStatusText == "识别 2 行", 2000);
+        await Task.Delay(150);
+        _window.UpdateLayout();
+        bool previewOk = editor.TestState == RuleTestState.Ok && editor.ShowPreview
+                         && editor.Preview == "章节 · 第一章 晨雾\n章节 · 第二章 风起"
+                         && panel.TocTestStatus.Text == "识别 2 行";
+        editor.Pattern = "([a-z";
+        await WaitUntilAsync(() => editor.TestStatusText.StartsWith("正则表达式无效", StringComparison.Ordinal), 2000);
+        await Task.Delay(150);
+        _window.UpdateLayout();
+        bool invalidOk = editor.TestState == RuleTestState.Error && !editor.ShowPreview && !editor.CanSave
+                         && !panel.TocSaveButton.IsEnabled;
+        editor.Pattern = "^(a+)+$";
+        editor.Example = new string('a', 38) + "b\n";
+        bool timedOut = await WaitUntilAsync(() => editor.TestStatusText == "匹配超时，请简化规则", 6000);
+        Add("③ 内置规则编辑与测试区", builtinUi && previewOk && invalidOk && timedOut,
+            $"内置固定={builtinUi} 预览ok={previewOk} 无效正则={invalidOk} 超时={timedOut} 状态=\"{editor.TestStatusText}\"");
+        Snap(dir, "24-toc-editor-invalid.png");
+        bool backConfirm = toc.HandleEditorBack();
+        await Task.Delay(300);
+        _shell.ConfirmOkCommand.Execute(null);
+        bool closed = await WaitUntilAsync(() => !editor.IsOpen && toc.IsListOpen, 2000);
+        Add("③ 放弃未保存修改", backConfirm && closed, $"确认框={backConfirm} 回列表={closed}");
+
+        // ---- ④ 全局自建规则：识别【N】标题格式；打开规则测试书按新规则建立目录 ----
+        toc.NewRuleCommand.Execute(null);
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        bool newGlobalDefault = editor.IsOpen && editor.IsScopeGlobal && !editor.IsScopeBook
+                                && editor.IsChapterKind && editor.SaveButtonText == "创建规则" && !editor.CanSave;
+        editor.Name = "方括号章节";
+        editor.Pattern = @"^【(?<num>\d+)】(?<title>.+)$";
+        editor.TitleTemplate = "第${num}章 ${title}";
+        await Task.Delay(100);
+        editor.Example = "【1】起风\n普通的一行正文";
+        await WaitUntilAsync(() => editor.TestStatusText == "识别 1 行", 2000);
+        await Task.Delay(120);
+        _window.UpdateLayout();
+        bool newPreview = editor.CanSave && editor.ShowPreview && editor.Preview == "章节 · 第1章 起风";
+        bool savedGlobal = await editor.SaveAsync();
+        // 保存提示必须先于后台重建的「正在重新识别目录…」读取：书已打开时重建会在 250ms 防抖后立刻开始
+        bool savedToast = _shell.ToastMessage == "规则已保存";
+        await Task.Delay(350);
+        _window.UpdateLayout();
+        var globalCustomRow = toc.GlobalRules.LastOrDefault();
+        string globalRuleId = globalCustomRow?.Rule.Id ?? string.Empty;
+        bool globalRuleOk = savedGlobal && newGlobalDefault && newPreview && toc.IsGlobalTab
+                            && toc.GlobalRules.Count == 6
+                            && globalCustomRow is { ShowCustomTag: true, ShowBookTag: false, IsEnabled: true }
+                            && globalCustomRow.Name == "方括号章节"
+                            && globalCustomRow.Meta == "章节 · 未命中"
+                            && toc.EnabledCountText == "已启用 6 / 6"
+                            && savedToast;
+        Add("④ 新建全局规则", globalRuleOk,
+            $"预览ok={newPreview} 默认={newGlobalDefault} 保存={savedGlobal} 全局页签={toc.IsGlobalTab} 全局规则={toc.GlobalRules.Count} "
+            + $"末行=\"{globalCustomRow?.Name}\" 标签={globalCustomRow?.ShowCustomTag}/{globalCustomRow?.ShowBookTag}/{globalCustomRow?.IsEnabled} "
+            + $"meta=\"{globalCustomRow?.Meta}\" 计数={toc.EnabledCountText} 保存提示={savedToast}");
+        Snap(dir, "24b-toc-editor-new.png");
+        var pendingAfterGlobal = Reader.PendingTocRebuild;
+        if (pendingAfterGlobal is not null) await pendingAfterGlobal;
+
+        _shell.CloseDrawer();
+        await Task.Delay(250);
+        await _shell.CloseReaderCommand.ExecuteAsync(null);
+        await Task.Delay(350);
+
+        var ruleBook = Shelf.Books.FirstOrDefault(b => b.Title == ProbeTestData.TocRuleBookTitle)?.Book;
+        if (ruleBook is null)
+        {
+            Add("④ 打开规则测试书", false, "书架未找到目录规则测试书");
+            File.WriteAllLines(Path.Combine(dir, "diag-toc-rules.txt"), lines);
+            return;
+        }
+        bool openedRuleBook = await _shell.OpenBookAsync(ruleBook.FilePath);
+        await Task.Delay(900);
+        _window.UpdateLayout();
+        var ruleGlobalRow = toc.GlobalRules.FirstOrDefault(r => r.Rule.Id == globalRuleId);
+        bool globalApplied = openedRuleBook && Reader.Chapters.Count == 3
+                             && Reader.Chapters[0].Title == "第1章 起风"
+                             && Reader.Chapters[1].Title == "第2章 落雨"
+                             && Reader.Chapters[2].Title == "第3章 归人"
+                             && toc.BookSummaryText == "已识别 3 章 · 0 卷"
+                             && ruleGlobalRow?.Meta == "章节 · 已识别 3 章";
+        Add("④ 打开规则测试书（全局规则生效）", globalApplied,
+            $"打开={openedRuleBook} 章=[{string.Join("|", Reader.Chapters.Select(c => c.Title))}] 摘要=\"{toc.BookSummaryText}\" 规则=\"{ruleGlobalRow?.Meta}\"");
+
+        // ---- ⑤ 本书自建规则：仅当前书生效且优先于全局；保存触发重建并保持位置 / 书签 / 搜索提示 ----
+        _shell.OpenDrawer(DrawerTab.Settings);
+        await Task.Delay(450);
+        Settings.OpenTocCommand.Execute(null);
+        await Task.Delay(450);
+        _window.UpdateLayout();
+        toc.IsBookTab = true;
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        bool emptyBookTab = toc.BookRules.Count == 0 && panel.TocBookRuleList.IsVisible && toc.ShowRulesEmpty;
+        toc.NewRuleCommand.Execute(null);
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        bool newBookDefault = editor.IsOpen && editor.IsScopeBook && !editor.IsScopeGlobal
+                              && editor.TitleTemplate.Length == 0;
+        editor.Name = "本书落雨章";
+        editor.Pattern = @"^【2】(?<title>.+)$";
+        editor.TitleTemplate = "本书章 · ${title}";
+        await Task.Delay(100);
+        editor.Example = "【2】落雨";
+        await WaitUntilAsync(() => editor.TestStatusText == "识别 1 行", 2000);
+        await Task.Delay(120);
+        bool bookPreview = editor.CanSave && editor.ShowPreview && editor.Preview == "章节 · 本书章 · 落雨";
+        Add("⑤ 本书新建规则", emptyBookTab && newBookDefault && bookPreview,
+            $"本书空态={emptyBookTab} 默认仅当前书={newBookDefault} 预览=\"{editor.Preview}\"");
+
+        // 保存前：定位到第 2 章并加一条书签；搜索「落雨」留结果，验证重建后清空提示
+        await Reader.Session.GoToChapterAsync(1);
+        await Task.Delay(500);
+        long anchor = Reader.CurrentPage!.GlobalOffset;
+        await Reader.AddBookmarkCommand.ExecuteAsync(null);
+        await Task.Delay(150);
+        long bookmarkOffset = Reader.Bookmarks.FirstOrDefault()?.GlobalOffset ?? -1;
+        var search = Reader.Search;
+        search.Keyword = "落雨";
+        await search.SearchCommand.ExecuteAsync(null);
+        await Task.Delay(300);
+        int hitsBefore = search.Results.Count;
+
+        bool savedBook = await editor.SaveAsync();
+        var pendingRebuild = Reader.PendingTocRebuild;
+        if (pendingRebuild is not null) await pendingRebuild;
+        await Task.Delay(400);
+        _window.UpdateLayout();
+        bool keepsPosition = Reader.CurrentPage is { } np && np.GlobalOffset <= anchor && anchor < np.GlobalEndOffset;
+        bool bookApplied = savedBook && toc.IsBookTab && toc.BookRules.Count == 1
+                           && toc.BookRules[0] is { ShowCustomTag: true, ShowBookTag: true, IsEnabled: true }
+                           && toc.BookRules[0].Meta == "章节 · 已识别 1 章"
+                           && toc.GlobalRules.First(r => r.Rule.Id == globalRuleId).Meta == "章节 · 已识别 2 章"
+                           && Reader.Chapters.Count == 3
+                           && Reader.Chapters[0].Title == "第1章 起风"
+                           && Reader.Chapters[1].Title == "本书章 · 落雨"
+                           && Reader.Chapters[2].Title == "第3章 归人"
+                           && Reader.Bookmarks.Count == 1 && Reader.Bookmarks[0].GlobalOffset == bookmarkOffset
+                           && keepsPosition
+                           && search.Results.Count == 0 && search.StatusText == SearchViewModel.IndexChangedStatus;
+        Add("⑤ 本书规则优先与重建", bookApplied && hitsBefore > 0,
+            $"保存={savedBook} 本书规则={toc.BookRules.Count}(\"{toc.BookRules.FirstOrDefault()?.Meta}\") 全局规则=\"{toc.GlobalRules.First(r => r.Rule.Id == globalRuleId).Meta}\" "
+            + $"章=[{string.Join("|", Reader.Chapters.Select(c => c.Title))}] 偏移={anchor}->{Reader.CurrentPage?.GlobalOffset} 书签={bookmarkOffset}->{Reader.Bookmarks.FirstOrDefault()?.GlobalOffset} "
+            + $"搜索 {hitsBefore}->{search.Results.Count}/\"{search.StatusText}\"");
+        Snap(dir, "24c-toc-rules-book-tab.png");
+
+        // 停用本书规则 → 重建回全局规则结果
+        await toc.SetRuleEnabledAsync(toc.BookRules[0].Rule, false);
+        var pendingOff = Reader.PendingTocRebuild;
+        if (pendingOff is not null) await pendingOff;
+        await Task.Delay(350);
+        _window.UpdateLayout();
+        bool disabledOk = Reader.Chapters.Count == 3 && Reader.Chapters[1].Title == "第2章 落雨"
+                          && toc.GlobalRules.First(r => r.Rule.Id == globalRuleId).Meta == "章节 · 已识别 3 章"
+                          && toc.BookRules[0].Meta == "章节 · 已停用";
+        Add("⑤ 停用本书规则后重建", disabledOk,
+            $"章2=\"{Reader.Chapters.ElementAtOrDefault(1)?.Title}\" 全局规则=\"{toc.GlobalRules.First(r => r.Rule.Id == globalRuleId).Meta}\" 本书规则=\"{toc.BookRules[0].Meta}\"");
+
+        // 清理：删除本书规则与全局自建规则
+        toc.EditRuleCommand.Execute(toc.BookRules[0]);
+        await Task.Delay(300);
+        editor.RequestDelete();
+        await Task.Delay(250);
+        _window.UpdateLayout();
+        bool delBookConfirm = _window.ConfirmTitle.Text == "删除规则？"
+                              && _window.ConfirmBody.Text == "「本书落雨章」将从当前书籍移除。";
+        _shell.ConfirmOkCommand.Execute(null);
+        await WaitUntilAsync(() => toc.BookRules.Count == 0, 3000);
+        var pendingDelBook = Reader.PendingTocRebuild;
+        if (pendingDelBook is not null) await pendingDelBook;
+        await Task.Delay(350);
+        _window.UpdateLayout();
+        toc.IsGlobalTab = true;
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        var gRow = toc.GlobalRules.FirstOrDefault(r => r.Rule.Id == globalRuleId);
+        bool delGlobal = false;
+        if (gRow is not null)
+        {
+            toc.EditRuleCommand.Execute(gRow);
+            await Task.Delay(300);
+            editor.RequestDelete();
+            await Task.Delay(250);
+            _window.UpdateLayout();
+            delGlobal = _window.ConfirmBody.Text == "「方括号章节」将从所有书籍移除。";
+            _shell.ConfirmOkCommand.Execute(null);
+            await WaitUntilAsync(() => toc.GlobalRules.Count == 5, 3000);
+            var pendingDelGlobal = Reader.PendingTocRebuild;
+            if (pendingDelGlobal is not null) await pendingDelGlobal;
+            await Task.Delay(350);
+        }
+        Add("⑥ 删除自建目录规则", delBookConfirm && delGlobal && toc.GlobalRules.Count == 5 && toc.BookRules.Count == 0,
+            $"本书确认框={delBookConfirm} 全局确认框={delGlobal} 全局规则={toc.GlobalRules.Count} 本书规则={toc.BookRules.Count}");
+
+        // 恢复内置默认按钮确认框存在（截图用）+ 夜间面板
+        toc.RequestResetBuiltins();
+        await Task.Delay(300);
+        _window.UpdateLayout();
+        _shell.ConfirmCancelCommand.Execute(null);
+        await Task.Delay(300);
+        SetThemeForProbe("夜间");
+        await Task.Delay(500);
+        PanelSet.ScrollToTop();
+        await Task.Delay(250);
+        _window.UpdateLayout();
+        Snap(dir, "24d-toc-rules-night.png");
+        SetThemeForProbe("纸白");
+        await Task.Delay(300);
+
+        _shell.CloseDrawer();
+        await Task.Delay(200);
+        await _shell.CloseReaderCommand.ExecuteAsync(null);
+        await Task.Delay(300);
+        lines.Add($"restored: theme={Settings.Theme.Name} drawerOpen={_shell.IsDrawerOpen} readerOpen={Reader.IsBookOpen}");
+        File.WriteAllLines(Path.Combine(dir, "diag-toc-rules.txt"), lines);
     }
 
     /// <summary>

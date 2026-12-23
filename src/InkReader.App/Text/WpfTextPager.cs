@@ -1,6 +1,6 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.Paging;
 using InkReader.Core.Settings;
 

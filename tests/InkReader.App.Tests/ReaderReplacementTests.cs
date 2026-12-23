@@ -5,7 +5,7 @@ using InkReader.App.Services.Speech;
 using InkReader.App.Text;
 using InkReader.App.ViewModels;
 using InkReader.App.ViewModels.Settings;
-using InkReader.Core.Cleanup;
+using InkReader.Core.Replacement;
 using InkReader.Core.Settings;
 using InkReader.Speech;
 using Xunit;
@@ -43,7 +43,7 @@ public sealed class ReaderCleanupTests : IDisposable
         string bookText, PagerSpec? spec = null, string fileName = "净化书.txt")
     {
         var settings = await _host.CreateSettingsAsync();
-        await settings.Cleanup.EnableSelectedAsync();
+        await settings.Replacement.EnableSelectedAsync();
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger);
         string path = Path.Combine(_host.Dir, fileName);
         File.WriteAllText(path, bookText, new UTF8Encoding(false));
@@ -94,7 +94,7 @@ public sealed class ReaderCleanupTests : IDisposable
     public async Task 打开书不等待后台统计扫描_页面先可用_统计随后就绪()
     {
         var settings = await _host.CreateSettingsAsync();
-        await settings.Cleanup.EnableSelectedAsync();
+        await settings.Replacement.EnableSelectedAsync();
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger);
 
         // 大书（800 章）：全书统计扫描要明显久于打开流程，用来验证打开书不等扫描
@@ -116,36 +116,36 @@ public sealed class ReaderCleanupTests : IDisposable
         Assert.True(await reader.OpenBookAsync(path));
 
         // 打开书返回时后台扫描仍在跑：旧实现会 await 全书扫描，返回时扫描已完成
-        Assert.NotNull(settings.Cleanup.PendingScan);
-        Assert.False(settings.Cleanup.PendingScan!.IsCompleted, "打开书不应等待全书统计扫描");
+        Assert.NotNull(settings.Replacement.PendingScan);
+        Assert.False(settings.Replacement.PendingScan!.IsCompleted, "打开书不应等待全书统计扫描");
         Assert.True(reader.IsBookOpen);
 
         await reader.SetPagerSpecAsync(TestHost.Spec());
         Assert.NotNull(reader.CurrentPage);
 
         // 扫描在后台完成，统计结果随后就绪
-        await settings.Cleanup.PendingScan;
-        Assert.Equal("800", settings.Cleanup.AuthorNotesText);
-        Assert.Equal(0, int.Parse(settings.Cleanup.DeletedLinesText));
+        await settings.Replacement.PendingScan;
+        Assert.Equal("800", settings.Replacement.AuthorNotesText);
+        Assert.Equal(0, int.Parse(settings.Replacement.DeletedLinesText));
     }
 
     [Fact]
     public void 扫描节流_相邻进度合并_末章必定转发()
     {
-        var forwarded = new List<CleanupScanProgress>();
+        var forwarded = new List<ReplacementScanProgress>();
         var throttle = new ScanProgressThrottle(new SyncProgress(forwarded.Add));
 
-        throttle.Report(new CleanupScanProgress(1, 3));
-        throttle.Report(new CleanupScanProgress(2, 3));
-        throttle.Report(new CleanupScanProgress(3, 3));
+        throttle.Report(new ReplacementScanProgress(1, 3));
+        throttle.Report(new ReplacementScanProgress(2, 3));
+        throttle.Report(new ReplacementScanProgress(3, 3));
 
         Assert.True(forwarded.Count is >= 1 and <= 2);
-        Assert.Equal(new CleanupScanProgress(3, 3), forwarded[^1]);
+        Assert.Equal(new ReplacementScanProgress(3, 3), forwarded[^1]);
     }
 
-    private sealed class SyncProgress(Action<CleanupScanProgress> onReport) : IProgress<CleanupScanProgress>
+    private sealed class SyncProgress(Action<ReplacementScanProgress> onReport) : IProgress<ReplacementScanProgress>
     {
-        public void Report(CleanupScanProgress value) => onReport(value);
+        public void Report(ReplacementScanProgress value) => onReport(value);
     }
 
     [Fact]
@@ -289,9 +289,9 @@ public sealed class ReaderCleanupTests : IDisposable
         Assert.NotEmpty(search.Results);
 
         // 关闭总开关：搜索作废、正文恢复原样（水印与作者话不再折叠）、标题还原
-        await settings.Cleanup.SetMasterAsync(false);
+        await settings.Replacement.SetMasterAsync(false);
         Assert.Empty(search.Results);
-        Assert.Equal(SearchViewModel.CleanupChangedStatus, search.StatusText);
+        Assert.Equal(SearchViewModel.ReplacementChangedStatus, search.StatusText);
         Assert.True(await _host.WaitUntilAsync(async () =>
         {
             await Task.Delay(20);
@@ -306,7 +306,7 @@ public sealed class ReaderCleanupTests : IDisposable
         Assert.False(reader.Session.IsNoteExpanded(0, 0));
 
         // 重新打开总开关：再次净化，仍停在同一原文位置
-        await settings.Cleanup.SetMasterAsync(true);
+        await settings.Replacement.SetMasterAsync(true);
         Assert.True(await _host.WaitUntilAsync(async () =>
         {
             await Task.Delay(20);
@@ -317,8 +317,8 @@ public sealed class ReaderCleanupTests : IDisposable
         Assert.DoesNotContain(Watermark, reader.CurrentPage.Slice.Text);
 
         // 只改规则（停用作者话折叠）：当前页不再出现折叠条，作者话按正文显示
-        var noteRule = settings.Cleanup.Rules.First(r => r.Rule.Id == BuiltinCleanupRules.AuthorNoteId).Rule;
-        await settings.Cleanup.SetRuleEnabledAsync(noteRule, false);
+        var noteRule = settings.Replacement.GlobalRules.First(r => r.Rule.Id == BuiltinReplacementRules.AuthorNoteId).Rule;
+        await settings.Replacement.SetRuleEnabledAsync(noteRule, false);
         Assert.True(await _host.WaitUntilAsync(async () =>
         {
             await Task.Delay(20);
@@ -332,7 +332,7 @@ public sealed class ReaderCleanupTests : IDisposable
     [Fact]
     public void 朗读文本_折叠作者话剔除_展开保留_偏移映射回原文()
     {
-        var engine = CleanupEngine.Create(BuiltinCleanupRules.CreateDefaults().Select(r =>
+        var engine = ReplacementEngine.Create(BuiltinReplacementRules.CreateDefaults().Select(r =>
         {
             r.Enabled = true;
             return r;
@@ -574,7 +574,7 @@ public sealed class ReaderCleanupTests : IDisposable
         await speech.SetModeAsync(TtsReadMode.Cloud);
 
         var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, speech);
-        await settings.Cleanup.EnableSelectedAsync();
+        await settings.Replacement.EnableSelectedAsync();
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, speech, player);
 
         string path = Path.Combine(_host.Dir, "云端净化书.txt");

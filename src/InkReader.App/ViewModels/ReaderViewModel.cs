@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Threading;
@@ -11,6 +11,8 @@ using InkReader.App.Text;
 using InkReader.App.ViewModels.Settings;
 using InkReader.App.ViewModels.Speech;
 using InkReader.Core.Chaptering;
+using InkReader.Core.EncodingDetection;
+using InkReader.Core.IO;
 using InkReader.Core.Settings;
 using InkReader.Data.Models;
 using InkReader.Data.Services;
@@ -50,6 +52,8 @@ public partial class ReaderViewModel : ObservableObject
     private bool _suppressCleanupReload;
     private (long Global, int Chapter, int Page)? _jumpBackFrom;
     private (long Global, int Chapter, int Page)? _dragStart;
+    private CancellationTokenSource? _tocRebuildCts;
+    private int _tocRebuildGeneration;
 
     public ReaderViewModel(
         LibraryService library,
@@ -68,12 +72,13 @@ public partial class ReaderViewModel : ObservableObject
 
         Session = new ReaderSession(WpfChapterPager.Create);
         // 净化只在阅读会话加载章节时发生：规则或总开关变化后由 Cleanup.Changed 触发重排
-        Session.ChapterCleaner = raw => _settings.Cleanup.CleanChapter(raw);
-        Session.TitleCleaner = raw => _settings.Cleanup.CleanTitle(raw);
+        Session.ChapterCleaner = raw => _settings.Replacement.CleanChapter(raw);
+        Session.TitleCleaner = raw => _settings.Replacement.CleanTitle(raw);
         Session.Changed += OnSessionChanged;
 
-        Search = new SearchViewModel(() => Session.Book, () => _settings.Cleanup.Engine, ChapterDisplayTitle);
-        _settings.Cleanup.Changed += OnCleanupChanged;
+        Search = new SearchViewModel(() => Session.Book, () => _settings.Replacement.Engine, ChapterDisplayTitle);
+        _settings.Replacement.Changed += OnCleanupChanged;
+        _settings.Toc.Changed += OnTocRulesChanged;
         Speech = new SpeechPanelViewModel(this, speechSettings, messenger);
         _isCloudMode = speechSettings?.Mode == TtsReadMode.Cloud;
         if (speechSettings is not null)
@@ -439,16 +444,20 @@ public partial class ReaderViewModel : ObservableObject
         Speech.Clear();
         ClearSpeechError();
         IsBusy = true;
+        CancelTocRebuild();
         _messenger.Send(new Messages.Toast("正在打开…"));
 
         long bookId = 0;
         bool fromCache = false;
         bool opened;
+        string bookTitle = Path.GetFileNameWithoutExtension(path);
         try
         {
             opened = await Session.OpenAsync(async token =>
             {
-                var (ctx, id, cached) = await _library.OpenBookAsync(path, null, token);
+                // 先登记书籍拿到 id，再载入本书目录规则并构建引擎；缓存指纹与章节索引都用它
+                var (ctx, id, cached) = await _library.OpenBookAsync(path, null, token,
+                    id => _settings.Toc.PrepareForBookAsync(id, bookTitle));
                 bookId = id;
                 fromCache = cached;
                 return ctx;
@@ -456,12 +465,14 @@ public partial class ReaderViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _settings.Toc.DetachBook();
             _messenger.Send(new Messages.Toast("打开失败：" + ex.Message));
             IsBusy = false;
             return false;
         }
         if (!opened)
         {
+            _settings.Toc.DetachBook();
             IsBusy = false;
             return false;
         }
@@ -471,7 +482,7 @@ public partial class ReaderViewModel : ObservableObject
         _jumpBackFrom = null;
         HideJumpBack();
 
-        BookTitle = Path.GetFileNameWithoutExtension(path);
+        BookTitle = bookTitle;
 
         // 先挂载当前书的净化配置（本书规则与忽略表），再建目录、加载书签与分页：
         // 挂载会触发 Cleanup.Changed，此处由 _suppressCleanupReload 挡掉，避免和打开流程竞争
@@ -479,7 +490,7 @@ public partial class ReaderViewModel : ObservableObject
         try
         {
             if (Session.IsOpen && Session.Book is { } context)
-                await _settings.Cleanup.AttachBookAsync(_bookId, context, BookTitle);
+                await _settings.Replacement.AttachBookAsync(_bookId, context, BookTitle);
         }
         finally
         {
@@ -487,19 +498,13 @@ public partial class ReaderViewModel : ObservableObject
         }
         if (!Session.IsOpen)
         {
-            if (_settings.Cleanup.BookId == _bookId) _settings.Cleanup.DetachBook();
+            if (_settings.Replacement.BookId == _bookId) _settings.Replacement.DetachBook();
+            _settings.Toc.DetachBook();
             return false;   // 打开过程中用户已经返回书架
         }
 
-        Chapters.Clear();
-        foreach (var chapter in Session.Chapters)
-            Chapters.Add(new ChapterItemVm
-            {
-                Index = chapter.Index,
-                Title = CleanTitleForDisplay(chapter.Title),
-                GroupIndex = chapter.GroupIndex,
-            });
-        BuildToc();
+        _settings.Toc.BindIndex(_bookId, Session.Book?.Index);
+        RebuildChapterListFromSession();
         await LoadBookmarksAsync();
         if (!Session.IsOpen) return false;   // 打开过程中用户已经返回书架
 
@@ -519,7 +524,7 @@ public partial class ReaderViewModel : ObservableObject
 
         await RepaginateAsync();
         _messenger.Send(new Messages.Toast(
-            (fromCache ? "章节索引缓存命中，秒开" : "索引完成") + _settings.Cleanup.OpenToastSuffix));
+            (fromCache ? "章节索引缓存命中，秒开" : "索引完成") + _settings.Replacement.OpenToastSuffix));
         return true;
     }
 
@@ -548,6 +553,7 @@ public partial class ReaderViewModel : ObservableObject
         StopTts();
         Speech.Clear();
         ClearSpeechError();
+        CancelTocRebuild();
         Search.Cancel();
         _progressTimer.Stop();
         await FlushProgressAsync();
@@ -560,7 +566,8 @@ public partial class ReaderViewModel : ObservableObject
         Bookmarks.Clear();
         _resumeOffset = null;
         HideJumpBack();
-        _settings.Cleanup.DetachBook();
+        _settings.Replacement.DetachBook();
+        _settings.Toc.DetachBook();
     }
 
     /// <summary>程序退出之前调用：保存进度并释放朗读引擎。</summary>
@@ -897,7 +904,7 @@ public partial class ReaderViewModel : ObservableObject
     {
         string raw = rawTitle ?? string.Empty;
         if (raw.Length == 0) return string.Empty;
-        string cleaned = _settings.Cleanup.CleanTitle(raw);
+        string cleaned = _settings.Replacement.CleanTitle(raw);
         return string.IsNullOrWhiteSpace(cleaned) ? raw : cleaned;
     }
 
@@ -925,6 +932,133 @@ public partial class ReaderViewModel : ObservableObject
         {
             App.WriteCrashLog("Cleanup", ex);
         }
+    }
+
+    // ---- 目录规则联动 ----
+
+    /// <summary>目录重建任务（测试与探针对齐时序用）。</summary>
+    internal Task? PendingTocRebuild { get; private set; }
+
+    private void OnTocRulesChanged(object? sender, EventArgs e)
+    {
+        if (!Session.IsOpen || Session.Book is null) return;
+        PendingTocRebuild = DebounceRebuildTocAsync();
+    }
+
+    /// <summary>取消正在进行的目录重建（打开新书 / 关闭书时调用）。</summary>
+    private void CancelTocRebuild()
+    {
+        _tocRebuildGeneration++;
+        _tocRebuildCts?.Cancel();
+        _tocRebuildCts = null;
+    }
+
+    /// <summary>按当前索引重建目录展示行（打开书与索引重建共用）。</summary>
+    private void RebuildChapterListFromSession()
+    {
+        Chapters.Clear();
+        foreach (var chapter in Session.Chapters)
+            Chapters.Add(new ChapterItemVm
+            {
+                Index = chapter.Index,
+                Title = CleanTitleForDisplay(chapter.Title),
+                GroupIndex = chapter.GroupIndex,
+            });
+        BuildToc();
+    }
+
+    private async Task DebounceRebuildTocAsync()
+    {
+        int generation = ++_tocRebuildGeneration;
+        _tocRebuildCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _tocRebuildCts = cts;
+        try
+        {
+            await Task.Delay(250, cts.Token);
+            if (generation != _tocRebuildGeneration) return;
+            await RebuildTocAsync(generation, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // 更新的规则变化 / 切书 / 关书：本次重建作废
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("TocRules", ex);
+        }
+        finally
+        {
+            if (ReferenceEquals(_tocRebuildCts, cts)) _tocRebuildCts = null;
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 目录规则变化后按新规则在后台重建当前书的索引：期间旧目录仍可阅读，
+    /// 完成后按全局原文偏移恢复阅读位置、重映射书签并刷新目录、书签与搜索提示。
+    /// </summary>
+    private async Task RebuildTocAsync(int generation, CancellationToken ct)
+    {
+        if (_bookId <= 0 || !Session.IsOpen || Session.Book is not { } oldBook) return;
+        long bookId = _bookId;
+        long anchor = Session.Current?.GlobalOffset ?? 0;
+        var engine = _settings.Toc.Engine;
+        var detection = new EncodingDetectionResult(oldBook.Encoding, oldBook.Encoding.WebName,
+            oldBook.BomLength > 0, oldBook.BomLength, "规则重建");
+
+        _settings.Toc.SetRebuilding(true);
+        _messenger.Send(new Messages.Toast("正在重新识别目录…"));
+
+        BookContext newBook;
+        try
+        {
+            newBook = await _library.ReindexBookAsync(bookId, oldBook.FilePath, detection, engine, null, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("TocRules", ex);
+            if (generation == _tocRebuildGeneration && _bookId == bookId)
+            {
+                _settings.Toc.SetRebuilding(false);
+                _messenger.Send(new Messages.Toast("重新识别失败：" + ex.Message));
+            }
+            return;
+        }
+
+        if (generation != _tocRebuildGeneration || !Session.IsOpen || _bookId != bookId) return;
+
+        // 书签按全局字符偏移从旧索引重映射到新索引并写回
+        var oldIndex = oldBook.Index;
+        var newIndex = newBook.Index;
+        foreach (var bookmark in await _library.GetBookmarksAsync(bookId, ct))
+        {
+            if (bookmark.ChapterIndex < 0 || bookmark.ChapterIndex >= oldIndex.Chapters.Count) continue;
+            long global = oldIndex.Chapters[bookmark.ChapterIndex].CharOffset + bookmark.CharOffset;
+            global = Math.Clamp(global, 0, Math.Max(0, newIndex.TotalChars));
+            int chapter = newIndex.FindChapterByCharOffset(global);
+            long local = Math.Max(0, global - newIndex.Chapters[chapter].CharOffset);
+            if (chapter != bookmark.ChapterIndex || local != bookmark.CharOffset)
+                await _library.UpdateBookmarkPositionAsync(bookmark.Id, chapter, local, ct);
+        }
+
+        await Session.ReplaceIndexAsync(newBook, anchor);
+        if (!Session.IsOpen || _bookId != bookId) return;
+
+        RebuildChapterListFromSession();
+        await LoadBookmarksAsync();
+        Search.OnIndexChanged(SearchViewModel.IndexChangedStatus);
+        _settings.Toc.BindIndex(bookId, newIndex);
+
+        _progressTimer.Stop();
+        await FlushProgressAsync();
+
+        int volumes = newIndex.Groups.Count(g => !g.IsImplicit);
+        _messenger.Send(new Messages.Toast($"目录已更新：{newIndex.Chapters.Count} 章 · {volumes} 卷"));
     }
 
     /// <summary>规则变化后刷新目录里的章名与卷名（只通知显示标题，不动章节定位）。</summary>
@@ -1268,7 +1402,7 @@ public partial class ReaderViewModel : ObservableObject
                 // 只把可见正文送进脚本：被删除的片段已不在净化文本里，折叠态作者话整段剔除
                 // （折叠条文案不读，展开的作者话照常读）；脚本偏移随后映射回原文坐标
                 var spoken = SpokenChapterText.Create(
-                    _settings.Cleanup.CleanChapter(raw), note => Session.IsNoteExpanded(index, note));
+                    _settings.Replacement.CleanChapter(raw), note => Session.IsNoteExpanded(index, note));
                 var script = await services.GetScriptAsync(spoken.Text, known, ct);
                 string tier = _speechSettings.TierId;
                 var roster = builder.BuildRoster(script, roles, tier);

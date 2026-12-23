@@ -3,8 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:settings="clr-namespace:InkReader.App.Views.Settings">
     <!-- 设置（规范 v2.2 §4.3 / v3.5 §3.15：一级 + 二级面板）
-         一级 = 阅读主题 / 常用字号 / 四个二级入口；
-         二级 = 排版（typo）· 朗读（voice）· 正文净化（clean）· 点击区（tap），
+         一级 = 阅读主题 / 常用字号 / 五个二级入口；
+         二级 = 排版（typo）· 朗读（voice）· 目录规则（toc）· 替换净化（replace）· 点击区（tap），
          顶部「← 标题」返回条，切换页签自动回到一级。 -->
     <ScrollViewer x:Name="PanelSet" VerticalScrollBarVisibility="Auto">
         <Grid>
@@ -14,8 +14,10 @@
                                          Visibility="{Binding IsTypographyOpen, Converter={StaticResource Bool2Vis}}"/>
             <settings:VoicePanelView x:Name="SubVoice"
                                     Visibility="{Binding IsVoiceOpen, Converter={StaticResource Bool2Vis}}"/>
-            <settings:CleanupPanelView x:Name="SubClean"
-                                       Visibility="{Binding IsCleanupOpen, Converter={StaticResource Bool2Vis}}"/>
+            <settings:TocRulesPanelView x:Name="SubToc"
+                                        Visibility="{Binding IsTocOpen, Converter={StaticResource Bool2Vis}}"/>
+            <settings:ReplacementPanelView x:Name="SubReplace"
+                                           Visibility="{Binding IsReplacementOpen, Converter={StaticResource Bool2Vis}}"/>
             <settings:TapZonesPanelView x:Name="SubTap"
                                         Visibility="{Binding IsTapZonesOpen, Converter={StaticResource Bool2Vis}}"/>
         </Grid>

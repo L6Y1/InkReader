@@ -1,40 +1,42 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using InkReader.Core.Rules;
 
-namespace InkReader.Core.Cleanup;
+namespace InkReader.Core.Replacement;
 
 /// <summary>
-/// 正文净化引擎：由一组已启用且适用于当前书的规则编译出的不可变快照，线程安全。
+/// 替换净化引擎（原正文净化引擎）：由一组已启用且适用于当前书的规则编译出的不可变快照，线程安全。
 ///
 /// 管线顺序（规范 §3.15 / 工作项）：
 ///   匹配前归一化（全角→半角、去零宽字符，仅用于匹配）→ 整行规则 → 行内规则并接回（标点修复）
 ///   → 重复段落折叠 → 作者话识别与折叠 → 标题清洗。
-/// 原文永远是底本：产出净化文本与原文↔净化文本映射，不修改原文。
+/// 规则执行顺序由调用方给出：本书规则优先于全局规则。原文永远是底本：产出净化文本与原文↔净化文本映射，不修改原文。
 /// </summary>
-public sealed class CleanupEngine
+public sealed class ReplacementEngine
 {
     /// <summary>单次正则匹配的时限（防止灾难性回溯卡住阅读）。</summary>
-    public static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(200);
+    public static readonly TimeSpan MatchTimeout = RegexSafety.MatchTimeout;
 
     /// <summary>重复段落折叠：去空白后少于该长度的段落不合并（短段如「哈哈哈」「……」保留）。</summary>
     public const int MinDuplicateParagraphChars = 10;
 
     /// <summary>
-    /// 卷尾总结 / 感言 / 更新说明类作者话的起始段（这类作者话通常跨多段且没有逐段前缀，
+    /// 卷尾总结 / 卷后语 / 感言 / 更新说明类非正文的起始段（这类作者话通常跨多段且没有逐段前缀，
     /// 如「迟来的卷尾总结和更新问题。」）。与作者话规则本身一样，命中后到章末都属于作者话。
     /// </summary>
     private static readonly Regex TailNoteStartRegex = new(
-        @"(?i)^\s*(?:(?:迟来的?|迟到的?|补上的?|补发的?|后来的?)\s*)?(?:月末总结|月初总结|月末小结|月度总结|季度总结|年度总结|年终总结|半年总结|卷末总结|本卷总结|第[0-9０-９零〇○一二两三四五六七八九十百千万亿两]+[卷部](?:总结|感言|小结|汇报)|卷尾总结|卷尾感言|完本感言|完结感言|上架感言|新书感言|完本总结|完结总结|番外说明|完结说明|新书说明|更新说明|更新问题|关于更新|更新通知|单章说明|加更说明|月票总结|码字总结)",
-        RegexOptions.CultureInvariant, MatchTimeout);
+        @"(?i)^\s*(?:(?:迟来的?|迟到的?|补上的?|补发的?|后来的?)\s*)?(?:"
+        + BuiltinReplacementRules.TailNoteTermsPattern + ")",
+        RegexSafety.Options, MatchTimeout);
 
     private sealed class Compiled
     {
-        public required CleanupRule Rule { get; init; }
+        public required ReplacementRule Rule { get; init; }
         public Regex? Regex { get; init; }
     }
 
     /// <summary>没有任何启用规则的恒等引擎。</summary>
-    public static CleanupEngine Empty { get; } = new([], strictTimeouts: false);
+    public static ReplacementEngine Empty { get; } = new([], strictTimeouts: false);
 
     private readonly List<Compiled> _lineRules;
     private readonly List<Compiled> _inlineRules;
@@ -44,14 +46,14 @@ public sealed class CleanupEngine
     private readonly bool _strictTimeouts;
 
     /// <summary>本引擎包含的启用规则（快照顺序即执行顺序）。</summary>
-    public IReadOnlyList<CleanupRule> Rules { get; }
+    public IReadOnlyList<ReplacementRule> Rules { get; }
 
     public bool HasBodyRules => _lineRules.Count > 0 || _inlineRules.Count > 0
                                 || _duplicateRule is not null || _noteRule is not null;
 
     public bool HasTitleRules => _titleRules.Count > 0;
 
-    private CleanupEngine(List<Compiled> compiled, bool strictTimeouts)
+    private ReplacementEngine(List<Compiled> compiled, bool strictTimeouts)
     {
         _strictTimeouts = strictTimeouts;
         _lineRules = [];
@@ -70,8 +72,8 @@ public sealed class CleanupEngine
                 continue;
             }
             if (c.Regex is null) continue;
-            if (c.Rule.Target == CleanupTarget.Title) _titleRules.Add(c);
-            else if (c.Rule.Shape == CleanupRuleShape.Line) _lineRules.Add(c);
+            if (c.Rule.Target == ReplacementTarget.Title) _titleRules.Add(c);
+            else if (c.Rule.Shape == ReplacementRuleShape.Line) _lineRules.Add(c);
             else _inlineRules.Add(c);
         }
         Rules = compiled.Select(c => c.Rule).ToList();
@@ -81,7 +83,7 @@ public sealed class CleanupEngine
     /// 从规则集合创建引擎（忽略未启用规则）。<paramref name="strictTimeouts"/> 为 true 时
     /// 正则超时 / 无效直接抛出异常，供规则测试区判定；运行时为 false，超时的规则在该处被跳过。
     /// </summary>
-    public static CleanupEngine Create(IEnumerable<CleanupRule> rules, bool strictTimeouts = false)
+    public static ReplacementEngine Create(IEnumerable<ReplacementRule> rules, bool strictTimeouts = false)
     {
         var compiled = new List<Compiled>();
         foreach (var rule in rules)
@@ -94,7 +96,7 @@ public sealed class CleanupEngine
             }
 
             string pattern = rule.Pattern ?? string.Empty;
-            if (rule.IsAuthorNoteFolder && pattern.Length == 0) pattern = BuiltinCleanupRules.DefaultAuthorNotePattern;
+            if (rule.IsAuthorNoteFolder && pattern.Length == 0) pattern = BuiltinReplacementRules.DefaultAuthorNotePattern;
             if (pattern.Length == 0) continue;   // 非程序化规则没有正则则不生效
 
             Regex regex;
@@ -108,7 +110,7 @@ public sealed class CleanupEngine
             }
             compiled.Add(new Compiled { Rule = rule, Regex = regex });
         }
-        return compiled.Count == 0 ? Empty : new CleanupEngine(compiled, strictTimeouts);
+        return compiled.Count == 0 ? Empty : new ReplacementEngine(compiled, strictTimeouts);
     }
 
     /// <summary>清洗一章正文。</summary>

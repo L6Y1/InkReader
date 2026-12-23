@@ -1,4 +1,4 @@
-﻿#if DEBUG
+#if DEBUG
 using System.IO;
 using System.Text;
 using InkReader.Data.Services;
@@ -36,6 +36,16 @@ internal static class ProbeTestData
     public const string CleanupCandidateStart = "落霞书阁 全本免费阅读";
     public const string CleanupCandidateEnd = "书友群 627183 欢迎加入";
     public const string CleanupBookKeyword = "少年缓步而行";
+
+    // ---- 目录规则测试书（CHG-20261223-01）：标题为【N】标题格式，默认内置规则识别不到，
+    // 需由自建目录规则（全局 / 本书）识别，便于核对规则保存后的重建与作用范围 ----
+
+    public const string TocRuleBookTitle = "格式试验";
+
+    public const int TocRuleBookChapters = 3;
+
+    /// <summary>测试书里的三行章节标题（原样）：自建规则 `^【(?<num>\d+)】(?<title>.+)$` + 模板 `第${num}章 ${title}` 应识别为第1章 起风 等。</summary>
+    public static readonly string[] TocRuleChapterLines = ["【1】起风", "【2】落雨", "【3】归人"];
 
     /// <summary>作者话两段合并为一处后的非空白字数（折叠条「N 字」口径）。</summary>
     public static readonly int CleanupNoteChars = NonWhitespaceCount(CleanupNotePs + CleanupNoteAuthor);
@@ -113,6 +123,7 @@ internal static class ProbeTestData
         await RegisterAsync(library, WriteBook(dir, "纸上随笔", 5, 900));
         await RegisterAsync(library, WriteBook(dir, "山河旧事", 8, 1200));
         await RegisterAsync(library, WriteCleanupBook(dir));
+        await RegisterAsync(library, WriteTocRuleBook(dir));
         await RegisterAsync(library, WriteBook(dir, MainBookTitle, MainBookChapters, MainBookCharsPerChapter,
             Volumes));
     }
@@ -149,6 +160,25 @@ internal static class ProbeTestData
             sb.Append(CleanupCandidateEnd).Append('\n');
             sb.Append(CleanupNotePs).Append('\n');
             sb.Append(CleanupNoteAuthor).Append('\n');
+        }
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        return path;
+    }
+
+    /// <summary>生成目录规则测试书：三章都以【N】标题开头，默认内置规则识别不到；每章正文独立，避免重复段落。</summary>
+    private static string WriteTocRuleBook(string dir)
+    {
+        string path = Path.Combine(dir, TocRuleBookTitle + ".txt");
+        var sb = new StringBuilder();
+        for (int c = 0; c < TocRuleBookChapters; c++)
+        {
+            if (c > 0) sb.Append('\n');
+            sb.Append(TocRuleChapterLines[c]).Append('\n');
+            for (int i = 0; i < 5; i++)
+            {
+                int idx = (c * 7 + i * 3) % Sentences.Length;
+                sb.Append(Sentences[idx]).Append(Sentences[(idx + 1) % Sentences.Length]).Append('\n');
+            }
         }
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         return path;
