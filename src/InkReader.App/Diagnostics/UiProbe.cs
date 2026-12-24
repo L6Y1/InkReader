@@ -31,15 +31,38 @@ namespace InkReader.App.Diagnostics;
 /// <summary>
 /// 仅调试版：把关键界面状态自渲染成 PNG，并逐项核对界面约束，用于与 docs/design/prototype 原型比对。
 /// 由环境变量 INKREADER_PROBE=&lt;输出目录&gt; 触发，发布版本不包含。
+/// 可选 INKREADER_PROBE_ONLY=&lt;逗号分隔切片名&gt;（未设置 / 空白 / all 为全量 13 个切片）只运行指定切片。
 ///
 /// 探针是独立的类：状态从视图模型的公开属性读取，控件几何从视图暴露的内部元素读取，
 /// 不依赖任何窗口的私有成员。跑完后关闭窗口，让程序沿正常的退出流程保存状态。
 /// </summary>
-internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibraryService library)
+internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibraryService library, SettingsStore store)
 {
     private readonly MainWindow _window = window;
     private readonly ShellViewModel _shell = shell;
     private readonly LibraryService _library = library;
+    private readonly SettingsStore _store = store;
+
+    /// <summary>探针切片元数据：名称与产出的诊断文件（与 tools/verify.sh 中的切片清单同步维护）。</summary>
+    internal sealed record ProbeSliceInfo(string Name, string[] DiagFiles);
+
+    /// <summary>全部切片。默认（未设 INKREADER_PROBE_ONLY）按本表顺序执行，覆盖全部 14 个诊断文件。</summary>
+    internal static readonly ProbeSliceInfo[] AllSlices =
+    [
+        new("reader", ["diag.txt"]),
+        new("tapzones", ["diag-tapzones.txt"]),
+        new("chrome", ["diag-chrome.txt"]),
+        new("bottom", ["diag-bottom.txt"]),
+        new("running", ["diag-running.txt"]),
+        new("typo", ["diag-typo.txt"]),
+        new("jumpback", ["diag-jumpback.txt"]),
+        new("tts", ["diag-tts.txt"]),
+        new("voice", ["diag-voice.txt"]),
+        new("select", ["diag-select.txt"]),
+        new("toc", ["diag-toc.txt", "diag-contrast.txt"]),
+        new("cleanup", ["diag-cleanup.txt"]),
+        new("toc-rules", ["diag-toc-rules.txt"]),
+    ];
 
     private ReaderViewModel Reader => _shell.Reader;
     private SettingsViewModel Settings => _shell.Settings;
@@ -102,11 +125,39 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(300);
     }
 
+    /// <summary>
+    /// 解析 INKREADER_PROBE_ONLY：未设置 / 空白 / all 为全部切片；否则按逗号分隔切片名（忽略大小写、去重、保持给定顺序）。
+    /// 含未知名称时抛出带可用切片列表的异常。
+    /// </summary>
+    private static List<ProbeSliceInfo> ParseSlices(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || string.Equals(raw.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+            return AllSlices.ToList();
+
+        string[] names = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (names.Length == 0)
+            throw new InvalidOperationException(
+                $"INKREADER_PROBE_ONLY 未给出有效切片名（原值：\"{raw}\"）。可用切片：{string.Join(", ", AllSlices.Select(s => s.Name))}");
+
+        var selected = new List<ProbeSliceInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in names)
+        {
+            var slice = AllSlices.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (slice is null)
+                throw new InvalidOperationException(
+                    $"INKREADER_PROBE_ONLY 包含未知切片：\"{name}\"。可用切片：{string.Join(", ", AllSlices.Select(s => s.Name))}");
+            if (seen.Add(slice.Name)) selected.Add(slice);
+        }
+        return selected;
+    }
+
     internal async Task RunAsync(string dir)
     {
         try
         {
             Directory.CreateDirectory(dir);
+            var slices = ParseSlices(Environment.GetEnvironmentVariable("INKREADER_PROBE_ONLY"));
 
             // 回归守卫：启动后必须停在书架页，阅读页隐藏。
             // 外壳把两个视图的 DataContext 换成了子视图模型，页面的显隐只能绑窗口的 DataContext；
@@ -118,150 +169,23 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                     + "（期望 Visible / Collapsed）");
             }
 
+            // 无论跑全量还是部分切片，都先把测试书准备到临时库与书架
             await ProbeTestData.SeedAsync(_library, dir);
             await Shelf.RefreshAsync();
-            SetThemeForProbe("纸白");
-            await Task.Delay(700);
-            Snap(dir, "01-shelf-light.png");
 
-            SetThemeForProbe("夜间");
-            await Task.Delay(350);
-            Snap(dir, "02-shelf-night.png");
-            SetThemeForProbe("纸白");
-            await Task.Delay(250);
-
-            // 合成 8 本书，检查网格列宽 / 间距 / 卡片比例（与原型书架子网格比对）
-            var demo = new[]
+            foreach (var slice in slices)
             {
-                ("长夜行舟", "沈孤鸿", 62), ("山河故人", "顾青衫", 31), ("拾遗录", "温不器", 88),
-                ("雾中楼台", "白鹭洲", 5), ("剑与秤", "陆停云", 47), ("春山旧事", "苏篆", 100),
-                ("纸上江湖", "丁一舟", 12), ("南巷书店", "陈晚灯", 74),
-            };
-            var fakes = new List<ShelfItemVm>();
-            for (int i = 0; i < demo.Length; i++)
-            {
-                var rec = new Data.Models.BookRecord(i + 100, demo[i].Item1 + ".txt", demo[i].Item1,
-                    1024 * 1024, 3_600_000 + i * 120_000, "UTF-8",
-                    DateTimeOffset.Now, DateTimeOffset.Now.AddHours(-i), null);
-                double pct = demo[i].Item3;
-                fakes.Add(new ShelfItemVm
+                await ResetForSliceAsync();
+                await SetupForSliceAsync(slice.Name);
+                try
                 {
-                    Title = rec.Title,
-                    Subtitle = $"{pct:0}% · 最近今天 12:{i:10}",
-                    VerticalTitle = rec.Title,
-                    CoverSubtitle = ShelfViewModel.WordCountShort(rec.TotalChars),
-                    CoverBrush = ShelfViewModel.CreateShelfVm(rec).CoverBrush,
-                    Percent = pct,
-                    Book = rec,
-                });
+                    await RunSliceBodyAsync(slice.Name, dir);
+                }
+                finally
+                {
+                    await TeardownSliceAsync();
+                }
             }
-            ShelfView.ShowProbeBooks(fakes, $"· {fakes.Count} 本");
-            await Task.Delay(400);
-            Snap(dir, "00-shelf-grid.png");
-            await Shelf.RefreshAsync();
-            ShelfView.RestoreBooks();
-
-            var book = Shelf.Books.FirstOrDefault()?.Book;
-            if (book == null) return;
-
-            await _shell.OpenBookAsync(book.FilePath);
-            Settings.FontSize = 19;                    // 与原型默认字号（19）对齐后再比对
-            Settings.IsSpacingNormal = true;          // 与原型默认行距（1.7）对齐
-            await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[3]);   // 取一章正文，检查满页排版
-            await Task.Delay(700);
-            // 跳章后正文与章标题必须同属一章：正文来自 CurrentPage，章标题是版心控件的 HeaderText
-            string heading = Reader.CurrentPage?.ChapterTitle ?? "";
-            string headingCheck = Page.HeaderText == heading
-                ? "OK"
-                : $"FAIL header=\"{Page.HeaderText}\" chapter=\"{heading}\"";
-            Snap(dir, "03-reader-light.png");
-            await DumpTapZonesAsync(dir);
-            await Task.Delay(300);
-            await DumpChromeTrigger(dir);
-            await Task.Delay(30);
-            await DumpBottomBar(dir);
-            await DumpRunningBands(dir);
-            await DumpTypoPanelAsync(dir);
-            await DumpJumpBackAsync(dir);
-            await DumpTtsPanelAsync(dir);
-            await DumpSelectionAsync(dir);
-            await DumpVoiceSettingsAsync(dir);
-            await DumpDoubaoTtsAsync(dir);
-            var page = Reader.CurrentPage;
-            File.WriteAllText(Path.Combine(dir, "diag.txt"),
-                $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
-                $"pager.LineHeight={(Reader.Session.Pager as Text.WpfChapterPager)?.LineHeight} pages={page?.PageCount}\n" +
-                $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentMode} gapEms={Page.ParagraphGapEms}\n" +
-                $"view={Page.DebugMetrics} firstLine=\"{(Page.PageLines is { Count: > 0 } l ? l[0].Text : "")}\"\n" +
-                $"win={_window.ActualWidth}x{_window.ActualHeight} shelfBody={ShelfView.ShelfBody.ActualWidth} contCard={ShelfView.ContinueCard.ActualWidth} width={ShelfView.ContinueCard.Width} max={ShelfView.ContinueCard.MaxWidth}\n" +
-                $"chapterHeader={headingCheck}\n" +
-                $"highlight={Page.HighlightStart}/{Page.HighlightLength}");
-
-            _shell.CloseDrawer();
-            await Task.Delay(350);
-            await DumpTocScrollAsync(dir);
-
-            _shell.OpenDrawer(DrawerTab.Toc);
-            await Task.Delay(550);
-            Snap(dir, "04-drawer-toc.png");
-
-            _shell.OpenDrawer(DrawerTab.Search);
-            await Task.Delay(450);
-            Reader.Search.Keyword = "灯";
-            await Reader.Search.SearchCommand.ExecuteAsync(null);
-            await Task.Delay(1600);
-            Snap(dir, "05-drawer-search.png");
-
-            _shell.OpenDrawer(DrawerTab.Settings);
-            await Task.Delay(450);
-            Snap(dir, "06-drawer-settings.png");
-            PanelSet.ScrollToEnd();          // 点击区在设置面板底部
-            await Task.Delay(300);
-            Snap(dir, "06b-drawer-settings-zones.png");
-            PanelSet.ScrollToTop();
-
-            SetThemeForProbe("夜间");
-            await Task.Delay(350);
-            Snap(dir, "07-drawer-settings-night.png");
-            PanelSet.ScrollToEnd();
-            await Task.Delay(300);
-            Snap(dir, "07b-drawer-settings-zones-night.png");
-            PanelSet.ScrollToTop();
-            _shell.CloseDrawer();
-            await Task.Delay(500);
-            Snap(dir, "08-reader-night.png");
-
-            SetThemeForProbe("纸白");
-            await Task.Delay(300);
-            _shell.CloseDrawer();
-
-            // 书签面板
-            await Reader.AddBookmarkCommand.ExecuteAsync(null);
-            await Task.Delay(400);
-            _shell.OpenDrawer(DrawerTab.Bookmarks);
-            await Task.Delay(500);
-            Snap(dir, "09-drawer-bookmarks.png");
-            if (Drawer.BookmarkList.Items.Count > 1) Drawer.BookmarkList.SelectedIndex = 1;   // 覆盖选中态（强调底）对比度
-            SetThemeForProbe("夜间");
-            await Task.Delay(350);
-            Snap(dir, "09b-drawer-bookmarks-night.png");
-            _shell.OpenDrawer(DrawerTab.Toc);
-            await Task.Delay(450);
-            Snap(dir, "09c-drawer-toc-night.png");
-            CheckListContrast(dir);
-            SetThemeForProbe("纸白");
-            _shell.CloseDrawer();
-            await Task.Delay(400);
-
-            // 回到书架：检查继续阅读卡（浅色）
-            await _shell.CloseReaderCommand.ExecuteAsync(null);
-            await Task.Delay(700);
-            Snap(dir, "10-shelf-continue.png");
-
-            // 替换净化走查（原正文净化）：打开净化测试书、确认规则、页签与设置面板
-            await DumpCleanupAsync(dir);
-            // 目录规则走查：内置规则、测试区、全局 / 本书规则、重建与位置保持
-            await DumpTocRulesAsync(dir);
         }
         catch (Exception ex)
         {
@@ -270,10 +194,354 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         finally
         {
             // 探针是无值守的（tools/verify.sh 同步等进程退出）：跑完必须关窗，
-            // 否则第 3 关门禁会一直挂在这里，diag 断言永远没机会执行。
+            // 否则验证脚本会一直等在这里，diag 断言永远没机会执行。
             // 走窗口的正常关闭流程：先保存阅读位置和设置，再退出。
             _window.Close();
         }
+    }
+
+    /// <summary>各切片前统一复位的非集合设置键（写成 JSON null，Load 时按未设置回默认；迁移标记键保留不动）。</summary>
+    private static readonly string[] SliceResetScalarKeys =
+    [
+        SettingsStore.KeyTheme, SettingsStore.KeyFontSize, SettingsStore.KeyLineSpacing,
+        SettingsStore.KeyIndent, SettingsStore.KeyFontFamily, SettingsStore.KeyTtsRate,
+        SettingsStore.KeyTapZones,
+        SettingsStore.KeyPageHeader, SettingsStore.KeyPageFooter, SettingsStore.KeyPageHfFontSize,
+        SettingsStore.KeyPageHeadCustom, SettingsStore.KeyPageFootCustom,
+        SettingsStore.KeyTtsMode, SettingsStore.KeyTtsProvider,
+        SettingsStore.KeyAiPreset, SettingsStore.KeyAiBaseUrl, SettingsStore.KeyAiModel,
+        SettingsStore.KeySecretTencentId, SettingsStore.KeySecretTencentKey, SettingsStore.KeySecretAiKey,
+        SettingsStore.KeySecretDoubaoApiKey, SettingsStore.KeySecretVolcAccessKey, SettingsStore.KeySecretVolcSecretKey,
+        SettingsStore.KeyTtsVoiceNarrator, SettingsStore.KeyTtsVoiceMale, SettingsStore.KeyTtsVoiceFemale,
+        SettingsStore.KeyTtsTier, SettingsStore.KeyDoubaoVoicesCache,
+        SettingsStore.KeyDoubaoVoiceNarrator, SettingsStore.KeyDoubaoVoiceMale, SettingsStore.KeyDoubaoVoiceFemale,
+        SettingsStore.KeyTocGlobal,
+        SettingsStore.KeyReplacementMaster, SettingsStore.KeyReplacementGlobal,
+        SettingsStore.LegacyKeyCleanupMaster, SettingsStore.LegacyKeyCleanupGlobal,
+    ];
+
+    /// <summary>
+    /// 切片公共复位：不依赖上一个切片留下的界面或设置现场。关书时 CloseBookAsync 会停止朗读、清空角色与语音错误、
+    /// 卸载本书净化与目录规则；再把临时库中的设置键清成 null 并重新 Load 到现有视图模型，回到首次启动初态。
+    /// </summary>
+    private async Task ResetForSliceAsync()
+    {
+        _shell.ConfirmCancelCommand.Execute(null);
+        Settings.Toc.Editor.Close();
+        Settings.Replacement.Editor.Close();
+        Settings.CloseSubPage();
+        _shell.CloseDrawer();
+        ReaderView.PinChrome(false);
+
+        if (_shell.IsReaderOpen || Reader.IsBookOpen)
+        {
+            await _shell.CloseReaderCommand.ExecuteAsync(null);
+            if (Reader.IsBookOpen) await Reader.CloseBookAsync();
+            await Task.Delay(200);
+        }
+        Reader.IsTtsActive = false;
+        Reader.Speech.Clear();
+
+        // 先复位豆包假数据源并等掉残留的目录刷新任务，避免迟到的回调在清键后又把缓存写回临时库
+        DoubaoFetch = _ => Task.FromResult(ProbeDoubaoVoices());
+        if (Settings.SpeechSettings?.PendingDoubaoRefresh is { } pendingRefresh)
+        {
+            try { await pendingRefresh.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch { /* 上一个切片遗留拉取的失败不影响本切片初态 */ }
+        }
+
+        // 先落库并作废所有未触发的防抖保存，防止复位后旧防抖又把改动写回来
+        await _store.FlushAsync();
+
+        foreach (string key in SliceResetScalarKeys)
+            await _library.SaveSettingAsync<string?>(key, null);
+        foreach (string key in Typo.StorageKeys)
+            await _library.SaveSettingAsync<string?>(key, null);
+
+        foreach (var b in await _library.GetShelfAsync())
+        {
+            foreach (string key in new[]
+            {
+                SettingsStore.TocBookKey(b.Id),
+                SettingsStore.ReplacementBookKey(b.Id),
+                SettingsStore.LegacyCleanupBookKey(b.Id),
+                SettingsStore.RoleVoicesKey(b.Id),
+                SettingsStore.RoleManualKey(b.Id),
+                SettingsStore.RoleFixedKey(b.Id),
+                SettingsStore.RoleFixedDoubaoKey(b.Id),
+            })
+            {
+                await _library.SaveSettingAsync<string?>(key, null);
+            }
+        }
+
+        await Settings.LoadAsync();
+        Settings.Toc.IsGlobalTab = true;
+        Settings.Replacement.IsGlobalTab = true;
+        Settings.SelectVoiceTab(SettingsViewModel.VoiceTab.Service);
+        SetThemeForProbe("纸白");
+        await _store.FlushAsync();
+
+        Reader.Search.Keyword = string.Empty;
+        Reader.HideJumpBackCommand.Execute(null);
+        await Shelf.RefreshAsync();
+        await Task.Delay(200);
+        _window.UpdateLayout();
+    }
+
+    /// <summary>按测试书标题在书架里找书：书架按最后阅读时间倒序，跨切片后 FirstOrDefault 不一定是主测试书。</summary>
+    private Data.Models.BookRecord? FindShelfBook(string title)
+        => Shelf.Books.FirstOrDefault(b => b.Title == title)?.Book;
+
+    /// <summary>打开主测试书《灯下漫记》并定位到指定章首（默认第 4 章满页正文，与原全量走查前半段现场一致）。</summary>
+    private async Task OpenMainBookAsync(int chapterIndex = 3)
+    {
+        var book = FindShelfBook(ProbeTestData.MainBookTitle)
+                   ?? throw new InvalidOperationException("书架未找到主测试书：" + ProbeTestData.MainBookTitle);
+        await _shell.OpenBookAsync(book.FilePath);
+        Settings.FontSize = 19;                    // 与原型默认字号（19）对齐后再比对
+        Settings.IsSpacingNormal = true;          // 与原型默认行距（1.7）对齐
+        if (chapterIndex >= 0 && chapterIndex < Reader.Chapters.Count)
+            await Reader.GoToChapterCommand.ExecuteAsync(Reader.Chapters[chapterIndex]);
+        await Task.Delay(700);
+        ReaderView.ShowChrome();
+        await Task.Delay(250);
+        _window.UpdateLayout();
+    }
+
+    /// <summary>各切片的专属前置（公共复位已完成：未开书、纸白主题、抽屉关闭、规则与语音配置为默认）。</summary>
+    private async Task SetupForSliceAsync(string name)
+    {
+        switch (name)
+        {
+            case "reader":
+                // reader 段自己从书架主题截图开始
+                break;
+            case "toc":
+                // 原基线进入 toc 时位于第 1 章首页（typo ⑧ 恢复默认还原到已保存进度 ch0p0），
+                // DumpTocScrollAsync ⑨ 也明确按「首屏以内的章」验证回到原章后目录停在顶部。
+                await OpenMainBookAsync(0);
+                break;
+            case "bottom":
+                // 原流程 bottom 紧跟 chrome（chrome 会锁定并显示工具栏，由 bottom 在中段解锁）
+                await OpenMainBookAsync();
+                ReaderView.PinChrome(true);
+                ReaderView.ShowChrome();
+                await Task.Delay(300);
+                break;
+            case "running":
+                // 原流程 running 紧跟 bottom（bottom 已解锁并早已收起工具栏，页眉页脚透明度稳定在 1）；
+                // running ③ 断言隐去时 head=1，因此先把工具栏收起并等淡入落定再进断言。
+                await OpenMainBookAsync();
+                ReaderView.PinChrome(false);
+                ReaderView.HideChrome(force: true);
+                await Task.Delay(500);
+                break;
+            case "jumpback":
+            case "select":
+                // 原基线中这两段紧跟 typo ⑧ 的进度还原之后，现场为第 1 章首页（ch0p0）。
+                await OpenMainBookAsync(0);
+                break;
+            case "tapzones":
+            case "chrome":
+            case "typo":
+            case "tts":
+            case "voice":
+                await OpenMainBookAsync();
+                break;
+            case "cleanup":
+            {
+                // 净化段第 ① 项要求打开书落在第 1 章（含「（求月票）」标题）：重置本书阅读进度到章首
+                if (FindShelfBook(ProbeTestData.CleanupBookTitle) is { } book)
+                {
+                    await _library.SaveProgressAsync(
+                        book.Id, new Data.Models.ProgressSnapshot(0, 0, 0, DateTimeOffset.Now));
+                }
+                break;
+            }
+            case "toc-rules":
+            {
+                // 目录规则段第 ⑤ 项断言规则测试书的书签数恰好为 1：同进程重复运行时先清掉旧书签
+                if (FindShelfBook(ProbeTestData.TocRuleBookTitle) is { } book)
+                {
+                    foreach (var bm in await _library.GetBookmarksAsync(book.Id))
+                        await _library.RemoveBookmarkAsync(bm.Id);
+                }
+                break;
+            }
+            default:
+                throw new InvalidOperationException("未知切片：" + name);
+        }
+    }
+
+    private async Task RunSliceBodyAsync(string name, string dir)
+    {
+        switch (name)
+        {
+            case "reader": await DumpReaderBaseAsync(dir); break;
+            case "tapzones": await DumpTapZonesAsync(dir); break;
+            case "chrome": await DumpChromeTrigger(dir); break;
+            case "bottom": await DumpBottomBar(dir); break;
+            case "running": await DumpRunningBands(dir); break;
+            case "typo": await DumpTypoPanelAsync(dir); break;
+            case "jumpback": await DumpJumpBackAsync(dir); break;
+            case "tts": await DumpTtsCombinedAsync(dir); break;
+            case "voice": await DumpVoiceSettingsAsync(dir); break;
+            case "select": await DumpSelectionAsync(dir); break;
+            case "toc": await DumpTocAndDrawersAsync(dir); break;
+            case "cleanup": await DumpCleanupAsync(dir); break;
+            case "toc-rules": await DumpTocRulesAsync(dir); break;
+            default: throw new InvalidOperationException("未知切片：" + name);
+        }
+    }
+
+    /// <summary>每个切片跑完后的收尾（放在 finally）：关掉残留弹层与抽屉、解锁工具栏、停掉仍在进行的朗读并还原纸白主题。</summary>
+    private async Task TeardownSliceAsync()
+    {
+        try
+        {
+            Settings.Toc.Editor.Close();
+            Settings.Replacement.Editor.Close();
+            Settings.CloseSubPage();
+            _shell.CloseDrawer();
+            ReaderView.PinChrome(false);
+            if (Reader.IsTtsActive) await Reader.CloseBookAsync();
+            SetThemeForProbe("纸白");
+            DoubaoFetch = _ => Task.FromResult(ProbeDoubaoVoices());
+            await _store.FlushAsync();
+            await Task.Delay(150);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("UiProbe.Teardown", ex);
+        }
+    }
+
+    /// <summary>reader 切片：书架与主题基础截图、默认书第 4 章满页排版与跳章章名一致性（diag.txt）。</summary>
+    private async Task DumpReaderBaseAsync(string dir)
+    {
+        SetThemeForProbe("纸白");
+        await Task.Delay(700);
+        Snap(dir, "01-shelf-light.png");
+
+        SetThemeForProbe("夜间");
+        await Task.Delay(350);
+        Snap(dir, "02-shelf-night.png");
+        SetThemeForProbe("纸白");
+        await Task.Delay(250);
+
+        // 合成 8 本书，检查网格列宽 / 间距 / 卡片比例（与原型书架子网格比对）
+        var demo = new[]
+        {
+            ("长夜行舟", "沈孤鸿", 62), ("山河故人", "顾青衫", 31), ("拾遗录", "温不器", 88),
+            ("雾中楼台", "白鹭洲", 5), ("剑与秤", "陆停云", 47), ("春山旧事", "苏篆", 100),
+            ("纸上江湖", "丁一舟", 12), ("南巷书店", "陈晚灯", 74),
+        };
+        var fakes = new List<ShelfItemVm>();
+        for (int i = 0; i < demo.Length; i++)
+        {
+            var rec = new Data.Models.BookRecord(i + 100, demo[i].Item1 + ".txt", demo[i].Item1,
+                1024 * 1024, 3_600_000 + i * 120_000, "UTF-8",
+                DateTimeOffset.Now, DateTimeOffset.Now.AddHours(-i), null);
+            double pct = demo[i].Item3;
+            fakes.Add(new ShelfItemVm
+            {
+                Title = rec.Title,
+                Subtitle = $"{pct:0}% · 最近今天 12:{i:10}",
+                VerticalTitle = rec.Title,
+                CoverSubtitle = ShelfViewModel.WordCountShort(rec.TotalChars),
+                CoverBrush = ShelfViewModel.CreateShelfVm(rec).CoverBrush,
+                Percent = pct,
+                Book = rec,
+            });
+        }
+        ShelfView.ShowProbeBooks(fakes, $"· {fakes.Count} 本");
+        await Task.Delay(400);
+        Snap(dir, "00-shelf-grid.png");
+        await Shelf.RefreshAsync();
+        ShelfView.RestoreBooks();
+
+        await OpenMainBookAsync();
+        // 跳章后正文与章标题必须同属一章：正文来自 CurrentPage，章标题是版心控件的 HeaderText
+        string heading = Reader.CurrentPage?.ChapterTitle ?? "";
+        string headingCheck = Page.HeaderText == heading
+            ? "OK"
+            : $"FAIL header=\"{Page.HeaderText}\" chapter=\"{heading}\"";
+        Snap(dir, "03-reader-light.png");
+        var page = Reader.CurrentPage;
+        File.WriteAllText(Path.Combine(dir, "diag.txt"),
+            $"Page.FontSize={Page.FontSize} LineSpacing={Page.LineSpacing} ActualH={Page.ActualHeight} ContentW={Page.ContentWidth}\n" +
+            $"pager.LineHeight={(Reader.Session.Pager as Text.WpfChapterPager)?.LineHeight} pages={page?.PageCount}\n" +
+            $"lines={Page.PageLines?.Count} indent={Page.ParagraphIndentMode} gapEms={Page.ParagraphGapEms}\n" +
+            $"view={Page.DebugMetrics} firstLine=\"{(Page.PageLines is { Count: > 0 } l ? l[0].Text : "")}\"\n" +
+            $"win={_window.ActualWidth}x{_window.ActualHeight} shelfBody={ShelfView.ShelfBody.ActualWidth} contCard={ShelfView.ContinueCard.ActualWidth} width={ShelfView.ContinueCard.Width} max={ShelfView.ContinueCard.MaxWidth}\n" +
+            $"chapterHeader={headingCheck}\n" +
+            $"highlight={Page.HighlightStart}/{Page.HighlightLength}");
+    }
+
+    /// <summary>toc 切片：目录滚动与卷分组守卫（diag-toc.txt）、抽屉各页签与夜间截图、列表对比度（diag-contrast.txt）。</summary>
+    private async Task DumpTocAndDrawersAsync(string dir)
+    {
+        _shell.CloseDrawer();
+        await Task.Delay(350);
+        await DumpTocScrollAsync(dir);
+
+        _shell.OpenDrawer(DrawerTab.Toc);
+        await Task.Delay(550);
+        Snap(dir, "04-drawer-toc.png");
+
+        _shell.OpenDrawer(DrawerTab.Search);
+        await Task.Delay(450);
+        Reader.Search.Keyword = "灯";
+        await Reader.Search.SearchCommand.ExecuteAsync(null);
+        await Task.Delay(1600);
+        Snap(dir, "05-drawer-search.png");
+
+        _shell.OpenDrawer(DrawerTab.Settings);
+        await Task.Delay(450);
+        Snap(dir, "06-drawer-settings.png");
+        PanelSet.ScrollToEnd();          // 点击区在设置面板底部
+        await Task.Delay(300);
+        Snap(dir, "06b-drawer-settings-zones.png");
+        PanelSet.ScrollToTop();
+
+        SetThemeForProbe("夜间");
+        await Task.Delay(350);
+        Snap(dir, "07-drawer-settings-night.png");
+        PanelSet.ScrollToEnd();
+        await Task.Delay(300);
+        Snap(dir, "07b-drawer-settings-zones-night.png");
+        PanelSet.ScrollToTop();
+        _shell.CloseDrawer();
+        await Task.Delay(500);
+        Snap(dir, "08-reader-night.png");
+
+        SetThemeForProbe("纸白");
+        await Task.Delay(300);
+        _shell.CloseDrawer();
+
+        // 书签面板
+        await Reader.AddBookmarkCommand.ExecuteAsync(null);
+        await Task.Delay(400);
+        _shell.OpenDrawer(DrawerTab.Bookmarks);
+        await Task.Delay(500);
+        Snap(dir, "09-drawer-bookmarks.png");
+        if (Drawer.BookmarkList.Items.Count > 1) Drawer.BookmarkList.SelectedIndex = 1;   // 覆盖选中态（强调底）对比度
+        SetThemeForProbe("夜间");
+        await Task.Delay(350);
+        Snap(dir, "09b-drawer-bookmarks-night.png");
+        _shell.OpenDrawer(DrawerTab.Toc);
+        await Task.Delay(450);
+        Snap(dir, "09c-drawer-toc-night.png");
+        CheckListContrast(dir);
+        SetThemeForProbe("纸白");
+        _shell.CloseDrawer();
+        await Task.Delay(400);
+
+        // 回到书架：检查继续阅读卡（浅色）
+        await _shell.CloseReaderCommand.ExecuteAsync(null);
+        await Task.Delay(700);
+        Snap(dir, "10-shelf-continue.png");
     }
 
     private void SetThemeForProbe(string name)
@@ -777,9 +1045,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     /// 固定与删除 / 音色选择子页（与设置共用的选择器固定高 240）/ 未配置密钥时可去设置。
     /// 播放态用视图模型属性模拟，不联网、不出声；固定表的改动用临时库，结束后恢复。
     /// </summary>
-    private async Task DumpTtsPanelAsync(string dir)
+    private async Task DumpTtsPanelAsync(List<string> lines, string dir)
     {
-        var lines = new List<string>();
         _shell.OpenDrawer(DrawerTab.Tts);
         await Task.Delay(450);
         var panel = Drawer.PanelTts;
@@ -1055,8 +1322,6 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Reader.Speech.Clear();
         _shell.CloseDrawer();
         await Task.Delay(300);
-
-        File.WriteAllLines(Path.Combine(dir, "diag-tts.txt"), lines);
     }
 
     /// <summary>正文选中与「从这里开始听」（规范 v2.5 §3.10）：命中换算、选区、右键按钮、朗读起点。</summary>
@@ -1562,14 +1827,43 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     }
 
     /// <summary>
-    /// 朗读页签 · 豆包目录就绪态（规范 v2.8 §3.13）：承接设置探针写入的豆包凭据与目录缓存，
+    /// tts 切片：先跑朗读页签守卫（①–⑫），再显式准备豆包凭据与 12 个音色目录缓存跑豆包就绪态守卫（⑬–⑯），
+    /// 最后合并一次写出 diag-tts.txt，不依赖 voice 切片先跑。
+    /// </summary>
+    private async Task DumpTtsCombinedAsync(string dir)
+    {
+        var lines = new List<string>();
+        await DumpTtsPanelAsync(lines, dir);
+
+        // 原流程里豆包就绪态承接「设置 · 朗读」探针写入的豆包凭据与目录缓存（假 ListSpeakers + 固定时钟）。
+        // 合并进 tts 切片后在这里自备同一初态，使 tts 可独立或与任意切片组合运行。
+        var speechSettings = Settings.SpeechSettings!;
+        await speechSettings.SetProviderAsync(DoubaoVoiceCatalog.ProviderId);
+        await speechSettings.SetDoubaoSecretAsync(
+            "doubao-probe-api-key-0001",
+            "AKLTprobe-access-key-0001",
+            "probe-secret-key-0002");
+        if (speechSettings.PendingDoubaoRefresh is { } pending) await pending;
+        await speechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, DoubaoVoiceCatalog.DefaultNarratorVoiceId);
+        await speechSettings.SetDefaultVoiceAsync(VoiceGender.Male, DoubaoVoiceCatalog.DefaultMaleVoiceId);
+        await speechSettings.SetDefaultVoiceAsync(VoiceGender.Female, DoubaoVoiceCatalog.DefaultFemaleVoiceId);
+        Settings.VoicePanel?.Reload();
+        Settings.CloseSubPage();
+        _shell.CloseDrawer();
+        await Task.Delay(250);
+
+        await DumpDoubaoTtsAsync(lines, dir);
+        File.WriteAllLines(Path.Combine(dir, "diag-tts.txt"), lines);
+    }
+
+    /// <summary>
+    /// 朗读页签 · 豆包目录就绪态（规范 v2.8 §3.13）：承接上方自备的豆包凭据与目录缓存，
     /// 核对角标、常驻目录提示条隐藏、角色行音色名，以及单档音色选择子页（无档位胶囊、保留说明行、
     /// 12 个音色按目录顺序、场景搜索命中、空态无「在全部档位里搜」、选定即生效）。
     /// 结束后还原为腾讯云 + 系统朗读，后续探针不受影响。
     /// </summary>
-    private async Task DumpDoubaoTtsAsync(string dir)
+    private async Task DumpDoubaoTtsAsync(List<string> lines, string dir)
     {
-        var lines = new List<string>();
         _shell.OpenDrawer(DrawerTab.Tts);
         await Task.Delay(350);
         var panel = Drawer.PanelTts;
@@ -1675,8 +1969,6 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Reader.Speech.Clear();
         _shell.CloseDrawer();
         await Task.Delay(300);
-
-        File.AppendAllLines(Path.Combine(dir, "diag-tts.txt"), lines);
     }
 
     /// <summary>朗读设置「语音服务」页的分组分隔线几何与交互属性（规范 v2.9）：1px 高、不可聚焦不参与命中。</summary>

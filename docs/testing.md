@@ -4,7 +4,11 @@
 
 ## 1. 完整验证
 
-交付用户验收前，以及每次提交前，必须运行完整验证：
+以下三个时机必须运行无参完整验证（不接受部分切片结果）：
+
+1. **工作项首次交付用户验收前**；
+2. **用户要求提交前**；
+3. 验收修复循环中改动**命中共享敏感路径清单**或**跨多个模块**时（见第 2 节）。
 
 ```bash
 bash tools/verify.sh
@@ -17,21 +21,73 @@ bash tools/verify.sh
 | 1 | `dotnet build InkReader.slnx -c Debug -warnaserror` | 编译成功，0 个警告 |
 | 2 | 架构规则检查 | `Views/` 下的代码后置不引用 `LibraryService`、`AppDatabase`、`BookContext` 和 `InkReader.Data` 命名空间；`src/InkReader.App` 中没有 `async void`；`MainWindow.xaml.cs` 不超过 150 行 |
 | 3 | `dotnet test InkReader.slnx -c Debug --no-build` | 全部测试通过 |
-| 4 | 走查探针（见第 4 节） | 14 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库和朗读缓存没有被修改 |
+| 4 | 全量走查探针（13 个切片全跑，见第 2、4 节） | 14 个诊断文件全部存在，其中没有 `FAIL`；没有 `probe-error.txt`；正式数据库和朗读缓存没有被修改 |
 
-探针的输出目录是 `artifacts/verify/`，每次运行前会先清空。`artifacts/` 不纳入版本管理。
+探针的输出目录是 `artifacts/verify/`，每次运行前脚本会先删除旧的诊断文件（`diag*.txt` 与 `probe-error.txt`，删除失败则直接报错退出），程序启动时也会重建临时数据库目录 `data/`，确保不会把上一轮残留的诊断文件误判为本次结果。`artifacts/` 不纳入版本管理。完整验证运行第 4 关时会显式清除外部环境变量 `INKREADER_PROBE_ONLY`，确保跑的是全量 13 个切片，通过后输出 `ALL GREEN: ...`。
 
-## 2. 按改动范围运行最小验证
+## 2. 分层验证：内环、验收修复中间轮次与完整兜底
 
-每完成一个逻辑块，先运行对应层的验证：
+探针按场景划分为 **13 个命名切片**，每个切片自带前置 Setup 与收尾 Teardown（关抽屉、解锁边栏、关书/开指定书、清设置键并重载、还原主题），**可单独运行、可与任意切片组合在同一进程内按任意顺序运行**。全量单元测试实测约 22 秒，成本远低于全量探针，因此分片验证默认保留全量单元测试。
 
-| 改动范围 | 命令 |
-|---|---|
-| `src/InkReader.Core` | `dotnet test tests/InkReader.Core.Tests` |
-| `src/InkReader.Data` | `dotnet test tests/InkReader.Data.Tests` |
-| `src/InkReader.Speech` | `dotnet test tests/InkReader.Speech.Tests` |
-| `src/InkReader.App` | `dotnet test tests/InkReader.App.Tests`，并运行一次探针 |
-| 多个层 | 运行完整验证 |
+### 2.1 验证脚本参数
+
+```bash
+bash tools/verify.sh                        # 完整四关（全量单测 + 13 个切片），输出 ALL GREEN
+bash tools/verify.sh --probe toc,cleanup    # 编译 + 架构检查 + 全量单测 + 指定切片，输出 PARTIAL PROBE GREEN
+bash tools/verify.sh --probe toc --probe cleanup   # 同上，--probe 可重复指定
+bash tools/verify.sh --skip-probe           # 编译 + 架构检查 + 全量单测，不启动 GUI 探针，输出 TESTS GREEN
+```
+
+- `--probe <列表>`：逗号分隔切片名（忽略大小写、自动去重、支持 `--probe=a,b` 写法与重复 `--probe`），特殊值 `all` 等价于全量切片。第 4 关只校验本次所跑切片对应的诊断文件存在、无 `FAIL`、无 `probe-error.txt`，并同样校验正式数据库与正式朗读缓存未修改；旧诊断文件在每次运行前已全部删除，因此校验时目录里的 `diag*.txt` 只会是本次运行新写出的，未跑切片的旧截图虽然可能还在目录中但不会被当作本次产出。部分运行只产出本次切片的诊断文件与相关截图，不能据此做跨切片的整包截图比对或交付验收。
+- `--skip-probe`：跳过第 4 关，不启动任何窗口，适合纯逻辑内环快速检查。不能与 `--probe` 同时使用。
+- 参数错误（未知选项、未知切片名、空列表、连续逗号空段、`--probe` 与 `--skip-probe` 混用）会在执行编译前以退出码 `2` 失败并打印用法。
+- 也可绕过脚本直接指定探针环境变量（`all`、空或未设置均为全量；未知名称会写入 `probe-error.txt` 并关窗退出）：
+
+```bash
+INKREADER_PROBE="<输出目录>" INKREADER_PROBE_ONLY="toc,cleanup" dotnet run --project src/InkReader.App
+```
+
+### 2.2 三档执行规则
+
+| 档位 | 触发时机 | 执行内容 |
+|---|---|---|
+| 第 1 档：编码内环 | 每完成一个逻辑块、调试中 | `bash tools/verify.sh --probe <相关切片>`；纯非界面逻辑可用 `bash tools/verify.sh --skip-probe`；命中共享敏感路径或跨多个模块时跑无参完整验证 |
+| 第 2 档：验收修复中间轮次 | 用户验收反馈 bug，修完交回用户复验前 | 改动未命中共享敏感路径且局限在明确模块内：`bash tools/verify.sh --probe <受影响切片>`（已含全量单测）；命中共享敏感路径或跨多个模块：无参完整 `bash tools/verify.sh` |
+| 第 3 档：交付与提交 | 工作项首次交付用户验收前、用户要求提交前 | **必须**无参完整 `bash tools/verify.sh` 通过 |
+
+### 2.3 切片速查表（改动范围 → 建议切片）
+
+| 切片名 | 产出诊断文件 | 覆盖范围 | 改动这些模块/功能时建议先跑 |
+|---|---|---|---|
+| `reader` | `diag.txt` | 启动页书架守卫、书架主题/网格截图、默认书打开与满页版心参数、跳章后标题与正文一致 | 书架展示、主题切换（局部）、版心基础参数、开书流程 |
+| `tapzones` | `diag-tapzones.txt` | 九宫格热区结构与默认映射、正中格唤出/锁定边栏、左右翻页与配置持久化 | 点击区设置与映射 |
+| `chrome` | `diag-chrome.txt` | 上下工具栏位置、顶/底/边唤出触发区判定 | 边栏唤出触发区（局部） |
+| `bottom` | `diag-bottom.txt` | 底栏比例宽度、居中与贴合、页码槽长变化、点击进度条定位接线与跳转还原 | 底栏进度条与页码槽 |
+| `running` | `diag-running.txt` | 页眉页脚三块几何、分隔线宽度与居中、开关与联动、隐藏后重排 | 页眉页脚设置与显示 |
+| `typo` | `diag-typo.txt` | 排版二级面板导航、页签、预览、分段不越界、边距/字距/字重、段首缩进两选、恢复默认 | 排版面板与缩进方式 |
+| `jumpback` | `diag-jumpback.txt` | 回退提示出现位置与几何、章内页码口径、点击回退、翻页后隐藏 | 进度拖动回退提示 |
+| `tts` | `diag-tts.txt` | 朗读抽屉 5 页签、朗读页签四态与角色三张面板、组内搜索、设为固定/删除固定、音色选择子页、缺密钥/豆包目录缺失提示与设置直达；豆包目录就绪态与单档选择器 | 朗读页签、角色面板、音色选择器、豆包朗读态 |
+| `voice` | `diag-voice.txt` | 设置·朗读二级页签、朗读方式、密钥掩码、档位切换、默认音色手风琴与选择器、豆包凭据成对校验/目录拉取与失败重试/单档选择器 | 语音服务设置、凭据与目录状态卡、默认音色槽 |
+| `select` | `diag-select.txt` | 正文坐标命中换算、选中与右键「从这里开始听」、选区起读与顶栏默认起点 | 正文选中与起读 |
+| `toc` | `diag-toc.txt`、`diag-contrast.txt` | 目录定位当前章、吸顶卷头切换与接管、卷收起贴底/全收起、末尾滚动无空白、抽屉各页签与夜间截图、三列表前景对比度 | 目录滚动/卷分组/列表对比度、抽屉骨架页签（非面板内部） |
+| `cleanup` | `diag-cleanup.txt` | 替换净化未确认/确认卡/暂不启用、总开关警告、管理态统计与规则 meta、页签宽度不随滚动条跳变、内置编辑与本书规则、阅读页净化与作者话折叠/展开、搜索过滤与恢复 | 替换净化规则、作者话折叠、净化统计与相关面板 |
+| `toc-rules` | `diag-toc-rules.txt` | 目录规则全局/本书页签、内置规则编辑与测试区、新建全局/本书规则与重建、位置与书签保持、缓存指纹失效、页签宽度稳定 | 目录规则配置、规则编辑与重建 |
+
+> 单元测试项目与切片的对应：`Core` 的章节识别、规则、净化引擎改动若会被阅读页或面板消费，优先跑 `toc` / `toc-rules` / `cleanup` / `reader` 中受影响的切片，而不只是跑 `dotnet test tests/InkReader.Core.Tests`（分层只按工程边界挑测试容易漏掉「规则变了但阅读页没按新规则重建」这类集成问题）。
+
+### 2.4 共享敏感路径清单（命中任意一项 → 直接跑全量探针，不靠猜）
+
+以下文件/目录被多个切片共同依赖或属于全局视觉/外壳/排版基础，改动其中任何一个时，第 1、2 档都必须升级为 `bash tools/verify.sh` 全量验证：
+
+- `src/InkReader.App/Themes/`（`Styles.xaml`、`Icons.xaml`、`ReaderThemes.cs` 全局样式、控件模板与主题令牌）；
+- `src/InkReader.App/App.xaml` 与 `src/InkReader.App/App.xaml.cs`（应用级资源与探针入口装配）；
+- `src/InkReader.App/MainWindow.xaml` 与 `src/InkReader.App/MainWindow.xaml.cs`（主窗口壳层、确认框与根容器）；
+- `src/InkReader.App/Views/DrawerView.xaml` 与 `src/InkReader.App/Views/DrawerView.xaml.cs`（抽屉骨架、分段页签与所有二级面板宿主）；
+- `src/InkReader.App/Views/ReaderView.xaml` 与 `src/InkReader.App/Views/ReaderView.xaml.cs`（阅读页外壳、工具栏、底栏、页眉页脚宿主与点击热区）；
+- `src/InkReader.App/Controls/PageView.cs`、`src/InkReader.App/Text/`（版心绘制、分页器与文本排版引擎，影响页码、偏移、选中、净化与底栏定位）；
+- `src/InkReader.App/ViewModels/ShellViewModel.cs`、`src/InkReader.App/ViewModels/Settings/SettingsViewModel.cs`（外壳导航/抽屉/确认框/提示消息、设置二级页导航与跨面板共享状态）；
+- `src/InkReader.App/ViewModels/ReaderViewModel.cs`、`src/InkReader.App/ViewModels/ReaderSession.cs`（阅读会话、开书与重建调度、朗读主流程，跨多个切片共享）；
+- `tools/verify.sh`、探针公共基础设施（`UiProbe.cs` 中切片调度与公共 Setup/Teardown、`ProbeTestData.cs`）。改这些本身会影响全量验证口径，验收时先跑全量确认。
 
 ## 3. 单元测试
 
@@ -59,8 +115,15 @@ bash tools/verify.sh
 
 探针只在 Debug 版本中存在，发布版本不包含。它会自动打开界面，把关键状态渲染成截图，并写出诊断文件。探针模式给豆包音色目录注入确定性的假 `ListSpeakers` 与固定时钟，不发真实网络请求，也不碰正式数据库与正式缓存。
 
+默认（不设置 `INKREADER_PROBE_ONLY`）按固定顺序运行全部 13 个切片（切片表见第 2.3 节），14 个诊断文件齐全。每个切片运行前都会重置临时库中的规则、净化、朗读配置与界面状态，因此单个切片或自定义顺序切片的结果与全量运行时一致。部分切片运行时只新写这些切片的诊断文件与相关截图；旧的截图不会被脚本主动删除，如残留在此前输出目录中，只比对自己本次运行新生成的截图即可（诊断文件则每次先全部删除，不会混入旧文件）。
+
 ```bash
+# 推荐走脚本（每次先删除旧诊断文件、由程序重建临时数据库，并校验本次诊断文件）：
+bash tools/verify.sh --probe toc,cleanup
+
+# 或手动运行（未指定 INKREADER_PROBE_ONLY 时为全量）：
 INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
+INKREADER_PROBE="<输出目录>" INKREADER_PROBE_ONLY="toc,cleanup" dotnet run --project src/InkReader.App
 ```
 
 ### 4.1 截图
@@ -90,6 +153,9 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 ### 4.3 编写探针断言时要注意的规则
 
+- **切片自包含**：新增检查归入一个既有切片（或新建切片并同步登记到 `UiProbe.AllSlices` 与 `tools/verify.sh` 的 `ALL_SLICES` / `diag_files_for_slice`）。不得依赖排在前面切片的现场（打开的书、抽屉状态、主题、已保存的密钥、已确认的净化规则、已有书签数或目录规则条数）；需要什么前置环境就在切片 Setup（或 `ResetForSliceAsync` 之后的专属 Setup）里自己准备，并把临时状态清理放在切片 Teardown / `finally`。
+- **复位机制**：公共复位 `ResetForSliceAsync` 通过把临时库中设置键写成 JSON `null` 再调用 `Settings.LoadAsync()` 重新载入内存模型（含排版、点击区、语音凭据/目录缓存、净化与目录规则）。新增需要跨切片复位的持久化设置时，把键加入 `SliceResetScalarKeys` 或书籍键清理循环。
+- **诊断文件归属唯一**：一个诊断文件只由一个切片负责写出（`tts` 段内部把 `DumpTtsPanelAsync` 与 `DumpDoubaoTtsAsync` 收集进同一个 `lines` 列表一次写出，不要再用 `File.AppendAllLines` 跨方法/跨切片追加）。
 - 探针运行结束时必须关闭主窗口，否则 `tools/verify.sh` 的第 4 关会一直等待。
 - 比较窗口几何时使用 `ReaderPanel` 或 `PageHost` 的尺寸。不要使用 `Window.ActualHeight` 和 `ActualWidth`，这两个值包含标题栏和边框。
 - 分页器可能在界面完成布局前拿到 1px 的高度。断言前要等待布局完成。
@@ -130,7 +196,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 ## 7. 测试数据
 
 - 探针运行时使用自动生成的测试书。`ProbeTestData` 在输出目录的 `testdata/` 中生成 5 本内容固定的测试书：`灯下漫记`（40 章，分三卷：第一卷 18 章、第二卷 6 章、第三卷 16 章「第一卷 雾起寒江 / 第二卷 山雨欲来 / 第三卷 长夜将晓」，探针打开的是这一本，用于目录卷分组、吸顶、收起贴底与末尾滚动检查）、`雾港手记`（8 章，正文净化走查用：每章含水印行、导航行、行内域名、翻页残句、连续重复段、带求月票后缀的标题、章首 / 章尾各一条可学习的候选水印，以及位于章末的两段作者话——作者话开头后直到章末都属于它）、`山河旧事`（8 章，不分卷）、`纸上随笔`（5 章，不分卷）、`格式试验`（3 章，标题为 `【1】起风` / `【2】落雨` / `【3】归人`：默认内置目录规则识别不到，用于目录规则走查——新建全局 / 本书规则后按新规则建立目录，验证全局生效、本书优先与后台重建）。
-- 探针使用输出目录中的临时数据库（`artifacts/verify/data/inkreader.db`），每次运行前清空，不读写正式数据库（`%LOCALAPPDATA%\InkReader\inkreader.db`）。`tools/verify.sh` 在运行前后比较正式数据库和它的日志文件，发现变化时返回失败。
+- 探针使用输出目录中的临时数据库（`artifacts/verify/data/inkreader.db`），每次探针启动时由程序删除 `data/` 目录后重建并重新生成测试书，不读写正式数据库（`%LOCALAPPDATA%\InkReader\inkreader.db`）。`tools/verify.sh` 在运行前后比较正式数据库和它的日志文件，发现变化时返回失败。
 - 朗读缓存同理：探针设置 `INKREADER_PROBE` 时，缓存根目录落在输出目录的 `speech-cache/` 下，正式缓存 `%LOCALAPPDATA%\InkReader\speech-cache` 不会被写入。`tools/verify.sh` 在探针前后比较正式缓存的文件数与总大小，发现变化时返回失败。测试里涉及缓存的用例一律使用临时目录。
 
 ## 8. 已知环境限制

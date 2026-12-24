@@ -68,18 +68,19 @@ public partial class App : Application
         var window = new MainWindow { DataContext = shell };
         MainWindow = window;
         window.Show();
-        _ = InitializeAsync(shell, window, library);
+        _ = InitializeAsync(shell, window, library, store);
     }
 
     /// <summary>读入设置、刷新书架；调试版在设置了 INKREADER_PROBE 时接着运行走查探针。</summary>
-    private static async Task InitializeAsync(ShellViewModel shell, MainWindow window, LibraryService library)
+    private static async Task InitializeAsync(
+        ShellViewModel shell, MainWindow window, LibraryService library, SettingsStore store)
     {
         try
         {
             await shell.InitializeAsync();
 #if DEBUG
             if (Environment.GetEnvironmentVariable("INKREADER_PROBE") is { Length: > 0 } probeDir)
-                await new Diagnostics.UiProbe(window, shell, library).RunAsync(probeDir);
+                await new Diagnostics.UiProbe(window, shell, library, store).RunAsync(probeDir);
 #endif
         }
         catch (Exception ex)
