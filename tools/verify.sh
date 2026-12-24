@@ -1,10 +1,150 @@
 #!/usr/bin/env bash
-# InkReader pre-commit verification gate (see docs/testing.md section 1).
-# Usage: bash tools/verify.sh
-# Exits non-zero on any failure: build warning, architecture rule violation,
-# test failure, probe FAIL.
+# InkReader verification gate (see docs/testing.md section 1).
+# Usage:
+#   bash tools/verify.sh                       # full gate: build, arch rules, all unit tests, all probe slices
+#   bash tools/verify.sh --probe toc,cleanup   # build, arch rules, all unit tests, selected probe slices
+#   bash tools/verify.sh --skip-probe          # build, arch rules, all unit tests (no UI probe)
+# Exits non-zero on any failure or invalid arguments.
 
 cd "$(dirname "$0")/.." || exit 1
+
+usage() {
+  cat <<'EOF'
+Usage: bash tools/verify.sh [--probe <slice[,slice...]>] [--skip-probe]
+
+Options:
+  --probe <list>   Run selected probe slices (comma separated, repeatable).
+                   Slices: reader, tapzones, chrome, bottom, running, typo, jumpback,
+                           tts, voice, select, toc, cleanup, toc-rules (or "all").
+                   Unit tests (all projects) are always run.
+  --skip-probe     Skip the UI walkthrough probe entirely (unit tests still run).
+  -h, --help       Show this help.
+EOF
+}
+
+# Canonical slice list and diag mapping (must stay in sync with UiProbe.AllSlices).
+ALL_SLICES=(reader tapzones chrome bottom running typo jumpback tts voice select toc cleanup toc-rules)
+
+diag_files_for_slice() {
+  case "$1" in
+    reader)    echo "diag.txt" ;;
+    tapzones)  echo "diag-tapzones.txt" ;;
+    chrome)    echo "diag-chrome.txt" ;;
+    bottom)    echo "diag-bottom.txt" ;;
+    running)   echo "diag-running.txt" ;;
+    typo)      echo "diag-typo.txt" ;;
+    jumpback)  echo "diag-jumpback.txt" ;;
+    tts)       echo "diag-tts.txt" ;;
+    voice)     echo "diag-voice.txt" ;;
+    select)    echo "diag-select.txt" ;;
+    toc)       echo "diag-toc.txt diag-contrast.txt" ;;
+    cleanup)   echo "diag-cleanup.txt" ;;
+    toc-rules) echo "diag-toc-rules.txt" ;;
+    *)         return 1 ;;
+  esac
+}
+
+probe_mode="full"   # full | partial | skip
+raw_probe_args=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --probe)
+      if [ $# -lt 2 ] || [ -z "${2// /}" ]; then
+        echo "ARGUMENT ERROR: --probe requires a non-empty slice list"
+        usage
+        exit 2
+      fi
+      raw_probe_args+=("$2")
+      shift 2
+      ;;
+    --probe=*)
+      val="${1#--probe=}"
+      if [ -z "${val// /}" ]; then
+        echo "ARGUMENT ERROR: --probe requires a non-empty slice list"
+        usage
+        exit 2
+      fi
+      raw_probe_args+=("$val")
+      shift
+      ;;
+    --skip-probe)
+      probe_mode="skip"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ARGUMENT ERROR: unknown argument: $1"
+      usage
+      exit 2
+      ;;
+  esac
+done
+
+if [ ${#raw_probe_args[@]} -gt 0 ]; then
+  if [ "$probe_mode" = "skip" ]; then
+    echo "ARGUMENT ERROR: --probe cannot be combined with --skip-probe"
+    usage
+    exit 2
+  fi
+  probe_mode="partial"
+fi
+
+# Resolve selected slices (preserving order, deduplicated) and expected diag files.
+selected_slices=()
+expected_diags=()
+
+add_slice() {
+  local s="$1" diag d seen
+  if ! diag="$(diag_files_for_slice "$s")"; then
+    return 1
+  fi
+  seen=0
+  for existing in "${selected_slices[@]}"; do
+    if [ "$existing" = "$s" ]; then seen=1; break; fi
+  done
+  if [ "$seen" -eq 0 ]; then selected_slices+=("$s"); fi
+  for d in $diag; do
+    if [[ ! " ${expected_diags[*]} " =~ " ${d} " ]]; then
+      expected_diags+=("$d")
+    fi
+  done
+  return 0
+}
+
+if [ "$probe_mode" = "partial" ]; then
+  joined="$(IFS=,; echo "${raw_probe_args[*]}")"
+  IFS=',' read -ra parts <<< "$joined"
+  for part in "${parts[@]}"; do
+    # trim surrounding spaces
+    name="$(echo "$part" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    if [ -z "$name" ]; then
+      echo "ARGUMENT ERROR: empty slice name in --probe value '$part'"
+      usage
+      exit 2
+    fi
+    if [ "$name" = "all" ]; then
+      for s in "${ALL_SLICES[@]}"; do add_slice "$s"; done
+    else
+      # slice names in UiProbe are lowercase canonical names; accept case-insensitively
+      name_lc="$(echo "$name" | tr '[:upper:]' '[:lower:]')"
+      if ! add_slice "$name_lc"; then
+        echo "ARGUMENT ERROR: unknown probe slice '$name'"
+        echo "Available slices: ${ALL_SLICES[*]}"
+        exit 2
+      fi
+    fi
+  done
+  if [ ${#selected_slices[@]} -eq 0 ]; then
+    echo "ARGUMENT ERROR: no probe slices selected"
+    exit 2
+  fi
+else
+  for s in "${ALL_SLICES[@]}"; do add_slice "$s"; done
+fi
 
 echo "=== [1/4] build (warnings as errors) ==="
 dotnet build InkReader.slnx -c Debug -warnaserror
@@ -35,8 +175,21 @@ echo "=== [3/4] unit tests ==="
 dotnet test InkReader.slnx -c Debug --no-build
 if [ $? -ne 0 ]; then echo "TEST FAIL"; exit 1; fi
 
-echo "=== [4/4] walkthrough probe ==="
-rm -rf artifacts/verify
+if [ "$probe_mode" = "skip" ]; then
+  echo "=== [4/4] walkthrough probe (SKIPPED by --skip-probe) ==="
+  echo "TESTS GREEN: build 0 warnings, architecture rules ok, all unit tests passed (probe skipped)."
+  exit 0
+fi
+
+echo "=== [4/4] walkthrough probe ($probe_mode) ==="
+# Clean previous diagnostic files explicitly rather than rm -rf on the whole directory:
+# avoids recursive bulk-delete guards and avoids directory lock races on Windows.
+# The probe's temporary database directory (data/) is recreated by the app on startup.
+mkdir -p artifacts/verify
+if ! rm -f artifacts/verify/diag*.txt artifacts/verify/probe-error.txt; then
+  echo "PROBE FAIL: could not remove previous diagnostic files in artifacts/verify"
+  exit 1
+fi
 
 # The probe must use its own temporary database. Record the state of the
 # production database before the run and verify afterwards that it is unchanged.
@@ -58,14 +211,19 @@ cache_state() {
 }
 cache_before="$(cache_state)"
 
-INKREADER_PROBE="artifacts/verify" dotnet run --project src/InkReader.App --no-build
+if [ "$probe_mode" = "full" ]; then
+  # Explicitly clear INKREADER_PROBE_ONLY so an ambient shell variable cannot narrow a full gate.
+  env -u INKREADER_PROBE_ONLY INKREADER_PROBE="artifacts/verify" dotnet run --project src/InkReader.App --no-build
+else
+  slice_csv="$(IFS=,; echo "${selected_slices[*]}")"
+  echo "probe slices: $slice_csv"
+  INKREADER_PROBE="artifacts/verify" INKREADER_PROBE_ONLY="$slice_csv" dotnet run --project src/InkReader.App --no-build
+fi
 # probe app may exit non-zero on some Windows setups; rely on diag files instead
 probe_fail=0
 
-# every diagnostic file must be written: a missing file means the probe stopped early
-for f in diag.txt diag-contrast.txt diag-tapzones.txt diag-chrome.txt \
-         diag-bottom.txt diag-running.txt diag-typo.txt diag-jumpback.txt diag-tts.txt diag-voice.txt \
-         diag-select.txt diag-toc.txt diag-cleanup.txt diag-toc-rules.txt; do
+# every diagnostic file expected for this run must be written: a missing file means the probe stopped early
+for f in "${expected_diags[@]}"; do
   if [ ! -f "artifacts/verify/$f" ]; then
     echo "PROBE FAIL: missing $f"
     probe_fail=1
@@ -103,4 +261,9 @@ fi
 
 if [ "$probe_fail" -ne 0 ]; then exit 1; fi
 
-echo "ALL GREEN: build 0 warnings, architecture rules ok, tests passed, probe diag clean, production data untouched."
+if [ "$probe_mode" = "full" ]; then
+  echo "ALL GREEN: build 0 warnings, architecture rules ok, tests passed, probe diag clean, production data untouched."
+else
+  slice_csv="$(IFS=,; echo "${selected_slices[*]}")"
+  echo "PARTIAL PROBE GREEN: build 0 warnings, architecture rules ok, tests passed, slices [$slice_csv] diag clean, production data untouched."
+fi

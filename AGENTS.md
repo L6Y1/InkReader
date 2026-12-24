@@ -245,29 +245,23 @@ UI 需求先完成设计，不直接改业务代码。设计包含：
 
 ### 3.4 阶段 3：编码与自动化验证
 
-Agent 按计划编码。**这一阶段不提交、不推送。**
+Agent 按计划编码。**这一阶段不提交、不推送。** 验证按三档执行（切片清单、切片速查表与共享敏感路径清单见 `docs/testing.md` 第 2 节）：
 
-每完成一个逻辑块，运行该层对应的最小验证：
-
-| 改动范围 | 最小验证 |
+| 时机 | 验证要求 |
 |---|---|
-| `src/InkReader.Core` | `dotnet test tests/InkReader.Core.Tests` |
-| `src/InkReader.Data` | `dotnet test tests/InkReader.Data.Tests` |
-| `src/InkReader.App` | `dotnet test tests/InkReader.App.Tests`，并运行 UI 探针 |
-| 多个层 | 运行完整验证 |
+| 编码内环（每完成一个逻辑块） | 跑全量单元测试 + 改动相关的探针切片：`bash tools/verify.sh --probe <切片列表>`；只改非界面逻辑、不需要界面检查时可用 `bash tools/verify.sh --skip-probe`。改动命中「共享敏感路径清单」或跨多个模块时，升级为完整验证 `bash tools/verify.sh` |
+| 验收修复中间轮次（用户验收反馈 bug，修完交回用户复验前） | 改动未命中「共享敏感路径清单」且局限在明确模块内：可跑「全量单测 + 受影响探针切片」（`bash tools/verify.sh --probe <切片列表>`）；命中共享敏感路径或跨多个模块时必须运行完整验证 |
+| 工作项首次交付用户验收前、以及用户要求提交前 | **必须运行完整验证并通过**（不接受部分切片结果）：`bash tools/verify.sh` |
 
-交付用户验收前，必须运行完整验证并通过：
+`tools/verify.sh` 无参运行时依次执行四关：编译（警告视为错误）→ 架构规则检查（`Views/` 下的代码后置不引用数据层类型、`src/InkReader.App` 中没有 `async void`、`MainWindow.xaml.cs` 不超过 150 行）→ 全量单元测试 → 全量走查探针（使用临时数据库和自动生成的测试书；14 个诊断文件齐全、没有 `probe-error.txt`、诊断内容中没有 `FAIL`、正式数据库与正式朗读缓存没有被修改）。四关全部通过才输出 `ALL GREEN`。
 
-```bash
-bash tools/verify.sh
-```
+`--probe` 与 `--skip-probe` 只用于内环和验收修复中间轮次，不能替代上述完整验证节点。
 
-`tools/verify.sh` 依次执行四关：编译（警告视为错误）→ 架构规则检查（`Views/` 下的代码后置不引用数据层类型、`src/InkReader.App` 中没有 `async void`、`MainWindow.xaml.cs` 不超过 150 行）→ 全量测试 → 走查探针（使用临时数据库和自动生成的测试书；8 个诊断文件齐全、没有 `probe-error.txt`、诊断内容中没有 `FAIL`、正式数据库没有被修改）。四关全部通过，才能进入用户验收。
-
-UI 探针的单独运行方式：
+UI 探针的单独运行方式（调试某一段时可用 `INKREADER_PROBE_ONLY` 指定切片）：
 
 ```bash
 INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
+INKREADER_PROBE="<输出目录>" INKREADER_PROBE_ONLY="toc,cleanup" dotnet run --project src/InkReader.App
 ```
 
 注意事项：
@@ -343,7 +337,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 
 即使是简单改动，仍然要做到：
 
-1. 修改后运行受影响层的最小验证；
+1. 修改后按第 3.4 节的分层验证规则运行受影响范围的验证（内环可只跑受影响切片或 `--skip-probe`）；
 2. 向用户说明改了哪个文件、哪一处；
 3. 不自行提交，等用户要求。
 
@@ -360,7 +354,7 @@ INKREADER_PROBE="<输出目录>" dotnet run --project src/InkReader.App
 1. 把用户的反馈写成可复现步骤，记录到工作项的“缺陷记录”小节，状态改为 `修复中`；
 2. 先增加回归测试或探针断言；
 3. 修复代码；
-4. 运行自动化验证（改动涉及多个层时运行完整验证）；
+4. 按第 3.4 节的「验收修复中间轮次」运行自动化验证：改动未命中共享敏感路径且局限在明确模块内时，可跑全量单测 + 受影响探针切片；否则运行完整 `bash tools/verify.sh`；
 5. 更新用户验收清单；
 6. 状态改为 `待用户验收`，请用户只复验受影响的场景。
 
