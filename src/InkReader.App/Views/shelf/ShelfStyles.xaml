@@ -363,6 +363,21 @@
         </Style.Triggers>
     </Style>
 
+    <!-- 「更多」弹层标题行右侧的批量删除入口 -->
+    <Style x:Key="ShelfBatchToggleButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Padding" Value="6,0"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMoreShelvesBatchMode}" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- 命名对话框输入框外框（聚焦 Accent，错误 Danger） -->
     <Style x:Key="ShelfDialogInputBorder" TargetType="Border">
         <Setter Property="Height" Value="36"/>

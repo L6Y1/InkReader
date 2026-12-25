@@ -232,7 +232,7 @@
                         <Button Grid.Column="4" x:Name="ShelfMoreButton" Style="{StaticResource IconButton}"
                                 Width="34" Height="34" ToolTip="管理书架"
                                 Visibility="{Binding IsCustomShelfCurrent, Converter={StaticResource Bool2Vis}}"
-                                Command="{Binding OpenShelfMenuCommand}">
+                                Click="OnShelfMoreButtonClick">
                             <Path Style="{StaticResource IconPath}" Width="18" Height="18"
                                   Data="{StaticResource Ico.More}" StrokeThickness="2.4"
                                   Stroke="{DynamicResource Ink.Text}"/>
@@ -613,11 +613,25 @@
             <Popup x:Name="MoreShelvesPopup" StaysOpen="True" AllowsTransparency="True"
                    Placement="Custom" CustomPopupPlacementCallback="MoreShelvesPopup_PlacementCallback"
                    IsOpen="{Binding IsMoreShelvesOpen}">
-                <Border Style="{StaticResource ShelfPopoverBorder}" Width="232" Padding="6">
-                    <StackPanel>
-                        <TextBlock x:Name="MoreShelvesTitle" Text="{Binding MoreShelvesTitle}" FontSize="11"
-                                   Foreground="{DynamicResource Ink.Text2}" Margin="8,4,8,6"/>
-                        <Border Style="{StaticResource ShelfSearchInputBorder}" Margin="4,0,4,6" Padding="8,0">
+                <Border Style="{StaticResource ShelfPopoverBorder}" Width="232" Height="320" Padding="6">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0" Margin="8,4,8,6">
+                            <TextBlock x:Name="MoreShelvesTitle" Text="{Binding MoreShelvesTitle}" FontSize="11"
+                                       Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                            <Button x:Name="MoreShelvesBatchToggle" Content="批量删除"
+                                    Style="{StaticResource ShelfBatchToggleButton}"
+                                    HorizontalAlignment="Right"
+                                    Command="{Binding ToggleMoreShelvesBatchModeCommand}"
+                                    ToolTip="批量删除书架"
+                                    AutomationProperties.Name="批量删除书架"/>
+                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource ShelfSearchInputBorder}" Margin="4,0,4,6" Padding="8,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="17"/>
@@ -635,25 +649,55 @@
                                          AutomationProperties.Name="搜索书架"/>
                             </Grid>
                         </Border>
-                        <ScrollViewer x:Name="MoreShelfScroll" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled" MaxHeight="280" Focusable="False">
+                        <ScrollViewer Grid.Row="2" x:Name="MoreShelfScroll" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <ItemsControl x:Name="MoreShelfList" ItemsSource="{Binding MoreShelfTabs}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Style="{StaticResource ShelfMoreItemButton}"
-                                                Command="{Binding DataContext.SelectShelfTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
+                                                Click="OnMoreShelfItemClick"
                                                 ToolTip="{Binding Name}"
                                                 AutomationProperties.Name="{Binding AutomationName}"
                                                 PreviewMouseRightButtonDown="OnMoreShelfItemRightClick"
                                                 PreviewKeyDown="OnMoreShelfItemKeyDown">
-                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0" VerticalAlignment="Center"
+                                                          Margin="0,0,7,0" IsChecked="{Binding IsBatchSelected, Mode=OneWay}"
+                                                          IsHitTestVisible="False" Focusable="False"
+                                                          Visibility="{Binding DataContext.IsMoreShelvesBatchMode, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            </Grid>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </ScrollViewer>
-                    </StackPanel>
+                        <Border Grid.Row="3" Margin="4,6,4,0" Padding="6,6,4,4"
+                                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0"
+                                Visibility="{Binding IsMoreShelvesBatchMode, Converter={StaticResource Bool2Vis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="11.5"
+                                           Foreground="{DynamicResource Ink.Text2}"
+                                           Text="{Binding BatchSelectedCount, StringFormat=已选 {0}}"/>
+                                <Button Grid.Column="1" x:Name="MoreShelvesBatchCancel" Content="取消"
+                                        Style="{StaticResource ShelfMenuButton}" Margin="4,0,2,0" Padding="6,0"
+                                        Command="{Binding CancelBatchModeCommand}"/>
+                                <Button Grid.Column="2" x:Name="MoreShelvesBatchDelete"
+                                        Content="{Binding BatchDeleteText}" Padding="6,0"
+                                        Style="{StaticResource ShelfMenuDangerButton}"
+                                        Command="{Binding DeleteSelectedShelvesCommand}"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
                 </Border>
             </Popup>
 

@@ -456,6 +456,36 @@
 
 状态：已修复（待用户复验场景 I / 场景 J）
 
+### BUG-06：右键菜单左上角未对齐鼠标点击位置
+
+现象：
+右键书籍卡片或自定义书架标签时，菜单落在「点击点 + 8px」或标签下方，而非鼠标点击位置。
+
+根因：
+`BookMenuPopup_PlacementCallback` 固定加 8px 偏移，`ShelfMenuPopup_PlacementCallback` 固定锚定控件下方；且未按 `VisualTreeHelper.GetDpi` 与 `PointToScreen` 的设备像素口径换算，在高 DPI 下会产生缩放误差。
+
+改动：
+- `ShelfView.xaml` / `.xaml.cs`：右键打开前记录鼠标与目标原点的设备像素快照 `RightClickPlacement`（`CaptureRightClickPlacement`），`PlaceMenuAtClick` 让菜单左上角精确对齐点击位置，仅贴右 / 下边缘时向左 / 向上翻转并夹在工作区内；「⋯」左键 / 键盘打开经 `OnShelfMoreButtonClick` 清空右键快照，回到按钮下方；`ShelfMoreButton` 改为 `Click` 事件驱动。
+- `docs/design/ui-spec.md` §3.17 D / E：同步右键定位口径。
+- `UiProbe.cs`：`shelf` 切片 ⑧b 改为零偏移断言并新增 ⑧c「书架管理菜单左上角对齐鼠标点击位置」，⑨ 补轻遮罩穿透右键的对齐断言；实测三组位置误差均为 0px。
+
+状态：已修复（待用户复验场景 D / 场景 C 第 7 步）
+
+### BUG-07：「更多」弹层未在该按钮下方展开
+
+现象：
+点击「⋯ 更多 (N)」后，弹层出现在按钮右侧并贴着工作区右缘 / 顶边，与原型「按钮下方、右边缘对齐」不符。
+
+根因：
+两处叠加：①「更多」按钮直接绑定 `Command = Vm.ToggleMoreShelvesCommand`，鼠标点击绕过了 `OpenMoreShelves()`，`MoreShelvesPopup.PlacementTarget` 未设置为按钮（默认落回父容器，回调以整个视图为 target），弹层高度限制也未执行；②`MoreShelvesPopup_PlacementCallback` 曾把 `CustomPopupPlacement` 的相对偏移与 DIP 工作区绝对坐标混用夹取，窗口位置 / 尺寸 / DPI 变化时弹层被推到工作区右缘或向上翻转。探针此前直接调用 `OpenMoreShelvesForProbe()`，等于绕过了真实点击入口，因此一直没暴露。
+
+改动：
+- `ShelfView.xaml.cs`：`CreateMoreShelvesButton` 去掉 `Command` 绑定，改订阅 `Click="OnMoreShelvesButtonClick"` → `OpenMoreShelves()`，统一初始化 `PlacementTarget` 与弹层高度；`OpenMoreShelves` 用按钮 `PointToScreen` 底边到工作区底边的屏幕距离（换算为 DIP）限制 `MoreShelfScroll.MaxHeight`（预留 6px 间距、12px 下边距与标题 / 搜索框 / 内边距约 80px）；`MoreShelvesPopup_PlacementCallback` 改为纯相对定位 `x = targetPoint.X + targetSize.Width - popupSize.Width`、`y = targetPoint.Y + targetSize.Height + 6 * dpi`，不掺入工作区绝对坐标、不向上翻转。
+- `UiProbe.cs`：`shelf` 切片 ⑩ 与 ⑩b 均改为触发「更多」按钮的真实 `Click` 事件（而非直接调 `OpenMoreShelvesForProbe`），并断言右边缘对齐按钮、顶边 = 按钮底 + 6px；⑩b 还在窗口移动并改尺寸（Left=120 / Top=60 / 1080×720）后复验。实测 ⑩ 按钮右 = 弹层右 = 2572、期望顶 = 实际顶 = 705，⑩b 按钮右 = 弹层右 = 1568、期望顶 = 实际顶 = 321，误差均 0px，弹层底边未越过工作区底边。
+- `docs/design/ui-spec.md` §3.17 B 与 `docs/testing.md` 同步。
+
+状态：已修复（待用户复验场景 J）
+
 ## 实现与自动化验证结果
 
 - 数据层：`shelf` / `shelf_book` 幂等升级，新增 `ShelfRecord`、`ShelfRepository` 与 `LibraryService` 门面；两种移除语义在数据层分离。
@@ -552,11 +582,19 @@
 1. 依次新建约 20 个自定义书架（名称长短不一），观察上方切换条。
 2. 预期：切换条始终单行 34px、「全部书籍」与「＋ 新建书架」常驻，中间不换行、不出现横向滚动条；超出部分折叠为「⋯ 更多 (N)」，「新建书架」与标签组之间有竖分隔线；继续阅读卡与主体标题不被下推。
 3. 点击「更多 (N)」：查看弹层与搜索框。
-4. 预期：弹层列出全部自定义书架（按创建顺序），当前书架高亮；输入部分书名可即时过滤并显示「命中 K / N」；点击任一项切换书架并收起弹层，当前书架自动进入可见区且标签获得焦点；右键弹层项能打开该书架管理菜单。
+4. 预期：弹层锚定「更多」按钮下方、右边缘对齐按钮，固定高 320、宽 232，列表超出时仅列表区出现纵向滚动条；列出全部自定义书架（按创建顺序），当前书架高亮；输入部分书名可即时过滤并显示「命中 K / N」；点击任一项切换书架并收起弹层，当前书架自动进入可见区且标签获得焦点；右键弹层项能打开该书架管理菜单。
 5. 切换到一个折叠区书架，反复按 Tab、← / →、Home / End、Esc。
 6. 预期：Tab 只停在「更多」按钮与当前选中标签；← / → / Home / End 能到达折叠区并自动打开弹层落焦到对应项；Esc 关闭弹层并回当前标签；「更多」弹层 Esc / 外点关闭后焦点回「更多」按钮；菜单与弹层互斥，轻遮罩右键另一书卡仍可切换。
 7. 缩窗口到约 760 宽并拖动改变宽度。
 8. 预期：可见标签数与「更多」计数随宽度实时重算，切换条仍单行，无溢出或遮挡。
+
+### 场景 K：批量删除书架（v3.7.1）
+1. 打开「更多 (N)」弹层，点击标题行右侧「批量删除」。
+2. 预期：进入多选模式，按钮转强调软底与强调字，每行左侧出现勾选框，底部出现「已选 N」「取消」「删除所选（N）」操作栏；点击行只切换勾选、不切换书架，Enter / Space 同样切换。
+3. 勾选 2 个书架（其中一个含书），点击「删除所选（2）」，先在确认框点「取消」。
+4. 预期：不删除任何书架，退出或保留多选模式，焦点回「更多」按钮。
+5. 再次勾选 2 个并确认删除。
+6. 预期：确认框显示「删除选中的 2 个书架？」与「书籍仍会保留」说明；确认后只删除这 2 个书架与归属，书籍、阅读进度、书签与章节缓存均保留，Toast「已删除 2 个书架」；若当前书架被删则回退「全部书籍」；多选模式退出。
 
 ## 设计变更记录（v3.7.1 · 12-25）
 - 用户验收反馈：夜间主题排序弹层「升序 / 降序」分段对比度低（BUG-01）；右键菜单位置滞后一次（BUG-02）；菜单打开后无法再右键其他书（BUG-03）。三项均已修复并经完整验证。
@@ -564,3 +602,4 @@
 - 原型 `docs/design/prototype/index.html` 已实现 v3.7.1 并经纸白 / 夜间 / 760 窄宽截图核对；`docs/design/ui-spec.md` §3.17 B / F / G 与修订表已同步。
 - WPF 实现已完成：`ShelfViewModel` 增加 `IsMoreShelvesOpen` / `MoreShelfFilter` / `MoreShelfTabs` / `MoreShelvesTitle` 与 `ToggleMoreShelvesCommand`；`ShelfView.xaml` / `.xaml.cs` 将切换条改为单行定高 34、按真实标签宽度计算可见前缀并折叠「更多 (N)」，当前书架自动进入可见区，新增带搜索的全部书架弹层与键盘 / 焦点 / 定位；`ShelfStyles.xaml` 补标签与新建按钮细描边、竖分隔线、二级菜单轻阴影、菜单键盘高亮与「更多」项样式。
 - 验证：`bash tools/verify.sh` **ALL GREEN**（编译 0 警告、架构规则通过、823 个单测全过：Core 247 / Data 27 / Speech 210 / App 339、14 切片 15 诊断文件无 `FAIL`、正式数据库与朗读缓存未改动）；`diag-shelf.txt` 新增 ⑩「多书架单行折叠与更多弹层」与 ⑪「夜间窄宽自定义书架标题行对齐与 ⋯ 可见性」及 `25k` / `25l` / `25m` / `25n` 四张截图，`MultiShelfViewModelTests` 新增更多弹层过滤与互斥测试。
+- **追加（12-25 晚）**：用户要求「更多」弹层改为固定高度 + 滚动条并新增批量删除。`ShelfView.xaml` 弹层改固定 320 高、内部列表纵向滚动、标题行加「批量删除」入口、行内勾选框与底部批量操作栏；`ShelfViewModel` 与 `ShelfViewModel.Shelves.cs` 增加批量模式、勾选计数、二次确认与批量删除（只删书架与归属，书与阅读数据保留，当前书架被删回退「全部书籍」）；`ShelfView.xaml.cs` 移除动态高度计算、行点击按模式分派、批量模式键盘与焦点回退；`ui-spec.md` §3.17 B 与 `docs/testing.md` 同步。验证：编译 0 警告、`dotnet test tests/InkReader.App.Tests` 340 全过、`shelf` 切片无 `FAIL`（新增 ⑬ 断言与 `25o` / `25p` 截图）；未跑全量验证。

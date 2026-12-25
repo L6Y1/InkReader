@@ -318,4 +318,43 @@ public sealed class MultiShelfViewModelTests : IDisposable
         Assert.True(shelf.IsSortPopupOpen);
         Assert.True(shelf.IsAnyPopupOpen);
     }
+
+    [Fact]
+    public async Task BatchDeleteShelves_RequiresConfirm_AndKeepsBooks()
+    {
+        await SeedThreeAsync();
+        var shelf = CreateShelf();
+        await shelf.RefreshAsync();
+
+        var night = await _host.Library.CreateShelfAsync("夜读");
+        var old = await _host.Library.CreateShelfAsync("旧梦");
+        var third = await _host.Library.CreateShelfAsync("待看");
+        await shelf.RefreshAsync();
+        await shelf.SelectShelfAsync(night.Id);
+        int bookCount = (await _host.Library.GetShelfAsync()).Count;
+
+        shelf.ToggleMoreShelvesBatchModeCommand.Execute(null);
+        Assert.True(shelf.IsMoreShelvesBatchMode);
+        Assert.Equal(0, shelf.BatchSelectedCount);
+
+        var tabs = shelf.ShelfTabs.Where(t => t.Id is not null).ToList();
+        shelf.ToggleBatchSelectionCommand.Execute(tabs.Single(t => t.Id == night.Id));
+        shelf.ToggleBatchSelectionCommand.Execute(tabs.Single(t => t.Id == old.Id));
+        Assert.Equal(2, shelf.BatchSelectedCount);
+        Assert.Equal("删除所选（2）", shelf.BatchDeleteText);
+
+        shelf.DeleteSelectedShelvesCommand.Execute(null);
+        var confirm = Assert.Single(_host.Confirms);
+        Assert.Equal("删除选中的 2 个书架？", confirm.Title);
+        Assert.Equal("删除书架", confirm.OkText);
+
+        _host.AcceptLastConfirm();
+        await shelf.PendingBatchDeletion!;
+
+        Assert.Equal([third.Id], (await _host.Library.ListShelvesAsync()).Select(s => s.Id));
+        Assert.Null(shelf.CurrentShelfId);
+        Assert.Equal(bookCount, (await _host.Library.GetShelfAsync()).Count);
+        Assert.False(shelf.IsMoreShelvesBatchMode);
+        Assert.Contains("已删除 2 个书架", _host.Toasts);
+    }
 }

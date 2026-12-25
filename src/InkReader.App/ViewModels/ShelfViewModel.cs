@@ -84,6 +84,16 @@ public partial class ShelfViewModel : ObservableObject
     [ObservableProperty] private bool _isBookSubmenuOpen;
     [ObservableProperty] private bool _isMoreShelvesOpen;
     [ObservableProperty] private string _moreShelfFilter = string.Empty;
+    /// <summary>「更多」弹层批量删除书架模式。</summary>
+    [ObservableProperty] private bool _isMoreShelvesBatchMode;
+
+    public int BatchSelectedCount => ShelfTabs.Count(t => t.Id is not null && t.IsBatchSelected);
+    public string BatchDeleteText => BatchSelectedCount > 0
+        ? $"删除所选（{BatchSelectedCount}）"
+        : "删除所选";
+
+    /// <summary>批量删除确认后的待执行任务（供单元测试等待）。</summary>
+    public Task? PendingBatchDeletion { get; set; }
 
     public bool IsAnyPopupOpen => IsSortPopupOpen || IsShelfMenuOpen || IsBookMenuOpen
                                   || IsBookSubmenuOpen || IsMoreShelvesOpen;
@@ -144,7 +154,12 @@ public partial class ShelfViewModel : ObservableObject
     partial void OnIsShelfMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsBookMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsBookSubmenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
-    partial void OnIsMoreShelvesOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+    partial void OnIsMoreShelvesOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsAnyPopupOpen));
+        if (!value && IsMoreShelvesBatchMode)
+            ClearBatchSelection();
+    }
 
     partial void OnMoreShelfFilterChanged(string value)
     {

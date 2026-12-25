@@ -108,6 +108,8 @@ public partial class ShelfViewModel
         OnPropertyChanged(nameof(MoreShelfTabs));
         OnPropertyChanged(nameof(MoreShelfTotalCount));
         OnPropertyChanged(nameof(MoreShelvesTitle));
+        OnPropertyChanged(nameof(BatchSelectedCount));
+        OnPropertyChanged(nameof(BatchDeleteText));
         if (IsImportEmpty)
             EmptyText = CurrentShelfId is null
                 ? "书架还是空的，导入一本 TXT 开始阅读"
@@ -247,6 +249,89 @@ public partial class ShelfViewModel
         if (IsAnyPopupOpen && !IsMoreShelvesOpen) ClosePopups();
         IsMoreShelvesOpen = !IsMoreShelvesOpen;
         if (IsMoreShelvesOpen) MoreShelfFilter = string.Empty;
+    }
+
+    private void ClearBatchSelection()
+    {
+        IsMoreShelvesBatchMode = false;
+        foreach (var tab in ShelfTabs)
+            tab.IsBatchSelected = false;
+        OnPropertyChanged(nameof(BatchSelectedCount));
+        OnPropertyChanged(nameof(BatchDeleteText));
+    }
+
+    /// <summary>进入 / 退出批量删除模式；进入时清空旧勾选。</summary>
+    [RelayCommand]
+    private void ToggleMoreShelvesBatchMode()
+    {
+        if (IsMoreShelvesBatchMode)
+        {
+            ClearBatchSelection();
+            return;
+        }
+        foreach (var tab in ShelfTabs)
+            tab.IsBatchSelected = false;
+        IsMoreShelvesBatchMode = true;
+        OnPropertyChanged(nameof(BatchSelectedCount));
+        OnPropertyChanged(nameof(BatchDeleteText));
+    }
+
+    [RelayCommand]
+    private void CancelBatchMode() => ClearBatchSelection();
+
+    [RelayCommand]
+    private void ToggleBatchSelection(ShelfTabVm? tab)
+    {
+        if (!IsMoreShelvesBatchMode || tab is null || tab.IsAllBooks) return;
+        tab.IsBatchSelected = !tab.IsBatchSelected;
+        OnPropertyChanged(nameof(BatchSelectedCount));
+        OnPropertyChanged(nameof(BatchDeleteText));
+    }
+
+    [RelayCommand]
+    private void DeleteSelectedShelves()
+    {
+        if (!IsMoreShelvesBatchMode) return;
+        var selected = ShelfTabs.Where(t => t.Id is not null && t.IsBatchSelected).ToList();
+        if (selected.Count == 0) return;
+
+        var ids = selected.Select(t => t.Id!.Value).ToList();
+        var names = selected.Select(t => t.Name).ToList();
+        string body = ids.Count == 1
+            ? $"书架删除后不可恢复；其中的书籍仍会保留在「全部书籍」和其他所属书架，阅读进度与书签不变。"
+            : $"这 {ids.Count} 个书架删除后不可恢复；其中的书籍仍会保留在「全部书籍」和其他所属书架，阅读进度与书签不变。";
+        _messenger.Send(new Messages.Confirm(
+            $"删除选中的 {ids.Count} 个书架？",
+            body,
+            "删除书架",
+            () => PendingBatchDeletion = DeleteSelectedShelvesAsync(ids, names),
+            () => RaiseFocus(ShelfFocusTarget.MoreShelvesButton)));
+    }
+
+    private async Task DeleteSelectedShelvesAsync(List<long> ids, List<string> names)
+    {
+        bool wasCurrent = CurrentShelfId is { } current && ids.Contains(current);
+        try
+        {
+            foreach (long id in ids)
+                await _library.DeleteShelfAsync(id);
+            ClearBatchSelection();
+            await LoadShelvesAsync();
+            if (wasCurrent)
+                await SelectShelfCoreAsync(null, closePopups: true);
+            else
+                await RefreshAsync();
+            string toast = names.Count == 1
+                ? $"已删除书架「{names[0]}」"
+                : $"已删除 {names.Count} 个书架";
+            _messenger.Send(new Messages.Toast(toast));
+            RaiseFocus(wasCurrent ? ShelfFocusTarget.CurrentTab : ShelfFocusTarget.MoreShelvesButton);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("DeleteShelves", ex);
+            _messenger.Send(new Messages.Toast("操作失败，请重试"));
+        }
     }
 
     /// <summary>从标题后的 ⋯ 打开当前书架管理菜单；从标签右键打开目标标签的菜单。</summary>

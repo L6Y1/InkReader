@@ -10,6 +10,7 @@ public enum ShelfFocusTarget
     NewShelfButton,
     SortButton,
     MoreButton,
+    MoreShelvesButton,
     ShelfNameInput,
     BookCardOrNeighbor,
     SearchBox,
@@ -32,6 +33,10 @@ public sealed partial class ShelfTabVm : ObservableObject
 
     [ObservableProperty]
     private bool _isSelected;
+
+    /// <summary>「更多」弹层批量删除模式下的勾选态（仅视图状态）。</summary>
+    [ObservableProperty]
+    private bool _isBatchSelected;
 
     public string AutomationName => IsSelected ? $"{Name}，已选中" : Name;
 

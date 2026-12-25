@@ -23,6 +23,14 @@ public partial class ShelfView : UserControl
     private FrameworkElement? _menuAnchor;
     private FrameworkElement? _shelfMenuAnchor;
     private bool _hooked;
+    /// <summary>右键菜单定位快照：鼠标与 PlacementTarget 的屏幕坐标（设备像素），及 DPI 缩放。</summary>
+    private readonly record struct RightClickPlacement(
+        Point MouseScreen, Point TargetScreen, double DpiScaleX, double DpiScaleY);
+
+    /// <summary>右键打开书籍菜单时的定位快照；键盘打开为 null，回退到锚定卡片旁。</summary>
+    private RightClickPlacement? _bookMenuPlacement;
+    /// <summary>右键打开书架管理菜单时的定位快照；左键 / 键盘打开为 null，回退到按钮下方。</summary>
+    private RightClickPlacement? _shelfMenuPlacement;
 
     /// <summary>走查探针：Popup.Opened 那一刻的 PlacementTarget，用于守卫「先设目标再打开」的时序。</summary>
     internal FrameworkElement? LastBookMenuOpenTarget { get; private set; }
@@ -43,6 +51,7 @@ public partial class ShelfView : UserControl
         BookSubmenuPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnBookSubmenuKeyDown));
         MoreShelfSearch.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfSearchKeyDown));
         MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfItemKeyDown));
+        MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelvesPopupKeyDown));
         ShelfNameDialogCard.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnDialogKeyDown));
     }
 
@@ -77,8 +86,27 @@ public partial class ShelfView : UserControl
         ShelfCount.Text = countText;
     }
 
-    /// <summary>走查探针：按右键书卡的同一路径打开书籍菜单，用于核对弹出位置。</summary>
-    internal void OpenBookMenuForProbe(Button card, ShelfItemVm vm) => OpenBookMenu(card, vm);
+    /// <summary>走查探针：按右键书卡的同一路径打开书籍菜单，用于核对弹出位置；clickInCard 为卡片坐标系的点击位置（null 模拟键盘打开）。</summary>
+    internal void OpenBookMenuForProbe(Button card, ShelfItemVm vm, Point? clickInCard = null) => OpenBookMenu(card, vm, clickInCard);
+
+    /// <summary>走查探针：指定 Popup 左上角的实际屏幕坐标（Popup 是独立视觉根，取 PopupRoot 的屏幕位置）。</summary>
+    private static Point? PopupScreenTopLeft(Popup popup)
+    {
+        if (popup.Child is not DependencyObject child) return null;
+        DependencyObject node = child;
+        while (VisualTreeHelper.GetParent(node) is { } parent)
+            node = parent;
+        return node is Visual v ? v.PointToScreen(new Point(0, 0)) : null;
+    }
+
+    /// <summary>走查探针：书籍菜单左上角的实际屏幕坐标。</summary>
+    internal Point? BookMenuScreenTopLeft() => PopupScreenTopLeft(BookMenuPopup);
+
+    /// <summary>走查探针：书架管理菜单左上角的实际屏幕坐标。</summary>
+    internal Point? ShelfMenuScreenTopLeft() => PopupScreenTopLeft(ShelfMenuPopup);
+
+    /// <summary>走查探针：「更多」弹层左上角的实际屏幕坐标。</summary>
+    internal Point? MoreShelvesScreenTopLeft() => PopupScreenTopLeft(MoreShelvesPopup);
 
     /// <summary>走查探针：用指定坐标模拟轻遮罩上的右键，避免合成事件缺少鼠标坐标。</summary>
     internal void CaptureRightClickForProbe(Point shelfPanelPoint) => HandleCaptureRightClick(shelfPanelPoint);
@@ -222,7 +250,7 @@ public partial class ShelfView : UserControl
         button.PreviewMouseRightButtonDown += (_, e) =>
         {
             e.Handled = true;
-            OpenShelfMenuFromTab(button, tab);
+            OpenShelfMenuFromTab(button, tab, e.GetPosition(button));
         };
         button.PreviewKeyDown += (_, e) => OnTabKeyDown(e, tab);
         return button;
@@ -234,9 +262,11 @@ public partial class ShelfView : UserControl
         {
             Style = (Style)FindResource("ShelfMoreButton"),
             Margin = new Thickness(0, 0, 6, 0),
-            Command = Vm.ToggleMoreShelvesCommand,
+            // 走 OpenMoreShelves 统一设置 PlacementTarget 与弹层高度，
+            // 不能直接绑定 ToggleMoreShelvesCommand，否则定位参数不会初始化。
             ToolTip = $"更多书架（{count}）",
         };
+        button.Click += OnMoreShelvesButtonClick;
         AutomationProperties.SetName(button, $"更多书架，还有 {count} 个");
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(new Path
@@ -301,14 +331,20 @@ public partial class ShelfView : UserControl
         }
     }
 
+    /// <summary>「更多」按钮的真实点击入口：统一初始化 PlacementTarget 与弹层高度后再打开。</summary>
+    private void OnMoreShelvesButtonClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        OpenMoreShelves();
+    }
+
     private void OpenMoreShelves(long? focusShelfId = null, bool returnFocusToCurrent = false)
     {
         if (_moreShelvesButton is null || !_moreShelvesButton.IsVisible) return;
         _moreShelvesFocusShelfId = focusShelfId;
         _moreShelvesReturnToCurrent = returnFocusToCurrent;
-        double windowHeight = Window.GetWindow(this)?.ActualHeight ?? SystemParameters.WorkArea.Height;
-        MoreShelfScroll.MaxHeight = Math.Max(120, Math.Min(windowHeight, SystemParameters.WorkArea.Height) - 180);
-        // 与所有浮层一致：先设 PlacementTarget，再让 IsMoreShelvesOpen 触发 IsOpen 绑定
+        // 弹层固定 320 高，超出部分由内部滚动条承载；与所有浮层一致：先设 PlacementTarget，
+        // 再让 IsMoreShelvesOpen 触发 IsOpen 绑定。
         MoreShelvesPopup.PlacementTarget = _moreShelvesButton;
         Vm.ToggleMoreShelvesCommand.Execute(null);
     }
@@ -334,11 +370,31 @@ public partial class ShelfView : UserControl
         }
     }
 
+    /// <summary>「更多」弹层列表项点击：批量模式下切换勾选，否则切换当前书架。</summary>
+    private void OnMoreShelfItemClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { DataContext: ShelfTabVm tab })
+        {
+            if (Vm.IsMoreShelvesBatchMode)
+                Vm.ToggleBatchSelectionCommand.Execute(tab);
+            else
+                Vm.SelectShelfTabCommand.Execute(tab);
+        }
+    }
+
     private void OnMoreShelfItemKeyDown(object sender, KeyEventArgs e)
     {
         var items = GetMoreShelfButtons();
         int index = items.FindIndex(b => b.IsKeyboardFocused);
         if (index < 0) return;
+        if (Vm.IsMoreShelvesBatchMode && (e.Key == Key.Enter || e.Key == Key.Space))
+        {
+            e.Handled = true;
+            if (items[index].DataContext is ShelfTabVm tab)
+                Vm.ToggleBatchSelectionCommand.Execute(tab);
+            return;
+        }
         if (e.Key is Key.Up or Key.Down or Key.Home or Key.End)
         {
             e.Handled = true;
@@ -363,28 +419,69 @@ public partial class ShelfView : UserControl
             else
             {
                 if (index < items.Count - 1) items[index + 1].Focus();
+                else if (Vm.IsMoreShelvesBatchMode) MoreShelvesBatchCancel.Focus();
                 else MoreShelfSearch.Focus();
             }
         }
     }
 
-    private void OnMoreShelfItemRightClick(object sender, MouseButtonEventArgs e)
+    /// <summary>批量模式下底部「取消 / 删除所选」按钮的 Tab 循环。</summary>
+    private void OnMoreShelvesPopupKeyDown(object sender, KeyEventArgs e)
     {
-        if (sender is Button { DataContext: ShelfTabVm tab })
+        if (!Vm.IsMoreShelvesBatchMode || e.Key != Key.Tab) return;
+        bool inCancel = Equals(e.OriginalSource, MoreShelvesBatchCancel);
+        bool inDelete = Equals(e.OriginalSource, MoreShelvesBatchDelete);
+        if (!inCancel && !inDelete) return;
+
+        e.Handled = true;
+        bool back = Keyboard.Modifiers == ModifierKeys.Shift;
+        if (inCancel)
         {
-            e.Handled = true;
-            OpenShelfMenuFromTab(sender as FrameworkElement, tab);
+            if (back) GetMoreShelfButtons().LastOrDefault()?.Focus();
+            else MoreShelvesBatchDelete.Focus();
+        }
+        else
+        {
+            if (back) MoreShelvesBatchCancel.Focus();
+            else MoreShelfSearch.Focus();
         }
     }
 
-    private void OpenShelfMenuFromTab(FrameworkElement? anchor, ShelfTabVm? tab)
+    private void OnMoreShelfItemRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Button { DataContext: ShelfTabVm tab } button)
+        {
+            e.Handled = true;
+            OpenShelfMenuFromTab(button, tab, e.GetPosition(button));
+        }
+    }
+
+    /// <summary>走查探针：按标签右键的同一路径打开管理菜单；clickInAnchor 为标签坐标系的点击位置。</summary>
+    internal void OpenShelfMenuForProbe(FrameworkElement anchor, ShelfTabVm tab, Point? clickInAnchor = null)
+        => OpenShelfMenuFromTab(anchor, tab, clickInAnchor);
+
+    /// <param name="clickInAnchor">右键点击位置（锚点坐标系，DIP）；左键 / 键盘打开传 null。</param>
+    private void OpenShelfMenuFromTab(FrameworkElement? anchor, ShelfTabVm? tab, Point? clickInAnchor = null)
     {
         if (tab is null || tab.IsAllBooks) return;
         _shelfMenuAnchor = anchor;
         // PlacementTarget 必须在 IsShelfMenuOpen 变为 true 之前设好：
         // XAML 的 IsOpen 绑定会比 PropertyChanged 订阅先收到通知，晚设会导致弹出位置滞后一次。
         ShelfMenuPopup.PlacementTarget = anchor ?? ShelfMoreButton;
+        _shelfMenuPlacement = clickInAnchor is { } click
+            ? CaptureRightClickPlacement(ShelfMenuPopup.PlacementTarget as FrameworkElement ?? anchor ?? ShelfMoreButton, click)
+            : null;
         Vm.OpenShelfMenuCommand.Execute(tab);
+    }
+
+    /// <summary>「⋯」左键 / 键盘打开不是右键，清除可能残留的右键坐标，让管理菜单回到按钮下方。</summary>
+    private void OnShelfMoreButtonClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        _shelfMenuAnchor = ShelfMoreButton;
+        ShelfMenuPopup.PlacementTarget = ShelfMoreButton;
+        _shelfMenuPlacement = null;
+        Vm.OpenShelfMenuCommand.Execute(null);
     }
 
     // ---- 浮层状态联动 ----
@@ -506,6 +603,12 @@ public partial class ShelfView : UserControl
                 case ShelfFocusTarget.MoreButton:
                     ShelfMoreButton.Focus();
                     break;
+                case ShelfFocusTarget.MoreShelvesButton:
+                    if (_moreShelvesButton is { IsLoaded: true, IsVisible: true })
+                        _moreShelvesButton.Focus();
+                    else
+                        FindTabButton(Vm.CurrentShelfId)?.Focus();
+                    break;
                 case ShelfFocusTarget.ShelfNameInput:
                     ShelfNameInput.Focus();
                     ShelfNameInput.SelectAll();
@@ -593,22 +696,26 @@ public partial class ShelfView : UserControl
         Vm.ClosePopupsCommand.Execute(null);
 
         var hit = ShelfPanel.InputHitTest(point) as DependencyObject;
+        Point screenPoint = ShelfPanel.PointToScreen(point);
         if (FindVisualAncestor<Button>(hit) is { } button)
         {
+            // 把面板坐标系的点击位置换算到命中目标坐标系，供菜单左上角对齐鼠标
+            Point clickInTarget = button.PointFromScreen(screenPoint);
             if (button.DataContext is ShelfItemVm vm)
             {
-                OpenBookMenu(button, vm);
+                OpenBookMenu(button, vm, clickInTarget);
                 return;
             }
             if (button.DataContext is ShelfTabVm tab)
             {
-                OpenShelfMenuFromTab(button, tab);
+                OpenShelfMenuFromTab(button, tab, clickInTarget);
                 return;
             }
             if (ReferenceEquals(button, ShelfMoreButton))
             {
                 _shelfMenuAnchor = ShelfMoreButton;
                 ShelfMenuPopup.PlacementTarget = ShelfMoreButton;
+                _shelfMenuPlacement = CaptureRightClickPlacement(ShelfMoreButton, clickInTarget);
                 Vm.OpenShelfMenuCommand.Execute(null);
             }
         }
@@ -684,7 +791,8 @@ public partial class ShelfView : UserControl
             && card.DataContext is ShelfItemVm vm)
         {
             e.Handled = true;
-            OpenBookMenu(card, vm);
+            // 点击位置取卡片坐标系，菜单左上角将直接对齐该位置
+            OpenBookMenu(card, vm, e.GetPosition(card));
         }
     }
 
@@ -699,11 +807,15 @@ public partial class ShelfView : UserControl
         }
     }
 
-    private void OpenBookMenu(FrameworkElement anchor, ShelfItemVm vm)
+    /// <param name="clickPointInAnchor">右键点击位置（锚点坐标系，DIP）；键盘打开传 null。</param>
+    private void OpenBookMenu(FrameworkElement anchor, ShelfItemVm vm, Point? clickPointInAnchor = null)
     {
         _menuAnchor = anchor;
         // 同 ShelfMenuPopup：先设 PlacementTarget，再让 IsBookMenuOpen 触发 IsOpen 绑定打开弹层
         BookMenuPopup.PlacementTarget = anchor;
+        _bookMenuPlacement = clickPointInAnchor is { } click
+            ? CaptureRightClickPlacement(anchor, click)
+            : null;
         Vm.OpenBookMenuCommand.Execute(vm);
     }
 
@@ -816,8 +928,50 @@ public partial class ShelfView : UserControl
         return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
     }
 
+    /// <summary>
+    /// 在打开菜单前（目标已加载）记录鼠标屏幕坐标与目标原点；
+    /// CustomPopupPlacement 使用设备像素，与 PointToScreen 同一坐标空间，
+    /// 因此回调触发时即使目标随浮层互斥而卸载，定位依然准确。
+    /// </summary>
+    private static RightClickPlacement CaptureRightClickPlacement(FrameworkElement target, Point clickInTarget)
+    {
+        var dpi = VisualTreeHelper.GetDpi(target);
+        return new RightClickPlacement(
+            target.PointToScreen(clickInTarget),
+            target.PointToScreen(new Point(0, 0)),
+            dpi.DpiScaleX, dpi.DpiScaleY);
+    }
+
+    /// <summary>
+    /// 右键菜单左上角对齐鼠标点击位置；仅当贴近工作区右 / 下边缘时向左 / 向上翻转，避免菜单被裁切。
+    /// 返回相对 PlacementTarget 左上角的设备像素偏移；非右键打开返回 null，由调用方回退到锚点逻辑。
+    /// </summary>
+    private static CustomPopupPlacement[]? PlaceMenuAtClick(
+        Size popupSize, RightClickPlacement? placement, PopupPrimaryAxis axis)
+    {
+        if (placement is not { } p) return null;
+        var work = SystemParameters.WorkArea;
+        double right = work.Right * p.DpiScaleX;
+        double bottom = work.Bottom * p.DpiScaleY;
+        double marginX = 12 * p.DpiScaleX;
+        double marginY = 12 * p.DpiScaleY;
+        double x = p.MouseScreen.X;
+        double y = p.MouseScreen.Y;
+        if (x + popupSize.Width > right - marginX)
+            x = p.MouseScreen.X - popupSize.Width;
+        if (y + popupSize.Height > bottom - marginY)
+            y = p.MouseScreen.Y - popupSize.Height;
+        x = Clamp(x, marginX, right - popupSize.Width - marginX);
+        y = Clamp(y, marginY, bottom - popupSize.Height - marginY);
+        return [new CustomPopupPlacement(
+            new Point(x - p.TargetScreen.X, y - p.TargetScreen.Y), axis)];
+    }
+
     private CustomPopupPlacement[] ShelfMenuPopup_PlacementCallback(Size popupSize, Size targetSize, Point targetPoint)
     {
+        if (PlaceMenuAtClick(popupSize, _shelfMenuPlacement, PopupPrimaryAxis.Vertical) is { } atClick)
+            return atClick;
+
         var work = SystemParameters.WorkArea;
         double x = Clamp(targetPoint.X, 12, work.Right - popupSize.Width - 12);
         double y = targetPoint.Y + targetSize.Height + 6;
@@ -829,6 +983,10 @@ public partial class ShelfView : UserControl
 
     private CustomPopupPlacement[] BookMenuPopup_PlacementCallback(Size popupSize, Size targetSize, Point targetPoint)
     {
+        if (PlaceMenuAtClick(popupSize, _bookMenuPlacement, PopupPrimaryAxis.Horizontal) is { } atClick)
+            return atClick;
+
+        // 键盘打开：没有点击位置，回退到锚定卡片旁的原逻辑
         var work = SystemParameters.WorkArea;
         double x = targetPoint.X + 8;
         if (x + popupSize.Width > work.Right - 12)
@@ -840,13 +998,15 @@ public partial class ShelfView : UserControl
 
     private CustomPopupPlacement[] MoreShelvesPopup_PlacementCallback(Size popupSize, Size targetSize, Point targetPoint)
     {
-        var work = SystemParameters.WorkArea;
-        double x = Clamp(targetPoint.X + targetSize.Width - popupSize.Width,
-            12, work.Right - popupSize.Width - 12);
-        double y = targetPoint.Y + targetSize.Height + 6;
-        if (y + popupSize.Height > work.Bottom - 12)
-            y = targetPoint.Y - popupSize.Height - 6;
-        y = Clamp(y, 12, work.Bottom - popupSize.Height - 12);
+        // 直接以 PlacementTarget（「更多」按钮）左上角为原点做相对定位：
+        // 右边缘对齐按钮、下方 6px 展开，不掺入 DIP 工作区坐标，避免不同窗口位置 / DPI 下大幅偏移。
+        // 弹层高度已在 OpenMoreShelves 按按钮下方可用空间限制，无需向上翻转。
+        var target = MoreShelvesPopup.PlacementTarget as FrameworkElement
+                     ?? (FrameworkElement?)_moreShelvesButton ?? this;
+        var dpi = VisualTreeHelper.GetDpi(target);
+        double gap = 6 * dpi.DpiScaleY;
+        double x = targetPoint.X + targetSize.Width - popupSize.Width;
+        double y = targetPoint.Y + targetSize.Height + gap;
         return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
     }
 

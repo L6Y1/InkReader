@@ -4305,6 +4305,42 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Shelf.ClosePopupsCommand.Execute(null);
         Add("⑧ 连续右键菜单跟随当前卡片", placementOk, string.Join(" | ", placements));
 
+        // ---- ⑧b 右键位置：菜单左上角精确对齐鼠标点击位置（无 8px 偏移） ----
+        {
+            var card0 = cards[0];
+            long bookId0 = (long)card0.Tag;
+            Point clickInCard = new Point(16, 16);
+            ShelfView.OpenBookMenuForProbe(card0, Shelf.Books.First(b => b.Book.Id == bookId0), clickInCard);
+            await WaitUntilAsync(() => Shelf.IsBookMenuOpen && ShelfView.BookMenuPopup.IsOpen, 2000);
+            await Task.Delay(150);
+            Point expected = card0.PointToScreen(clickInCard);
+            Point? actual = ShelfView.BookMenuScreenTopLeft();
+            bool posOk = actual is { } a && Math.Abs(a.X - expected.X) <= 2 && Math.Abs(a.Y - expected.Y) <= 2;
+            Add("⑧b 书籍菜单左上角对齐鼠标点击位置", posOk,
+                $"卡{card0.Tag} 期望={expected.X:0},{expected.Y:0} 实际={(actual is { } ax ? $"{ax.X:0},{ax.Y:0}" : "null")}");
+            Shelf.ClosePopupsCommand.Execute(null);
+        }
+
+        // ---- ⑧c 标签右键管理菜单左上角同样对齐鼠标点击位置 ----
+        {
+            var customTab = Shelf.ShelfTabs.FirstOrDefault(t => t.Id is not null);
+            var tabButton = customTab is null ? null : Descendants<Button>(ShelfView.ShelfTabStrip)
+                .FirstOrDefault(b => Equals(b.Tag, customTab.Id));
+            if (customTab is not null && tabButton is not null)
+            {
+                Point clickInTab = new Point(12, 10);
+                ShelfView.OpenShelfMenuForProbe(tabButton, customTab, clickInTab);
+                await WaitUntilAsync(() => Shelf.IsShelfMenuOpen && ShelfView.ShelfMenuPopup.IsOpen, 2000);
+                await Task.Delay(150);
+                Point expected = tabButton.PointToScreen(clickInTab);
+                Point? actual = ShelfView.ShelfMenuScreenTopLeft();
+                bool tabPosOk = actual is { } a && Math.Abs(a.X - expected.X) <= 2 && Math.Abs(a.Y - expected.Y) <= 2;
+                Add("⑧c 书架管理菜单左上角对齐鼠标点击位置", tabPosOk,
+                    $"标签={customTab.Name} 期望={expected.X:0},{expected.Y:0} 实际={(actual is { } ax ? $"{ax.X:0},{ax.Y:0}" : "null")}");
+                Shelf.ClosePopupsCommand.Execute(null);
+            }
+        }
+
         // ---- ⑨ 菜单打开时直接右键另一张书卡：轻遮罩不能吞掉右键 ----
         if (cards.Count == 2)
         {
@@ -4321,9 +4357,16 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             await WaitUntilAsync(() => ReferenceEquals(ShelfView.LastBookMenuOpenTarget, cards[1]), 2000);
             await Task.Delay(150);
             bool switched = ReferenceEquals(ShelfView.LastBookMenuOpenTarget, cards[1]);
+            Point expectedCapture = ShelfView.ShelfPanel.PointToScreen(capturePoint);
+            Point? actualCapture = ShelfView.BookMenuScreenTopLeft();
+            bool capturePosOk = actualCapture is { } a
+                                && Math.Abs(a.X - expectedCapture.X) <= 2
+                                && Math.Abs(a.Y - expectedCapture.Y) <= 2;
             string openTag = ShelfView.LastBookMenuOpenTarget is Button tb ? tb.Tag?.ToString() ?? "?" : "null";
-            Add("⑨ 菜单打开时右键另一张书卡", switched,
-                $"命中={hit?.GetType().Name ?? "null"} 目标={openTag} 期望={secondId}");
+            Add("⑨ 菜单打开时右键另一张书卡", switched && capturePosOk,
+                $"命中={hit?.GetType().Name ?? "null"} 目标={openTag} 期望={secondId} "
+                + $"点击={expectedCapture.X:0},{expectedCapture.Y:0} "
+                + $"菜单={(actualCapture is { } ac ? $"{ac.X:0},{ac.Y:0}" : "null")}");
         }
         Shelf.ClosePopupsCommand.Execute(null);
         Shelf.ClosePopupsCommand.Execute(null);
@@ -4350,7 +4393,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                           && RovingFocusOk(ShelfView.ShelfTabStrip);
         Snap(dir, "25k-shelf-many-tabs.png");
 
-        ShelfView.OpenMoreShelvesForProbe();
+        // 走真实按钮点击路径（Click → OpenMoreShelves），而非直接调 OpenMoreShelvesForProbe
+        moreButton?.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         await Task.Delay(200);
         int moreItemsCount = ShelfView.MoreShelfList.Items.Count;
         string moreTitle = ShelfView.MoreShelvesTitle.Text;
@@ -4362,6 +4406,19 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                         && moreItemsCount == 20
                         && moreTitle == "全部书架（20）"
                         && ShelfView.ShelfClickCapture.Visibility == Visibility.Visible;
+        Point? popTopLeft = ShelfView.MoreShelvesScreenTopLeft();
+        double expectedPopRight = -1, expectedPopTop = -1, actualPopRight = -1;
+        bool belowButton = false;
+        if (moreButton is not null && popTopLeft is { } mp)
+        {
+            var moreDpi = VisualTreeHelper.GetDpi(moreButton);
+            Point btnEnd = moreButton.PointToScreen(new Point(moreButton.ActualWidth, moreButton.ActualHeight));
+            expectedPopRight = btnEnd.X;
+            expectedPopTop = btnEnd.Y + 6 * moreDpi.DpiScaleY;
+            actualPopRight = mp.X + 232 * moreDpi.DpiScaleX;
+            belowButton = Math.Abs(actualPopRight - expectedPopRight) <= 2 * moreDpi.DpiScaleX
+                          && Math.Abs(mp.Y - expectedPopTop) <= 2 * moreDpi.DpiScaleY;
+        }
         SnapPopup(dir, "25l-shelf-more-popup.png", ShelfView.MoreShelvesPopup);
 
         Shelf.MoreShelfFilter = "07";
@@ -4380,15 +4437,102 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                             && Math.Abs(ShelfView.ShelfTabBar.ActualHeight - 34) < 0.5;
         Snap(dir, "25m-shelf-many-current.png");
 
-        foreach (long id in createdShelves)
+        // ---- ⑩b 窗口位置 / 尺寸变化后「更多」弹层仍锚定按钮下方且不越过工作区 ----
+        {
+            double origLeft = _window.Left, origTop = _window.Top;
+            double origWidth = _window.Width, origHeight = _window.Height;
+            _window.Left = 120; _window.Top = 60;
+            _window.Width = 1080; _window.Height = 720;
+            await Task.Delay(300);
+            _window.UpdateLayout();
+            var movedMoreButton = TabButtons(ShelfView.ShelfTabStrip)
+                .FirstOrDefault(b => b.DataContext is not ShelfTabVm);
+            movedMoreButton?.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await WaitUntilAsync(() => Shelf.IsMoreShelvesOpen && ShelfView.MoreShelvesPopup.IsOpen, 2000);
+            await Task.Delay(250);
+            Point? movedPop = ShelfView.MoreShelvesScreenTopLeft();
+            bool movedBelow = false;
+            string movedInfo = "no-button";
+            if (movedMoreButton is not null && movedPop is { } mpa)
+            {
+                var mdpi = VisualTreeHelper.GetDpi(movedMoreButton);
+                Point mEnd = movedMoreButton.PointToScreen(
+                    new Point(movedMoreButton.ActualWidth, movedMoreButton.ActualHeight));
+                double mRight = mpa.X + 232 * mdpi.DpiScaleX;
+                double mTop = mEnd.Y + 6 * mdpi.DpiScaleY;
+                double workBottom = SystemParameters.WorkArea.Bottom * mdpi.DpiScaleY;
+                double popBottom = mpa.Y + ShelfView.MoreShelvesPopup.Child!.RenderSize.Height * mdpi.DpiScaleY;
+                movedBelow = Math.Abs(mRight - mEnd.X) <= 2 * mdpi.DpiScaleX
+                             && Math.Abs(mpa.Y - mTop) <= 2 * mdpi.DpiScaleY
+                             && popBottom <= workBottom;
+                movedInfo = $"按钮右={mEnd.X:0} 弹层右={mRight:0} 期望顶={mTop:0} 实际顶={mpa.Y:0} "
+                            + $"弹层底={popBottom:0} 工作区底={workBottom:0}";
+            }
+            Add("⑩b 窗口位置变化后更多弹层仍锚定按钮下方", movedBelow, movedInfo);
+            Shelf.ClosePopupsCommand.Execute(null);
+            _window.Left = origLeft; _window.Top = origTop;
+            _window.Width = origWidth; _window.Height = origHeight;
+            await Task.Delay(200);
+        }
+
+        // ---- ⑬ 固定高度 + 内部滚动条 + 批量删除书架 ----
+        {
+            _shell.ConfirmCancelCommand.Execute(null);
+            await Task.Delay(100);
+            var moreBtn = TabButtons(ShelfView.ShelfTabStrip)
+                .FirstOrDefault(b => b.DataContext is not ShelfTabVm);
+            moreBtn?.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await WaitUntilAsync(() => Shelf.IsMoreShelvesOpen && ShelfView.MoreShelvesPopup.IsOpen, 2000);
+            await Task.Delay(200);
+            double popHeightDip = ShelfView.MoreShelvesPopup.Child!.RenderSize.Height;
+            bool fixedHeight = Math.Abs(popHeightDip - 320) <= 1
+                               && ShelfView.MoreShelfScroll.ExtentHeight > ShelfView.MoreShelfScroll.ViewportHeight;
+            SnapPopup(dir, "25o-shelf-more-fixed.png", ShelfView.MoreShelvesPopup);
+
+            Shelf.ToggleMoreShelvesBatchModeCommand.Execute(null);
+            await Task.Delay(150);
+            var batchItems = Descendants<Button>(ShelfView.MoreShelfList)
+                .Where(b => b.DataContext is ShelfTabVm { IsAllBooks: false }).ToList();
+            int beforeShelves = (await _library.ListShelvesAsync()).Count;
+            int beforeBooks = (await _library.GetShelfAsync()).Count;
+            batchItems[0].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            batchItems[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await Task.Delay(120);
+            bool batchSelected = Shelf.IsMoreShelvesBatchMode
+                                 && Shelf.BatchSelectedCount == 2
+                                 && Shelf.BatchDeleteText == "删除所选（2）";
+            SnapPopup(dir, "25p-shelf-more-batch.png", ShelfView.MoreShelvesPopup);
+
+            Shelf.DeleteSelectedShelvesCommand.Execute(null);
+            await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
+            string batchConfirmTitle = _shell.ConfirmTitle;
+            _shell.ConfirmOkCommand.Execute(null);
+            if (Shelf.PendingBatchDeletion is { } pendingBatch) await pendingBatch;
+            await Task.Delay(150);
+            int afterShelves = (await _library.ListShelvesAsync()).Count;
+            int afterBooks = (await _library.GetShelfAsync()).Count;
+            bool batchDeleted = batchConfirmTitle == "删除选中的 2 个书架？"
+                                && afterShelves == beforeShelves - 2
+                                && afterBooks == beforeBooks
+                                && !Shelf.IsMoreShelvesBatchMode;
+            Add("⑬ 更多弹层固定高度滚动与批量删除书架", fixedHeight && batchSelected && batchDeleted,
+                $"固定高={fixedHeight}({popHeightDip:0}px,内容={ShelfView.MoreShelfScroll.ExtentHeight:0}/视口={ShelfView.MoreShelfScroll.ViewportHeight:0}) "
+                + $"勾选={batchSelected}({Shelf.BatchSelectedCount}) "
+                + $"删除={batchDeleted}({beforeShelves}→{afterShelves}架,书{beforeBooks}→{afterBooks}本,确认=\"{batchConfirmTitle}\")");
+        }
+
+        var remainingShelfIds = (await _library.ListShelvesAsync()).Select(s => s.Id).ToHashSet();
+        foreach (long id in createdShelves.Where(remainingShelfIds.Contains))
             await _library.DeleteShelfAsync(id);
         await Shelf.SelectShelfAsync(null);
         await Shelf.RefreshAsync();
         await Task.Delay(150);
-        Add("⑩ 多书架单行折叠与更多弹层", singleLine && moreOpen && filtered && switchedMore,
+        Add("⑩ 多书架单行折叠与更多弹层", singleLine && moreOpen && belowButton && filtered && switchedMore,
             $"单行={singleLine} 高={barHeight:0} 可见={visibleButtons.Count}/{totalTabs} "
             + $"弹层={moreOpen}(vm={vmOpenAfter}/pop={popOpenAfter}/"
             + $"cap={capAfter}/{moreItemsCount}项,标题=\"{moreTitle}\") "
+            + $"按钮下方={belowButton}(按钮右={expectedPopRight:0},期望顶={expectedPopTop:0},"
+            + $"弹层右={actualPopRight:0},实际顶={(popTopLeft is { } p ? p.Y : -1):0}) "
             + $"搜索={filtered} 切换={switchedMore}");
 
         // ---- ⑪ 夜间 + 窄宽 + 自定义书架标题行：左边距一致、不横向偏移、⋯ 图标清晰 ----
