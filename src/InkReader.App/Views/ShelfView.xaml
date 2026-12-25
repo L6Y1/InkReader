@@ -230,7 +230,7 @@
                                    Foreground="{DynamicResource Ink.Text2}"
                                    VerticalAlignment="Center"/>
                         <Button Grid.Column="4" x:Name="ShelfMoreButton" Style="{StaticResource IconButton}"
-                                Width="34" Height="34" ToolTip="管理书架"
+                                Width="34" Height="34" ToolTip="管理当前书架"
                                 Visibility="{Binding IsCustomShelfCurrent, Converter={StaticResource Bool2Vis}}"
                                 Click="OnShelfMoreButtonClick">
                             <Path Style="{StaticResource IconPath}" Width="18" Height="18"
@@ -609,7 +609,7 @@
                 </Border>
             </Popup>
 
-            <!-- 「更多书架」弹层：书架过多时提供全部自定义书架的搜索与切换 -->
+            <!-- 「全部书架」弹层：常驻入口打开，提供搜索、切换与批量删除书架 -->
             <Popup x:Name="MoreShelvesPopup" StaysOpen="True" AllowsTransparency="True"
                    Placement="Custom" CustomPopupPlacementCallback="MoreShelvesPopup_PlacementCallback"
                    IsOpen="{Binding IsMoreShelvesOpen}">

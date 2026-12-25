@@ -87,7 +87,7 @@
         </Setter>
     </Style>
 
-    <!-- 「⋯ 更多 (N)」：仅折叠区非空时显示 -->
+    <!-- 切换条常驻入口：无折叠显示「管理书架」，有折叠显示「⋯ 更多 (N)」 -->
     <Style x:Key="ShelfMoreButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
         <Setter Property="Height" Value="34"/>

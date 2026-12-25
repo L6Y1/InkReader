@@ -3971,7 +3971,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     /// ① 初始「全部书籍」与标签漫游焦点；② 新建书架与名称校验；③ 管理菜单、重命名与删除确认取消；
     /// ④ 排序弹层、五种字段与按书架独立持久化；⑤ 当前书架上下文（搜索、继续阅读、空态）；
     /// ⑥ 书籍归属子菜单与两种移除语义；⑦ 四主题排序分段对比度；⑧ 连续右键跟随；
-    /// ⑨ 轻遮罩右键穿透；⑩ 多书架单行折叠与「更多」弹层。
+    /// ⑨ 轻遮罩右键穿透；⑩ 多书架单行折叠与「更多」弹层；⑭ 常驻「管理书架」入口的体验一致性。
     /// </summary>
     private async Task DumpShelfAsync(string dir)
     {
@@ -4043,7 +4043,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                        && ShelfView.ShelfEmptyImport.Visibility == Visibility.Visible
                        && ShelfView.ShelfEmptyText.Text == Shelf.EmptyText
                        && ShelfView.ShelfMoreButton.Visibility == Visibility.Visible
-                       && ShelfView.ShelfTabStrip.Children.OfType<Button>().Count() == 2
+                       && ShelfView.ShelfTabStrip.Children.OfType<Button>().Count() == 3
                        && RovingFocusOk(ShelfView.ShelfTabStrip);
         Add("② 新建书架与名称校验", created,
             $"对话框={dialogOpen} 内置名拒绝={nameRejected} 当前=\"{Shelf.CurrentShelfName}\" "
@@ -4580,6 +4580,60 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         _window.Width = 1180;
         SetThemeForProbe("纸白");
         await Task.Delay(200);
+
+        // ---- ⑭ 方案 A 常驻入口：不满一排显示「管理书架」，同样可打开弹层并批量删除 ----
+        {
+            await _library.CreateShelfAsync("管理测试甲");
+            await _library.CreateShelfAsync("管理测试乙");
+            await Shelf.RefreshAsync();
+            await Task.Delay(220);
+            _window.UpdateLayout();
+
+            var tabsNow = TabButtons(ShelfView.ShelfTabStrip);
+            int tabsBefore = tabsNow.Count, shelfTabsBefore = Shelf.ShelfTabs.Count;
+            var manageBtn = tabsNow.FirstOrDefault(b => b.DataContext is not ShelfTabVm);
+            string manageName = manageBtn is not null ? AutomationProperties.GetName(manageBtn) : "";
+            string? manageText = (manageBtn?.Content as StackPanel)?
+                .Children.OfType<TextBlock>().FirstOrDefault()?.Text;
+            bool manageVisible = manageBtn is not null
+                                 && manageText == "管理书架"
+                                 && manageName == "管理书架（全部自定义书架，可批量删除）"
+                                 && tabsBefore == shelfTabsBefore + 1
+                                 && Math.Abs(ShelfView.ShelfTabBar.ActualHeight - 34) < 0.5;
+            Snap(dir, "25q-shelf-manage-bar.png");
+
+            manageBtn?.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await WaitUntilAsync(() => Shelf.IsMoreShelvesOpen && ShelfView.MoreShelvesPopup.IsOpen, 2000);
+            await Task.Delay(150);
+            int manageItemsCount = ShelfView.MoreShelfList.Items.Count;
+            bool manageOpen = Shelf.IsMoreShelvesOpen && manageItemsCount == 2;
+            SnapPopup(dir, "25q-shelf-manage-popup.png", ShelfView.MoreShelvesPopup);
+
+            Shelf.ToggleMoreShelvesBatchModeCommand.Execute(null);
+            await Task.Delay(120);
+            var batchItems = Descendants<Button>(ShelfView.MoreShelfList)
+                .Where(b => b.DataContext is ShelfTabVm { IsAllBooks: false }).ToList();
+            batchItems[0].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            batchItems[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Shelf.DeleteSelectedShelvesCommand.Execute(null);
+            await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
+            string manageDeleteTitle = _shell.ConfirmTitle;
+            _shell.ConfirmOkCommand.Execute(null);
+            if (Shelf.PendingBatchDeletion is { } pendingManage) await pendingManage;
+            await Task.Delay(180);
+            _window.UpdateLayout();
+            int afterManageDelete = (await _library.ListShelvesAsync()).Count;
+            var afterBtn = TabButtons(ShelfView.ShelfTabStrip)
+                .FirstOrDefault(b => b.DataContext is not ShelfTabVm);
+            bool manageDeleted = manageDeleteTitle == "删除选中的 2 个书架？"
+                                 && afterManageDelete == 0
+                                 && afterBtn is not null
+                                 && AutomationProperties.GetName(afterBtn) == "管理书架（全部自定义书架，可批量删除）";
+            Add("⑭ 不满一排常驻管理入口与批量删除", manageVisible && manageOpen && manageDeleted,
+                $"入口={manageVisible}({manageText}/{manageName},可见={tabsBefore}/{shelfTabsBefore}) "
+                + $"弹层={manageOpen}({manageItemsCount}项) "
+                + $"删除={manageDeleted}(确认=\"{manageDeleteTitle}\",剩余{afterManageDelete}架)");
+        }
 
         File.WriteAllLines(Path.Combine(dir, "diag-shelf.txt"), lines);
     }

@@ -156,7 +156,8 @@ public partial class ShelfView : UserControl
     }
 
     /// <summary>
-    /// 单行定高切换条：按可用宽度装前缀标签，超出折叠进「更多 (N)」；
+    /// 单行定高切换条：所有标签与「管理书架 / 更多 (N)」入口常驻同一行；
+    /// 按真实宽度装前缀标签，放不下时切换入口为「更多 (N)」并折叠剩余标签；
     /// 「全部书籍」恒定可见，当前书架若落在折叠区则替换最后一个可见自定义标签。
     /// </summary>
     private void RenderShelfTabs()
@@ -169,21 +170,24 @@ public partial class ShelfView : UserControl
         double barWidth = ShelfTabBar.ActualWidth;
         double reserved = 18 + (NewShelfButton.ActualWidth > 0 ? NewShelfButton.ActualWidth : 96);
         // 限制标签条 DesiredWidth 不超过列 0 可用宽度，防止撑大 ShelfBody 导致 ScrollViewer 水平溢出
-        ShelfTabStrip.MaxWidth = Math.Max(0, barWidth - reserved);
+        double available = Math.Max(0, barWidth - reserved);
+        ShelfTabStrip.MaxWidth = available;
         var widths = tabs.Select(MeasureTabWidth).ToList();
-        double total = widths.Sum() + gap * Math.Max(0, tabs.Count - 1);
-        const double moreReserve = 96 + gap;
+        // 每个标签与末尾入口均带 6px 右间距
+        double tabsWidth = widths.Sum() + gap * tabs.Count;
+        double manageWidth = MeasureMoreShelvesButtonWidth(null);
 
         List<ShelfTabVm> shown;
         List<ShelfTabVm> hidden;
-        if (barWidth > 0 && total + reserved > barWidth)
+        if (barWidth > 0 && tabsWidth + manageWidth > available)
         {
-            double budget = barWidth - reserved - moreReserve;
+            // 按可能的最大计数预留「更多 (N)」宽度，避免计数位数增长后溢出
+            double budget = available - MeasureMoreShelvesButtonWidth(Math.Max(99, tabs.Count - 1));
             double used = 0;
             int k = 0;
             for (int i = 0; i < tabs.Count; i++)
             {
-                double add = widths[i] + (k > 0 ? gap : 0);
+                double add = widths[i] + gap;
                 if (k > 0 && used + add > budget) break;
                 used += add;
                 k++;
@@ -216,15 +220,11 @@ public partial class ShelfView : UserControl
         foreach (var tab in shown)
             ShelfTabStrip.Children.Add(CreateTabButton(tab));
 
-        if (hidden.Count > 0)
-        {
-            _moreShelvesButton = CreateMoreShelvesButton(hidden.Count);
-            ShelfTabStrip.Children.Add(_moreShelvesButton);
-        }
-        else if (Vm.IsMoreShelvesOpen)
-        {
-            Vm.ClosePopupsCommand.Execute(null);
-        }
+        // 入口常驻：无折叠时显示「管理书架」，有折叠时显示「更多 (N)」，均打开同一弹层
+        _moreShelvesButton = CreateMoreShelvesButton(hidden.Count > 0 ? hidden.Count : null);
+        ShelfTabStrip.Children.Add(_moreShelvesButton);
+        if (Vm.IsMoreShelvesOpen)
+            MoreShelvesPopup.PlacementTarget = _moreShelvesButton;
     }
 
     private Button CreateTabButton(ShelfTabVm tab)
@@ -256,18 +256,33 @@ public partial class ShelfView : UserControl
         return button;
     }
 
-    private Button CreateMoreShelvesButton(int count)
+    /// <summary>测量常驻入口在指定模式下的真实宽度（含外边距），供单行容量计算使用。</summary>
+    private double MeasureMoreShelvesButtonWidth(int? hiddenCount)
     {
+        var probe = CreateMoreShelvesButton(hiddenCount);
+        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return probe.DesiredSize.Width + probe.Margin.Left + probe.Margin.Right;
+    }
+
+    /// <summary>
+    /// 创建常驻「管理书架 / 更多 (N)」入口。hiddenCount 为 null 时显示「管理书架」，
+    /// 否则显示「更多」与折叠计数；两者共用 OnMoreShelvesButtonClick → OpenMoreShelves 定位路径。
+    /// </summary>
+    private Button CreateMoreShelvesButton(int? hiddenCount)
+    {
+        bool collapsed = hiddenCount.HasValue;
         var button = new Button
         {
             Style = (Style)FindResource("ShelfMoreButton"),
             Margin = new Thickness(0, 0, 6, 0),
             // 走 OpenMoreShelves 统一设置 PlacementTarget 与弹层高度，
             // 不能直接绑定 ToggleMoreShelvesCommand，否则定位参数不会初始化。
-            ToolTip = $"更多书架（{count}）",
+            ToolTip = collapsed ? $"更多书架（还有 {hiddenCount} 个）" : "管理书架",
         };
         button.Click += OnMoreShelvesButtonClick;
-        AutomationProperties.SetName(button, $"更多书架，还有 {count} 个");
+        AutomationProperties.SetName(button, collapsed
+            ? $"更多书架，还有 {hiddenCount} 个"
+            : "管理书架（全部自定义书架，可批量删除）");
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(new Path
         {
@@ -276,25 +291,33 @@ public partial class ShelfView : UserControl
             Height = 14,
             Data = (Geometry)FindResource("Ico.More"),
             Stroke = (Brush)FindResource("Ink.Text2"),
+            StrokeThickness = 2.6,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
             Margin = new Thickness(0, 0, 5, 0),
         });
-        content.Children.Add(new TextBlock { Text = "更多", VerticalAlignment = VerticalAlignment.Center });
-        var badge = new Border
+        content.Children.Add(new TextBlock
         {
-            Style = (Style)FindResource("ShelfMoreCountBorder"),
-            Margin = new Thickness(5, 0, 0, 0),
-            Child = new TextBlock
+            Text = collapsed ? "更多" : "管理书架",
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (collapsed)
+        {
+            var badge = new Border
             {
-                Text = count.ToString(),
-                FontSize = 10.5,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)FindResource("Ink.Text2"),
-            },
-        };
-        content.Children.Add(badge);
+                Style = (Style)FindResource("ShelfMoreCountBorder"),
+                Margin = new Thickness(5, 0, 0, 0),
+                Child = new TextBlock
+                {
+                    Text = hiddenCount!.Value.ToString(),
+                    FontSize = 10.5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = (Brush)FindResource("Ink.Text2"),
+                },
+            };
+            content.Children.Add(badge);
+        }
         button.Content = content;
         return button;
     }
@@ -343,7 +366,7 @@ public partial class ShelfView : UserControl
         if (_moreShelvesButton is null || !_moreShelvesButton.IsVisible) return;
         _moreShelvesFocusShelfId = focusShelfId;
         _moreShelvesReturnToCurrent = returnFocusToCurrent;
-        // 弹层固定 320 高，超出部分由内部滚动条承载；与所有浮层一致：先设 PlacementTarget，
+        // 弹层固定 232×320，超出部分由内部滚动条承载；与所有浮层一致：先设 PlacementTarget，
         // 再让 IsMoreShelvesOpen 触发 IsOpen 绑定。
         MoreShelvesPopup.PlacementTarget = _moreShelvesButton;
         Vm.ToggleMoreShelvesCommand.Execute(null);
@@ -1000,7 +1023,7 @@ public partial class ShelfView : UserControl
     {
         // 直接以 PlacementTarget（「更多」按钮）左上角为原点做相对定位：
         // 右边缘对齐按钮、下方 6px 展开，不掺入 DIP 工作区坐标，避免不同窗口位置 / DPI 下大幅偏移。
-        // 弹层高度已在 OpenMoreShelves 按按钮下方可用空间限制，无需向上翻转。
+        // 弹层固定 320 高，列表区内部滚动，无需向上翻转。
         var target = MoreShelvesPopup.PlacementTarget as FrameworkElement
                      ?? (FrameworkElement?)_moreShelvesButton ?? this;
         var dpi = VisualTreeHelper.GetDpi(target);

@@ -253,7 +253,7 @@ input{font-family:inherit}
   display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;
   border-radius:9px;background:var(--surface2);color:var(--text2);font-size:10.5px;font-variant-numeric:tabular-nums;
 }
-.shelf-more-btn svg{width:14px;height:14px;flex:none;fill:none;stroke:var(--text2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.shelf-more-btn svg{width:14px;height:14px;flex:none;fill:var(--text2);stroke:none}
 .shelf-new{
   position:relative;margin-left:10px;
   display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 10px 0 9px;border-radius:9px;flex:none;
@@ -269,15 +269,24 @@ input{font-family:inherit}
 /* 离屏测量容器：按真实文字宽度决定单行可容纳的标签数 */
 .shelf-tab-measure{position:absolute;visibility:hidden;pointer-events:none;top:-9999px;left:0;display:flex;gap:6px;white-space:nowrap}
 
-/* ---- 「更多书架」弹层 ---- */
+/* ---- 「全部书架」弹层：固定高 320，列表区独占滚动，底部批量操作栏 ---- */
 .shelf-more-pop{
-  position:absolute;z-index:46;width:232px;padding:6px;
+  position:absolute;z-index:46;width:232px;height:320px;padding:6px;
+  display:flex;flex-direction:column;overflow:hidden;
   background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow2);
-  max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;
   animation:ctxIn .12s var(--ease);
 }
-.sm-title{font-size:11px;color:var(--text2);padding:3px 8px 6px;letter-spacing:.3px}
-.sm-search{position:relative;margin:0 4px 6px}
+.sm-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 8px 6px}
+.sm-title{font-size:11px;color:var(--text2);letter-spacing:.3px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-batch-toggle{
+  flex:none;height:22px;padding:0 6px;border-radius:6px;background:transparent;
+  color:var(--text2);font-size:11.5px;line-height:1;white-space:nowrap;
+  transition:background .15s var(--ease),color .15s var(--ease);
+}
+.sm-batch-toggle:hover{background:var(--surface2);color:var(--text)}
+.sm-batch-toggle.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.sm-batch-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.sm-search{position:relative;margin:0 4px 6px;flex:none}
 .sm-search svg{
   position:absolute;left:8px;top:50%;transform:translateY(-50%);width:13px;height:13px;
   fill:none;stroke:var(--text2);stroke-width:1.8;stroke-linecap:round;pointer-events:none;
@@ -287,7 +296,7 @@ input{font-family:inherit}
   background:var(--field);color:var(--text);font-size:12px;outline:none;
 }
 .sm-search input:focus{border-color:var(--accent)}
-.sm-list{max-height:280px;overflow-y:auto;overscroll-behavior:contain}
+.sm-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .sm-item{
   position:relative;display:flex;align-items:center;width:100%;height:34px;padding:0 8px 0 14px;border-radius:6px;
   text-align:left;font-size:12.5px;color:var(--text);background:transparent;white-space:nowrap;
@@ -301,7 +310,32 @@ input{font-family:inherit}
 .sm-item.on{background:var(--accent-soft);font-weight:600}
 .sm-item.on::before{opacity:1}
 .sm-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.sm-check{
+  display:none;width:16px;height:16px;flex:none;margin-right:7px;border-radius:4px;
+  border:1px solid var(--border);background:var(--field);align-items:center;justify-content:center;
+  color:var(--accent);
+}
+.sm-check svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.sm-list.batch .sm-check{display:inline-flex}
+.sm-item.checked .sm-check{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.sm-item.checked .sm-check svg{opacity:1}
+.sm-item .ctx-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sm-empty{padding:18px 8px;text-align:center;font-size:12px;color:var(--text2)}
+.sm-batch-bar{
+  display:none;align-items:center;gap:4px;flex:none;margin:6px 4px 0;padding:6px 4px 2px 6px;
+  border-top:1px solid var(--border);
+}
+.sm-batch-bar.on{display:flex}
+.sm-batch-count{flex:1;font-size:11.5px;color:var(--text2);white-space:nowrap}
+.sm-batch-btn{
+  height:26px;padding:0 8px;border-radius:6px;font-size:11.5px;line-height:1;white-space:nowrap;color:var(--text);
+  transition:background .15s var(--ease),color .15s var(--ease);
+}
+.sm-batch-btn:hover{background:var(--surface2)}
+.sm-batch-btn.danger{color:var(--danger)}
+.sm-batch-btn.danger:hover{background:var(--danger-soft)}
+.sm-batch-btn:disabled{opacity:.45;cursor:not-allowed}
+.sm-batch-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 /* ---- 标题行：书架名 + 可见数量 + 管理按钮；右侧排序触发 ---- */
 .shelf-more{
@@ -1139,9 +1173,9 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
       <!-- 书架切换条：单行定高；tablist 漫游焦点；超出容量折叠进「更多」；＋ 新建书架常驻 -->
       <div class="shelf-tabs" id="shelfTabs">
         <div class="shelf-tablist" id="shelfTabList" role="tablist" aria-label="书架"></div>
-        <button type="button" class="shelf-more-btn focusable" id="moreShelvesBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreShelvesPop" title="更多书架" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>
-          <span>更多</span><span class="more-count" id="moreShelvesCount"></span>
+        <button type="button" class="shelf-more-btn focusable" id="moreShelvesBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreShelvesPop" title="管理书架">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+          <span id="moreShelvesLabel">管理书架</span><span class="more-count" id="moreShelvesCount" hidden></span>
         </button>
         <button type="button" class="shelf-new focusable" id="newShelfBtn" title="新建书架" aria-label="新建书架"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>新建书架</span></button>
         <div class="shelf-tab-measure" id="shelfTabMeasure" aria-hidden="true"></div>
@@ -1165,7 +1199,7 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
       <div class="section-head">
         <div class="sh-left">
           <h2 id="shelfTitle">全部书籍</h2><span class="count" id="bookCount">· 0 本</span>
-          <button type="button" class="shelf-more focusable" id="shelfMoreBtn" aria-label="管理当前书架" aria-haspopup="menu" aria-expanded="false" aria-controls="shelfMenu" title="书架管理" hidden>
+          <button type="button" class="shelf-more focusable" id="shelfMoreBtn" aria-label="管理当前书架" aria-haspopup="menu" aria-expanded="false" aria-controls="shelfMenu" title="管理当前书架" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="19" cy="12" r="1.35"/></svg>
           </button>
         </div>
@@ -1877,14 +1911,22 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
   <div class="ctx-menu book-menu" id="bookMenu" role="menu" aria-label="书籍操作" hidden></div>
   <div class="ctx-menu sub-menu" id="bookSubMenu" role="menu" aria-label="书架归属" hidden></div>
 
-  <!-- 「更多书架」弹层：书架多时提供全部书架的搜索与切换 -->
+  <!-- 「全部书架」弹层：常驻入口，提供全部书架搜索、切换与批量删除 -->
   <div class="shelf-more-pop" id="moreShelvesPop" role="dialog" aria-label="全部书架" hidden>
-    <div class="sm-title" id="moreShelvesTitle">全部书架</div>
+    <div class="sm-head">
+      <div class="sm-title" id="moreShelvesTitle">全部书架</div>
+      <button type="button" class="sm-batch-toggle" id="moreShelvesBatchToggle" aria-pressed="false" title="批量删除书架">批量删除</button>
+    </div>
     <div class="sm-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input type="text" id="moreShelvesSearch" placeholder="搜索书架…" aria-label="搜索书架" autocomplete="off">
     </div>
     <div class="sm-list" id="moreShelvesList" role="listbox" aria-label="书架列表"></div>
+    <div class="sm-batch-bar" id="moreShelvesBatchBar">
+      <span class="sm-batch-count" id="moreShelvesBatchCount">已选 0</span>
+      <button type="button" class="sm-batch-btn" id="moreShelvesBatchCancel">取消</button>
+      <button type="button" class="sm-batch-btn danger" id="moreShelvesBatchDelete" disabled>删除所选</button>
+    </div>
   </div>
 
   <!-- 新建 / 重命名书架命名对话框 -->
@@ -2056,6 +2098,8 @@ let shelfMenuState = null;
 let bookMenuState = null;
 let moreShelfState = null;
 let moreShelfQuery = '';
+let moreBatchMode = false;
+let moreBatchSelected = new Set();
 let dialogState = null;
 let sortFieldFocusId = null;
 let suppressBookClickUntil = 0;
@@ -2077,8 +2121,9 @@ function cardEl(id){ return $('bookGrid').querySelector(`.book-card[data-book-id
 function focusTab(id){
   const t = tabEl(id);
   if(t){ t.focus({preventScroll:true}); return; }
-  const more = $('moreShelvesBtn');
-  if(!more.hidden && id !== SHELF_ALL){ more.focus({preventScroll:true}); return; }
+  if(id !== SHELF_ALL && hiddenShelfIds().includes(id)){
+    $('moreShelvesBtn').focus({preventScroll:true}); return;
+  }
   const all = tabEl(SHELF_ALL);
   if(all) all.focus({preventScroll:true});
 }
@@ -2156,12 +2201,20 @@ function tabHtml(id, name, custom){
   const on = shelfCurrent === id;
   return `<button type="button" role="tab" class="shelf-tab${custom ? ' custom' : ''}${on ? ' on' : ''}" data-shelf-id="${esc(id)}" tabindex="${on ? 0 : -1}" aria-selected="${on}"${on ? ' aria-current="true"' : ''} aria-label="${esc(name)}" title="${esc(name)}"><span class="tab-name">${esc(name)}</span></button>`;
 }
+/* 常驻「管理书架 / 更多 (N)」入口：无折叠显示「管理书架」，有折叠显示「更多 (N)」 */
+function setMoreShelvesButtonMode(collapsed, count){
+  const btn = $('moreShelvesBtn'), badge = $('moreShelvesCount');
+  $('moreShelvesLabel').textContent = collapsed ? '更多' : '管理书架';
+  badge.hidden = !collapsed;
+  badge.textContent = collapsed ? String(count) : '';
+  btn.setAttribute('aria-label', collapsed ? `更多书架，还有 ${count} 个` : '管理书架（全部自定义书架，可批量删除）');
+  btn.title = collapsed ? `更多书架（还有 ${count} 个）` : '管理书架';
+}
 function renderTabs(){
   const host = $('shelfTabList');
   const measure = $('shelfTabMeasure');
   const active = document.activeElement;
   const wasInList = !!(active && host.contains(active));
-  const wasMoreBtn = active === $('moreShelvesBtn');
   const restoreId = wasInList && active.dataset ? active.dataset.shelfId : null;
 
   const labels = [{id:SHELF_ALL, name:'全部书籍'}, ...SHELVES.map(s=>({id:s.id, name:s.name}))];
@@ -2175,9 +2228,14 @@ function renderTabs(){
   const reserve = newBtn.offsetWidth + 10 + gap;
   let shown = labels.map((l,i)=>({...l, w:widths[i]}));
 
-  if(bar.clientWidth > 0 && totalW + reserve > bar.clientWidth){
-    /* 预留「更多」按钮宽度，按真实文字宽度贪心装前缀；至少保留「全部书籍」 */
-    const budget = bar.clientWidth - reserve - (96 + gap);
+  /* 入口常驻：先按「管理书架」测算，放不下才折叠并按「更多 (N)」重算 */
+  setMoreShelvesButtonMode(false, 0);
+  const manageW = moreBtn.offsetWidth;
+  const collapsed = bar.clientWidth > 0 && totalW + manageW + gap + reserve > bar.clientWidth;
+  if(collapsed){
+    setMoreShelvesButtonMode(true, SHELVES.length); /* 按最大计数预留，避免计数变宽后溢出 */
+    const moreW = moreBtn.offsetWidth;
+    const budget = bar.clientWidth - reserve - moreW - gap;
     let used = 0, k = 0;
     for(let i=0;i<shown.length;i++){
       const add = shown[i].w + (k>0?gap:0);
@@ -2195,26 +2253,33 @@ function renderTabs(){
 
   host.innerHTML = shown.map(l=>tabHtml(l.id, l.name, l.id !== SHELF_ALL)).join('');
   const hidden = hiddenShelfIds();
-  moreBtn.hidden = hidden.length === 0;
-  moreBtn.setAttribute('aria-label', `更多书架，还有 ${hidden.length} 个`);
-  $('moreShelvesCount').textContent = hidden.length;
+  setMoreShelvesButtonMode(hidden.length > 0, hidden.length);
   if(moreShelfState) renderMoreShelvesList();
 
   if(wasInList && restoreId){
     const el = tabEl(restoreId);
     if(el) el.focus({preventScroll:true});
-    else if(!moreBtn.hidden) moreBtn.focus({preventScroll:true});
-  } else if(wasMoreBtn && moreBtn.hidden){
-    newBtn.focus({preventScroll:true});
+    else moreBtn.focus({preventScroll:true});
   }
 }
 
-/* ---------- 「更多书架」弹层 ---------- */
+/* ---------- 「全部书架」弹层 ---------- */
 function moreItemHtml(id){
   const s = shelfById(id);
   if(!s) return '';
   const on = shelfCurrent === id;
-  return `<button type="button" role="option" class="sm-item${on?' on':''}" data-shelf-id="${esc(id)}" aria-selected="${on}"${on?' aria-current="true"':''} title="${esc(s.name)}"><span class="ctx-label">${esc(s.name)}</span></button>`;
+  const checked = moreBatchSelected.has(id);
+  return `<button type="button" role="option" class="sm-item${on?' on':''}${checked?' checked':''}" data-shelf-id="${esc(id)}" aria-selected="${on}"${moreBatchMode?` aria-checked="${checked}"`:''}${on?' aria-current="true"':''} title="${esc(s.name)}"><span class="sm-check" aria-hidden="true">${Ico.Check}</span><span class="ctx-label">${esc(s.name)}</span></button>`;
+}
+function syncBatchBar(){
+  const n = moreBatchSelected.size;
+  $('moreShelvesBatchToggle').classList.toggle('on', moreBatchMode);
+  $('moreShelvesBatchToggle').setAttribute('aria-pressed', String(moreBatchMode));
+  $('moreShelvesBatchBar').classList.toggle('on', moreBatchMode);
+  $('moreShelvesBatchCount').textContent = `已选 ${n}`;
+  const del = $('moreShelvesBatchDelete');
+  del.textContent = n > 0 ? `删除所选（${n}）` : '删除所选';
+  del.disabled = n === 0;
 }
 function renderMoreShelvesList(){
   const q = moreShelfQuery.trim().toLowerCase();
@@ -2224,16 +2289,21 @@ function renderMoreShelvesList(){
     return s && (!q || s.name.toLowerCase().includes(q));
   });
   const list = $('moreShelvesList');
+  list.classList.toggle('batch', moreBatchMode);
   list.innerHTML = ids.length
     ? ids.map(moreItemHtml).join('')
     : `<div class="sm-empty">${q ? '没有匹配的书架' : '还没有自定义书架'}</div>`;
   $('moreShelvesTitle').textContent = q ? `全部书架 · 命中 ${ids.length} / ${all.length}` : `全部书架（${all.length}）`;
+  /* 过滤后隐藏的选中项不计入当前可选数 */
+  moreBatchSelected.forEach(id=>{ if(!all.includes(id)) moreBatchSelected.delete(id); });
+  syncBatchBar();
 }
 function openMoreShelves(opts={}){
-  if($('moreShelvesBtn').hidden) return;
   closeSortPop(false); closeShelfMenu(false); closeBookMenu(false);
   moreShelfState = {returnFocus: opts.returnFocus || (()=>$('moreShelvesBtn').focus({preventScroll:true}))};
   moreShelfQuery = '';
+  moreBatchMode = false;
+  moreBatchSelected.clear();
   $('moreShelvesSearch').value = '';
   renderMoreShelvesList();
   const pop = $('moreShelvesPop');
@@ -2250,11 +2320,38 @@ function openMoreShelves(opts={}){
 function closeMoreShelves(restoreFocus){
   const st = moreShelfState;
   moreShelfState = null;
+  moreBatchMode = false;
+  moreBatchSelected.clear();
   const pop = $('moreShelvesPop');
   if(!pop.hidden) pop.hidden = true;
   $('moreShelvesBtn').setAttribute('aria-expanded','false');
+  syncBatchBar();
   syncOverlayLayer();
   if(restoreFocus && st && st.returnFocus) st.returnFocus();
+}
+function requestBatchDeleteShelves(){
+  if(!moreBatchMode || moreBatchSelected.size === 0) return;
+  const ids = SHELVES.filter(s=>moreBatchSelected.has(s.id)).map(s=>s.id);
+  const n = ids.length;
+  const delSet = new Set(ids);
+  const wasCurrent = delSet.has(shelfCurrent);
+  const returnFocus = ()=>$('moreShelvesBtn').focus({preventScroll:true});
+  closeMoreShelves(false);
+  askConfirm(`删除选中的 ${n} 个书架？`,
+    `这 ${n} 个书架删除后不可恢复；其中的书籍仍会保留在「全部书籍」和其他所属书架，阅读进度与书签不变。`,
+    '删除书架', ()=>{
+      for(let i=SHELVES.length-1;i>=0;i--){
+        if(delSet.has(SHELVES[i].id)){
+          delete SHELF_SORT[SHELVES[i].id];
+          SHELVES.splice(i,1);
+        }
+      }
+      if(wasCurrent){ shelfCurrent = SHELF_ALL; shelfQuery = ''; $('shelfSearch').value = ''; }
+      renderShelf();
+      toast(`已删除 ${n} 个书架`);
+      if(wasCurrent) focusTab(SHELF_ALL);
+      else $('moreShelvesBtn').focus({preventScroll:true});
+    }, {inert:true, initialFocus:'confirmCancel', returnFocus});
 }
 function switchShelf(id){
   if(id === shelfCurrent) return;
@@ -2446,9 +2543,9 @@ function placeBelow(el, anchor, align){
   const ar = $('app').getBoundingClientRect(), r = anchor.getBoundingClientRect();
   const w = el.offsetWidth, h = el.offsetHeight;
   let left = (align === 'right' ? r.right - w : r.left) - ar.left;
-  let top = r.bottom - ar.top + 4;
+  let top = r.bottom - ar.top + 6;
   left = Math.max(12, Math.min(left, ar.width - w - 12));
-  if(top + h > ar.height - 12) top = r.top - ar.top - h - 4;
+  if(top + h > ar.height - 12) top = r.top - ar.top - h - 6;
   top = Math.max(12, Math.min(top, ar.height - h - 12));
   el.style.left = Math.round(left) + 'px';
   el.style.top = Math.round(top) + 'px';
@@ -2784,9 +2881,29 @@ $('moreShelvesSearch').addEventListener('input', ()=>{
   renderMoreShelvesList();
 });
 $('moreShelvesPop').addEventListener('click', e=>{
+  if(!moreShelfState) return;
+  if(e.target.closest('#moreShelvesBatchToggle')){
+    moreBatchMode = !moreBatchMode;
+    moreBatchSelected.clear();
+    renderMoreShelvesList();
+    if(moreBatchMode){
+      const first = $('moreShelvesPop').querySelector('.sm-item');
+      (first || $('moreShelvesBatchToggle')).focus({preventScroll:true});
+    } else $('moreShelvesBatchToggle').focus({preventScroll:true});
+    return;
+  }
+  if(e.target.closest('#moreShelvesBatchCancel')){ closeMoreShelves(true); return; }
+  if(e.target.closest('#moreShelvesBatchDelete')){ requestBatchDeleteShelves(); return; }
   const item = e.target.closest('.sm-item');
-  if(!item || !moreShelfState) return;
+  if(!item) return;
   const id = item.dataset.shelfId;
+  if(moreBatchMode){
+    if(moreBatchSelected.has(id)) moreBatchSelected.delete(id); else moreBatchSelected.add(id);
+    renderMoreShelvesList();
+    const again = $('moreShelvesPop').querySelector(`.sm-item[data-shelf-id="${cssEsc(id)}"]`);
+    if(again) again.focus({preventScroll:true});
+    return;
+  }
   closeMoreShelves(false);
   if(id !== shelfCurrent) switchShelf(id);
   else focusTab(id);
@@ -2944,12 +3061,23 @@ function handleShelfKeydown(e){
     if(e.key === 'Enter' && document.activeElement === $('shelfNameInput')){ e.preventDefault(); submitShelfDialog(); }
     return;
   }
-  /* 2.5 「更多书架」弹层 */
+  /* 2.5 「全部书架」弹层 */
   if(moreShelfState){
     const pop = $('moreShelvesPop');
     const active = document.activeElement;
     const items = ()=>Array.from(pop.querySelectorAll('.sm-item'));
-    if(e.key === 'Escape' || e.key === 'Tab'){ e.preventDefault(); closeMoreShelves(true); return; }
+    const focusables = ()=>[$('moreShelvesSearch'), ...items(),
+      ...(moreBatchMode ? [$('moreShelvesBatchCancel'), $('moreShelvesBatchDelete')] : [])]
+      .filter(el => el && !el.disabled);
+    if(e.key === 'Escape'){ e.preventDefault(); closeMoreShelves(true); return; }
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      const f = focusables();
+      let i = f.indexOf(active);
+      i = i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + f.length) % f.length;
+      f[i].focus({preventScroll:true});
+      return;
+    }
     if(e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End'){
       e.preventDefault();
       const list = items();
@@ -2966,6 +3094,13 @@ function handleShelfKeydown(e){
     if((e.key === 'Enter' || e.key === ' ') && active && active.classList.contains('sm-item')){
       e.preventDefault();
       const id = active.dataset.shelfId;
+      if(moreBatchMode){
+        if(moreBatchSelected.has(id)) moreBatchSelected.delete(id); else moreBatchSelected.add(id);
+        renderMoreShelvesList();
+        const again = pop.querySelector(`.sm-item[data-shelf-id="${cssEsc(id)}"]`);
+        if(again) again.focus({preventScroll:true});
+        return;
+      }
       closeMoreShelves(false);
       if(id !== shelfCurrent) switchShelf(id);
       else focusTab(id);
