@@ -20,6 +20,7 @@ public partial class ShellViewModel : ObservableObject
     private readonly TtsService _tts;
     private readonly IMessenger _messenger;
     private Action? _confirmAction;
+    private Action? _confirmCancelAction;
 
     public ShellViewModel(
         LibraryService library,
@@ -35,7 +36,7 @@ public partial class ShellViewModel : ObservableObject
         _messenger = messenger;
 
         Settings = new SettingsViewModel(store, tts, messenger, speech);
-        Shelf = new ShelfViewModel(library, dialog, messenger);
+        Shelf = new ShelfViewModel(library, dialog, messenger, store);
         Reader = new ReaderViewModel(library, Settings, tts, messenger, speech);
 
         _messenger.Register<Messages.Toast>(this, (_, message) => ShowToast(message.Text));
@@ -49,7 +50,7 @@ public partial class ShellViewModel : ObservableObject
         _messenger.Register<Messages.BackToShelf>(this, (_, _) => _ = CloseReaderAsync());
         _messenger.Register<Messages.OpenDrawer>(this, (_, message) => OpenDrawer(message.Tab, message.SettingsPage));
         _messenger.Register<Messages.Confirm>(this, (_, message) => AskConfirm(
-            message.Title, message.Body, message.OkText, message.OnOk));
+            message.Title, message.Body, message.OkText, message.OnOk, message.OnCancel));
     }
 
     public const string DefaultWindowTitle = "墨阅 InkReader";
@@ -82,7 +83,13 @@ public partial class ShellViewModel : ObservableObject
         Shelf.IsBusy = true;
         try
         {
-            return await Reader.OpenBookAsync(path);
+            bool opened = await Reader.OpenBookAsync(path);
+            if (opened && Shelf.CurrentShelfId is { } shelfId && Reader.CurrentBookId > 0)
+            {
+                await _library.AddBookToShelfAsync(shelfId, Reader.CurrentBookId);
+                await Shelf.RefreshAsync();
+            }
+            return opened;
         }
         catch (Exception ex)
         {
@@ -271,12 +278,13 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private string _confirmOkText = string.Empty;
 
-    private void AskConfirm(string title, string body, string okText, Action onOk)
+    private void AskConfirm(string title, string body, string okText, Action onOk, Action? onCancel)
     {
         ConfirmTitle = title;
         ConfirmBody = body;
         ConfirmOkText = okText;
         _confirmAction = onOk;
+        _confirmCancelAction = onCancel;
         IsConfirmVisible = true;
     }
 
@@ -286,14 +294,18 @@ public partial class ShellViewModel : ObservableObject
         Action? action = _confirmAction;
         IsConfirmVisible = false;
         _confirmAction = null;
+        _confirmCancelAction = null;
         action?.Invoke();
     }
 
     [RelayCommand]
     private void ConfirmCancel()
     {
+        Action? cancel = _confirmCancelAction;
         IsConfirmVisible = false;
         _confirmAction = null;
+        _confirmCancelAction = null;
+        cancel?.Invoke();
     }
 
     // ---- Esc：分级退出。确认框 → 三级规则编辑 → 二级面板 → 抽屉 → 阅读页 ----

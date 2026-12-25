@@ -2,320 +2,105 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:InkReader.App.Controls"
-             xmlns:conv="clr-namespace:InkReader.App.Converters">
+             xmlns:conv="clr-namespace:InkReader.App.Converters"
+             xmlns:vm="clr-namespace:InkReader.App.ViewModels">
     <UserControl.Resources>
         <conv:NullToVisibilityConverter x:Key="Null2Vis"/>
         <conv:InverseBoolConverter x:Key="InvBool"/>
     </UserControl.Resources>
 
-    <!-- 书架：顶栏 60px（印章品牌 ｜ 搜索 ｜ 主题 ｜ 导入）+ 书架主体 -->
-    <DockPanel x:Name="ShelfPanel" LastChildFill="True">
+    <!-- 书架：顶栏 60px（印章品牌 ｜ 搜索 ｜ 主题 ｜ 导入）+ 书架切换条 + 主体；
+         浮层、菜单与命名对话框挂在 ShelfOverlay 上，与主体分层。 -->
+    <Grid x:Name="ShelfRoot">
+        <DockPanel x:Name="ShelfPanel" LastChildFill="True">
 
-        <Border DockPanel.Dock="Top" Height="60"
-                Background="{DynamicResource Ink.Bg}"
-                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
-            <Grid Margin="28,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="10"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <!-- 朱色印章（恒朱砂，不随主题） -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="34" Height="34" CornerRadius="8"
-                            Background="{StaticResource Ink.Seal}"
-                            RenderTransformOrigin="0.5,0.5"
-                            Effect="{DynamicResource Ink.Shadow1}">
-                        <Border.RenderTransform>
-                            <RotateTransform Angle="-2"/>
-                        </Border.RenderTransform>
-                        <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
-                                   FontSize="19" FontWeight="Bold"
-                                   Foreground="{StaticResource Ink.SealText}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
-                                       FontSize="20" FontWeight="Bold"/>
-                            <TextBlock Text="阅" FontFamily="{StaticResource Ink.DisplayFont}"
-                                       FontSize="20" FontWeight="Bold" Margin="3,0,0,0"/>
-                        </StackPanel>
-                        <TextBlock Text="INKREADER" FontSize="11" Margin="0,-1,0,0"
-                                   Foreground="{DynamicResource Ink.Text2}"/>
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- 书架搜索框（260×34） -->
-                <Border Grid.Column="2" Width="260" Height="34" CornerRadius="8"
-                        Background="{DynamicResource Ink.Surface}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                        VerticalAlignment="Center">
-                    <Grid Margin="12,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="15"/>
-                            <ColumnDefinition Width="8"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="15" Height="15"
-                              Data="{StaticResource Ico.Search}"
-                              Stroke="{DynamicResource Ink.Text2}"/>
-                        <TextBox Grid.Column="2" x:Name="ShelfSearch" Style="{StaticResource BareTextBox}"
-                                 Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="按书名过滤书架"/>
-                        <TextBlock Grid.Column="2" Text="搜索书架中的书籍…" IsHitTestVisible="False"
-                                   Foreground="{DynamicResource Ink.Text2}" FontSize="13"
-                                   VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=ShelfSearch}" Value="">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Grid>
-                </Border>
-
-                <TextBlock Grid.Column="4" x:Name="ThemeNameLabel" FontSize="12"
-                           Text="{Binding DataContext.Settings.ThemeName, RelativeSource={RelativeSource AncestorType=Window}}"
-                           Foreground="{DynamicResource Ink.Text2}"
-                           VerticalAlignment="Center"/>
-                <Button Grid.Column="6" x:Name="ShelfThemeButton" Style="{StaticResource IconButton}"
-                        ToolTip="切换主题（阅读器内同）"
-                        Command="{Binding DataContext.Settings.CycleThemeCommand, RelativeSource={RelativeSource AncestorType=Window}}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Theme}"/>
-                </Button>
-                <Button Grid.Column="8" x:Name="ImportButton" Style="{StaticResource PrimaryButton}"
-                        IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
-                        Command="{Binding ImportCommand}">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource IconPath}" Width="18" Height="18"
-                              Data="{StaticResource Ico.Import}"
-                              Stroke="{DynamicResource Ink.OnAccent}" Margin="0,0,6,0"/>
-                        <TextBlock Text="导入 TXT…" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-            </Grid>
-        </Border>
-
-        <!-- 书架主体 -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Focusable="False">
-            <StackPanel x:Name="ShelfBody" Margin="40,28,40,48">
-
-                <!-- ── 继续阅读卡（视觉锚点，仅有最近阅读时出现） ── -->
-                <Border x:Name="ContinueCard"
-                        Width="{Binding ActualWidth, ElementName=ShelfBody}" MaxWidth="860"
-                        HorizontalAlignment="Left" Margin="0,0,0,32"
-                        CornerRadius="12" Padding="24,20"
-                        Background="{DynamicResource Ink.Surface}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
-                        Effect="{DynamicResource Ink.Shadow1}"
-                        Visibility="{Binding Continue, Converter={StaticResource Null2Vis}}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="24"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="24"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <Border Grid.Column="0" x:Name="ContinueCover" Width="64" Height="92"
-                                CornerRadius="6" VerticalAlignment="Center"
-                                Background="{Binding Continue.CoverBrush}">
-                            <controls:VerticalText x:Name="ContinueCoverTitle"
-                                                   Text="{Binding Continue.CoverTitle}"
-                                                   Foreground="#F3EEE2"
-                                                   FontFamily="{StaticResource Ink.DisplayFont}"
-                                                   FontSize="15" Pitch="17"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                            <Border CornerRadius="4" Background="{DynamicResource Ink.AccentSoft}"
-                                    HorizontalAlignment="Left" Padding="8,2" Margin="0,0,0,6">
-                                <TextBlock Text="继续阅读" FontSize="11" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Ink.Accent}"/>
-                            </Border>
-                            <TextBlock x:Name="ContinueTitle" FontFamily="{StaticResource Ink.DisplayFont}"
-                                       FontSize="19" FontWeight="Bold" Margin="0,0,0,4"
-                                       Text="{Binding Continue.Title}"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="ContinueMeta" FontSize="12.5"
-                                       Foreground="{DynamicResource Ink.Text2}"
-                                       Text="{Binding Continue.Meta}"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                <controls:ProgressRing x:Name="ContinueRing" Diameter="34" Thickness="4"
-                                                       VerticalAlignment="Center"
-                                                       Value="{Binding Continue.Percent}"
-                                                       Text="{Binding Continue.PercentText}"
-                                                       TrackBrush="{Binding DataContext.Settings.Theme.Surface2Brush, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                       FillBrush="{Binding DataContext.Settings.Theme.AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                       HoleBrush="{Binding DataContext.Settings.Theme.SurfaceBrush, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                                <TextBlock x:Name="ContinuePct" FontSize="12" Margin="12,0,0,0"
-                                           VerticalAlignment="Center"
-                                           Text="{Binding Continue.Summary}"
-                                           Foreground="{DynamicResource Ink.Text2}"
-                                           TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </StackPanel>
-
-                        <Button Grid.Column="4" x:Name="ContinueButton" Style="{StaticResource PrimaryButton}"
-                                Height="40" Padding="26,0" FontSize="14.5"
-                                VerticalAlignment="Center" Command="{Binding ContinueReadingCommand}">
-                            <TextBlock Text="继续阅读"/>
-                        </Button>
-                    </Grid>
-                </Border>
-
-                <!-- ── 分区头 ── -->
-                <Grid Margin="0,0,0,16">
+            <Border DockPanel.Dock="Top" Height="60"
+                    Background="{DynamicResource Ink.Bg}"
+                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
+                <Grid Margin="28,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="16"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="我的书架"
-                               FontFamily="{StaticResource Ink.DisplayFont}"
-                               FontSize="18" FontWeight="Bold"/>
-                    <TextBlock Grid.Column="2" x:Name="ShelfCount" FontSize="12.5"
-                               Text="{Binding ShelfCountText}"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Bottom" Margin="0,0,0,3"/>
-                    <TextBlock Grid.Column="4" Text="排序：最近阅读 ▸" FontSize="12"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Bottom" Margin="0,0,0,3"/>
-                </Grid>
 
-                <!-- ── 书籍卡片网格：等价 CSS auto-fill minmax(150px,1fr) ── -->
-                <ItemsControl x:Name="BookGrid" HorizontalAlignment="Left" MaxWidth="1180"
-                              ItemsSource="{Binding Books}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <controls:AutoFillPanel MinItemWidth="150"
-                                                    ColumnSpacing="24" RowSpacing="28"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Style="{StaticResource BookCardButton}"
-                                    Tag="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    Command="{Binding DataContext.OpenBookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}"
-                                    ToolTip="打开阅读">
-                                <Button.ContextMenu>
-                                    <ContextMenu>
-                                        <MenuItem Header="移出书架"
-                                                  Command="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
-                                    </ContextMenu>
-                                </Button.ContextMenu>
-                                <Grid>
-                                    <StackPanel>
-                                        <!-- 2:3 封面：渐变 + 书脊 + 竖排书名 + 竖排字数 -->
-                                        <controls:AspectBox Ratio="1.5">
-                                            <Border CornerRadius="8" ClipToBounds="True"
-                                                    Background="{Binding CoverBrush}">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Effect"
-                                                                Value="{DynamicResource Ink.Shadow1}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Value="True"
-                                                                         Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}">
-                                                                <Setter Property="Effect"
-                                                                        Value="{DynamicResource Ink.Shadow2}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <Grid>
-                                                    <!-- 书脊 -->
-                                                    <Rectangle Width="9" HorizontalAlignment="Left">
-                                                        <Rectangle.Fill>
-                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                                <GradientStop Color="#48000000" Offset="0"/>
-                                                                <GradientStop Color="#1FFFFFFF" Offset="0.55"/>
-                                                                <GradientStop Color="#1E000000" Offset="1"/>
-                                                            </LinearGradientBrush>
-                                                        </Rectangle.Fill>
-                                                    </Rectangle>
-                                                    <controls:VerticalText Text="{Binding VerticalTitle}"
-                                                                           Foreground="#F5F1E6"
-                                                                           FontFamily="{StaticResource Ink.DisplayFont}"
-                                                                           FontSize="17" FontWeight="SemiBold" Pitch="21"
-                                                                           MaxHeight="147"
-                                                                           HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                                           Margin="0,20,22,0">
-                                                        <controls:VerticalText.Effect>
-                                                            <DropShadowEffect BlurRadius="2" ShadowDepth="1"
-                                                                              Direction="270" Opacity="0.3"
-                                                                              Color="Black" RenderingBias="Performance"/>
-                                                        </controls:VerticalText.Effect>
-                                                    </controls:VerticalText>
-                                                    <controls:VerticalText Text="{Binding CoverSubtitle}"
-                                                                           Foreground="#F5F1E6" Opacity="0.75"
-                                                                           FontSize="10.5" Pitch="12.5"
-                                                                           HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                                           Margin="0,0,22,12"/>
-                                                </Grid>
-                                            </Border>
-                                        </controls:AspectBox>
+                    <!-- 朱色印章（恒朱砂，不随主题） -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="8"
+                                Background="{StaticResource Ink.Seal}"
+                                RenderTransformOrigin="0.5,0.5"
+                                Effect="{DynamicResource Ink.Shadow1}">
+                            <Border.RenderTransform>
+                                <RotateTransform Angle="-2"/>
+                            </Border.RenderTransform>
+                            <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
+                                       FontSize="19" FontWeight="Bold"
+                                       Foreground="{StaticResource Ink.SealText}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
+                                           FontSize="20" FontWeight="Bold"/>
+                                <TextBlock Text="阅" FontFamily="{StaticResource Ink.DisplayFont}"
+                                           FontSize="20" FontWeight="Bold" Margin="3,0,0,0"/>
+                            </StackPanel>
+                            <TextBlock Text="INKREADER" FontSize="11" Margin="0,-1,0,0"
+                                       Foreground="{DynamicResource Ink.Text2}"/>
+                        </StackPanel>
+                    </StackPanel>
 
-                                        <!-- 卡片信息 -->
-                                        <StackPanel Margin="2,10,2,0">
-                                            <TextBlock Text="{Binding Title}" FontSize="14"
-                                                       FontWeight="SemiBold" Margin="0,0,0,6"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <ProgressBar Value="{Binding Percent}" Maximum="100"
-                                                         Margin="0,0,0,5"/>
-                                            <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
-                                                       Foreground="{DynamicResource Ink.Text2}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Grid>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <!-- 空态 / 无匹配 -->
-                <StackPanel x:Name="ShelfEmpty" Margin="0,64,0,0"
-                            Visibility="{Binding IsEmpty, Converter={StaticResource Bool2Vis}}">
-                    <Border Width="48" Height="48" CornerRadius="10"
-                            Background="{StaticResource Ink.Seal}"
-                            HorizontalAlignment="Center" Opacity="0.92"
-                            RenderTransformOrigin="0.5,0.5"
-                            Effect="{DynamicResource Ink.Shadow1}">
-                        <Border.RenderTransform>
-                            <RotateTransform Angle="-2"/>
-                        </Border.RenderTransform>
-                        <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
-                                   FontSize="26" FontWeight="Bold"
-                                   Foreground="{StaticResource Ink.SealText}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <!-- 书架搜索框（260×34） -->
+                    <Border Grid.Column="2" Width="260" Height="34" CornerRadius="8"
+                            Background="{DynamicResource Ink.Surface}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            VerticalAlignment="Center">
+                        <Grid Margin="12,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="15"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Path Grid.Column="0" Style="{StaticResource IconPath}" Width="15" Height="15"
+                                  Data="{StaticResource Ico.Search}"
+                                  Stroke="{DynamicResource Ink.Text2}"/>
+                            <TextBox Grid.Column="2" x:Name="ShelfSearch" Style="{StaticResource BareTextBox}"
+                                     Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="按书名过滤当前书架"/>
+                            <TextBlock Grid.Column="2" Text="搜索当前书架中的书籍…" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Ink.Text2}" FontSize="13"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ShelfSearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
                     </Border>
-                    <TextBlock x:Name="ShelfEmptyText" FontSize="13"
+
+                    <TextBlock Grid.Column="4" x:Name="ThemeNameLabel" FontSize="12"
+                               Text="{Binding DataContext.Settings.ThemeName, RelativeSource={RelativeSource AncestorType=Window}}"
                                Foreground="{DynamicResource Ink.Text2}"
-                               HorizontalAlignment="Center" Margin="0,16,0,20"
-                               Text="{Binding EmptyText}"/>
-                    <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                    <Button Grid.Column="6" x:Name="ShelfThemeButton" Style="{StaticResource IconButton}"
+                            ToolTip="切换主题（阅读器内同）"
+                            Command="{Binding DataContext.Settings.CycleThemeCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Theme}"/>
+                    </Button>
+                    <Button Grid.Column="8" x:Name="ImportButton" Style="{StaticResource PrimaryButton}"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
                             Command="{Binding ImportCommand}">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource IconPath}" Width="18" Height="18"
@@ -324,8 +109,543 @@
                             <TextBlock Text="导入 TXT…" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                </Grid>
+            </Border>
+
+            <!-- 书架主体（唯一纵向滚动区） -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
+                <StackPanel x:Name="ShelfBody" Margin="40,24,40,48">
+
+                    <!-- ── 书架切换条：全部书籍 → 自定义书架（创建顺序）→ ＋ 新建书架 ── -->
+                    <WrapPanel x:Name="ShelfTabStrip" Margin="0,0,0,20"/>
+
+                    <!-- ── 继续阅读卡（仅有在读书且未搜索时出现） ── -->
+                    <Border x:Name="ContinueCard"
+                            Width="{Binding ActualWidth, ElementName=ShelfBody}" MaxWidth="860"
+                            HorizontalAlignment="Left" Margin="0,0,0,24"
+                            CornerRadius="12" Padding="24,20"
+                            Background="{DynamicResource Ink.Surface}"
+                            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                            Effect="{DynamicResource Ink.Shadow1}"
+                            Visibility="{Binding HasContinue, Converter={StaticResource Bool2Vis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" x:Name="ContinueCover" Width="64" Height="92"
+                                    CornerRadius="6" VerticalAlignment="Center"
+                                    Background="{Binding Continue.CoverBrush}">
+                                <controls:VerticalText x:Name="ContinueCoverTitle"
+                                                       Text="{Binding Continue.CoverTitle}"
+                                                       Foreground="#F3EEE2"
+                                                       FontFamily="{StaticResource Ink.DisplayFont}"
+                                                       FontSize="15" Pitch="17"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <Border CornerRadius="4" Background="{DynamicResource Ink.AccentSoft}"
+                                        HorizontalAlignment="Left" Padding="8,2" Margin="0,0,0,6">
+                                    <TextBlock Text="继续阅读" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Ink.Accent}"/>
+                                </Border>
+                                <TextBlock x:Name="ContinueTitle" FontFamily="{StaticResource Ink.DisplayFont}"
+                                           FontSize="19" FontWeight="Bold" Margin="0,0,0,4"
+                                           Text="{Binding Continue.Title}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="ContinueMeta" FontSize="12.5"
+                                           Foreground="{DynamicResource Ink.Text2}"
+                                           Text="{Binding Continue.Meta}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <controls:ProgressRing x:Name="ContinueRing" Diameter="34" Thickness="4"
+                                                           VerticalAlignment="Center"
+                                                           Value="{Binding Continue.Percent}"
+                                                           Text="{Binding Continue.PercentText}"
+                                                           TrackBrush="{Binding DataContext.Settings.Theme.Surface2Brush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           FillBrush="{Binding DataContext.Settings.Theme.AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           HoleBrush="{Binding DataContext.Settings.Theme.SurfaceBrush, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    <TextBlock x:Name="ContinuePct" FontSize="12" Margin="12,0,0,0"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding Continue.Summary}"
+                                               Foreground="{DynamicResource Ink.Text2}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Button Grid.Column="4" x:Name="ContinueButton" Style="{StaticResource PrimaryButton}"
+                                    Height="40" Padding="26,0" FontSize="14.5"
+                                    VerticalAlignment="Center" Command="{Binding ContinueReadingCommand}">
+                                <TextBlock Text="继续阅读"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- ── 主体标题行：当前书架 · N 本 · 管理 / 排序 ── -->
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Name="CurrentShelfTitle"
+                                   Text="{Binding CurrentShelfName}" ToolTip="{Binding CurrentShelfName}"
+                                   FontFamily="{StaticResource Ink.DisplayFont}"
+                                   FontSize="18" FontWeight="Bold"
+                                   MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="2" x:Name="ShelfCount" FontSize="12.5"
+                                   Text="{Binding ShelfCountText}"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                        <Button Grid.Column="4" x:Name="ShelfMoreButton" Style="{StaticResource IconButton}"
+                                Width="34" Height="34" ToolTip="管理书架"
+                                Visibility="{Binding IsCustomShelfCurrent, Converter={StaticResource Bool2Vis}}"
+                                Command="{Binding OpenShelfMenuCommand}">
+                            <Path Style="{StaticResource IconPath}" Width="18" Height="18"
+                                  Data="{StaticResource Ico.More}"/>
+                        </Button>
+                        <Button Grid.Column="6" x:Name="SortButton" Style="{StaticResource SortTriggerButton}"
+                                ToolTip="排序方式"
+                                Command="{Binding ToggleSortPopupCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding SortButtonText}" VerticalAlignment="Center"/>
+                                <Path Width="14" Height="14" Data="{StaticResource Ico.ChevD}" Margin="6,0,0,0">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSortPopupOpen}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource Ink.Accent}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- ── 书籍卡片网格：等价 CSS auto-fill minmax(150px,1fr) ── -->
+                    <ItemsControl x:Name="BookGrid" HorizontalAlignment="Left" MaxWidth="1180"
+                                  ItemsSource="{Binding Books}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <controls:AutoFillPanel MinItemWidth="150"
+                                                        ColumnSpacing="24" RowSpacing="28"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource BookCardButton}"
+                                        Tag="{Binding Book.Id}"
+                                        Command="{Binding DataContext.OpenBookCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip="打开阅读 · 右键管理书架">
+                                    <Grid>
+                                        <StackPanel>
+                                            <!-- 2:3 封面：渐变 + 书脊 + 竖排书名 + 竖排字数 -->
+                                            <controls:AspectBox Ratio="1.5">
+                                                <Border CornerRadius="8" ClipToBounds="True"
+                                                        Background="{Binding CoverBrush}">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Effect"
+                                                                    Value="{DynamicResource Ink.Shadow1}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Value="True"
+                                                                             Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}">
+                                                                    <Setter Property="Effect"
+                                                                            Value="{DynamicResource Ink.Shadow2}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <Grid>
+                                                        <Rectangle Width="9" HorizontalAlignment="Left">
+                                                            <Rectangle.Fill>
+                                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                    <GradientStop Color="#48000000" Offset="0"/>
+                                                                    <GradientStop Color="#1FFFFFFF" Offset="0.55"/>
+                                                                    <GradientStop Color="#1E000000" Offset="1"/>
+                                                                </LinearGradientBrush>
+                                                            </Rectangle.Fill>
+                                                        </Rectangle>
+                                                        <controls:VerticalText Text="{Binding VerticalTitle}"
+                                                                               Foreground="#F5F1E6"
+                                                                               FontFamily="{StaticResource Ink.DisplayFont}"
+                                                                               FontSize="17" FontWeight="SemiBold" Pitch="21"
+                                                                               MaxHeight="147"
+                                                                               HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                               Margin="0,20,22,0">
+                                                            <controls:VerticalText.Effect>
+                                                                <DropShadowEffect BlurRadius="2" ShadowDepth="1"
+                                                                                  Direction="270" Opacity="0.3"
+                                                                                  Color="Black" RenderingBias="Performance"/>
+                                                            </controls:VerticalText.Effect>
+                                                        </controls:VerticalText>
+                                                        <controls:VerticalText Text="{Binding CoverSubtitle}"
+                                                                               Foreground="#F5F1E6" Opacity="0.75"
+                                                                               FontSize="10.5" Pitch="12.5"
+                                                                               HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                               Margin="0,0,22,12"/>
+                                                    </Grid>
+                                                </Border>
+                                            </controls:AspectBox>
+
+                                            <!-- 卡片信息 -->
+                                            <StackPanel Margin="2,10,2,0">
+                                                <TextBlock Text="{Binding Title}" FontSize="14"
+                                                           FontWeight="SemiBold" Margin="0,0,0,6"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <ProgressBar Value="{Binding Percent}" Maximum="100"
+                                                             Margin="0,0,0,5"/>
+                                                <TextBlock Text="{Binding Subtitle}" FontSize="11.5"
+                                                           Foreground="{DynamicResource Ink.Text2}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- ── 空书架导入引导（无搜索词） ── -->
+                    <StackPanel x:Name="ShelfEmptyImport" Margin="0,64,0,0"
+                                Visibility="{Binding IsImportEmpty, Converter={StaticResource Bool2Vis}}">
+                        <Border Width="48" Height="48" CornerRadius="10"
+                                Background="{StaticResource Ink.Seal}"
+                                HorizontalAlignment="Center" Opacity="0.92"
+                                RenderTransformOrigin="0.5,0.5"
+                                Effect="{DynamicResource Ink.Shadow1}">
+                            <Border.RenderTransform>
+                                <RotateTransform Angle="-2"/>
+                            </Border.RenderTransform>
+                            <TextBlock Text="墨" FontFamily="{StaticResource Ink.DisplayFont}"
+                                       FontSize="26" FontWeight="Bold"
+                                       Foreground="{StaticResource Ink.SealText}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock x:Name="ShelfEmptyText" FontSize="13"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   HorizontalAlignment="Center" Margin="0,16,0,20"
+                                   Text="{Binding EmptyText}"/>
+                        <Button x:Name="ImportEmptyButton" Style="{StaticResource PrimaryButton}"
+                                HorizontalAlignment="Center" Command="{Binding ImportCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="18" Height="18"
+                                      Data="{StaticResource Ico.Import}"
+                                      Stroke="{DynamicResource Ink.OnAccent}" Margin="0,0,6,0"/>
+                                <TextBlock Text="导入 TXT…" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- ── 搜索无匹配：仅一行文字 ── -->
+                    <TextBlock x:Name="ShelfNoMatch" Text="{Binding EmptyText}"
+                               FontSize="13" Foreground="{DynamicResource Ink.Text2}"
+                               HorizontalAlignment="Center" Margin="0,80,0,0"
+                               Visibility="{Binding IsNoMatch, Converter={StaticResource Bool2Vis}}"/>
                 </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+            </ScrollViewer>
+        </DockPanel>
+
+        <!-- ═══════════ 浮层、菜单与对话框层 ═══════════ -->
+        <Grid x:Name="ShelfOverlay">
+            <!-- 轻遮罩：浮层打开时外部首次点击只关闭浮层 -->
+            <Border x:Name="ShelfClickCapture" Background="Transparent"
+                    PreviewMouseLeftButtonDown="OnCaptureClick"
+                    PreviewMouseRightButtonDown="OnCaptureRightClick"
+                    Visibility="{Binding IsAnyPopupOpen, Converter={StaticResource Bool2Vis}}"/>
+
+            <!-- 排序弹层 -->
+            <Popup x:Name="SortPopup" StaysOpen="True" AllowsTransparency="True"
+                   Placement="Custom" PlacementTarget="{Binding ElementName=SortButton}"
+                   CustomPopupPlacementCallback="SortPopup_PlacementCallback"
+                   IsOpen="{Binding IsSortPopupOpen}">
+                <Border Style="{StaticResource ShelfPopoverBorder}" Width="236">
+                    <StackPanel>
+                        <TextBlock Text="排序方式" FontSize="11"
+                                   Foreground="{DynamicResource Ink.Text2}" Margin="8,4,8,4"/>
+                        <ItemsControl x:Name="SortOptionList" ItemsSource="{Binding SortFieldOptions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource ShelfSortOptionButton}"
+                                            Tag="{Binding IsSelected}"
+                                            Command="{Binding DataContext.SelectSortFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding Field}"
+                                            AutomationProperties.Name="{Binding AutomationName}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="16"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                                  Width="14" Height="14" Data="{StaticResource Ico.Check}"
+                                                  Stroke="{DynamicResource Ink.Accent}"
+                                                  Visibility="{Binding IsSelected, Converter={StaticResource Bool2Vis}}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Label}"
+                                                       VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="6,6"/>
+                        <Grid Margin="8,0,8,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="顺序" FontSize="11.5"
+                                       Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1" CornerRadius="7" Padding="2"
+                                    Background="{DynamicResource Ink.Surface2}"
+                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="SortAscButton" Style="{StaticResource SortSegButton}"
+                                            Content="升序" Tag="{Binding IsSortAscending}"
+                                            Command="{Binding SelectSortDirectionCommand}"
+                                            CommandParameter="{x:Static vm:ShelfSortDirection.Ascending}"
+                                            AutomationProperties.Name="升序"/>
+                                    <Button x:Name="SortDescButton" Style="{StaticResource SortSegButton}"
+                                            Content="降序" Tag="{Binding IsSortDescending}"
+                                            Command="{Binding SelectSortDirectionCommand}"
+                                            CommandParameter="{x:Static vm:ShelfSortDirection.Descending}"
+                                            AutomationProperties.Name="降序"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- 书架管理菜单 -->
+            <Popup x:Name="ShelfMenuPopup" StaysOpen="True" AllowsTransparency="True"
+                   Placement="Custom" PlacementTarget="{Binding ElementName=ShelfMoreButton}"
+                   CustomPopupPlacementCallback="ShelfMenuPopup_PlacementCallback"
+                   IsOpen="{Binding IsShelfMenuOpen}">
+                <Border Style="{StaticResource ShelfPopoverBorder}" MinWidth="176" CornerRadius="8">
+                    <StackPanel>
+                        <Button x:Name="RenameShelfMenuItem" Style="{StaticResource ShelfMenuButton}"
+                                Command="{Binding OpenRenameShelfDialogCommand}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.Pencil}"
+                                      Stroke="{DynamicResource Ink.Accent}"/>
+                                <TextBlock Grid.Column="2" Text="重命名书架…"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="DeleteShelfMenuItem" Style="{StaticResource ShelfMenuDangerButton}"
+                                Command="{Binding RequestDeleteShelfCommand}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.Delete}"
+                                      Stroke="{DynamicResource Ink.Danger}"/>
+                                <TextBlock Grid.Column="2" Text="删除书架…"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- 书籍菜单 -->
+            <Popup x:Name="BookMenuPopup" StaysOpen="True" AllowsTransparency="True"
+                   Placement="Custom" CustomPopupPlacementCallback="BookMenuPopup_PlacementCallback"
+                   IsOpen="{Binding IsBookMenuOpen}">
+                <Border Style="{StaticResource ShelfPopoverBorder}" MinWidth="208" CornerRadius="8">
+                    <StackPanel>
+                        <Button x:Name="BookOwnershipButton" Style="{StaticResource ShelfMenuButton}"
+                                Click="OnBookOwnershipClick" PreviewKeyDown="OnBookOwnershipKeyDown"
+                                AutomationProperties.Name="书架归属，展开子菜单">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="14"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.BookOpen}"
+                                      Stroke="{DynamicResource Ink.Accent}"/>
+                                <TextBlock Grid.Column="2" Text="书架归属"/>
+                                <Path Grid.Column="4" Style="{StaticResource IconPath}"
+                                      Width="14" Height="14" Data="{StaticResource Ico.ChevR}"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="RemoveFromCurrentShelfMenuItem" Style="{StaticResource ShelfMenuButton}"
+                                Visibility="{Binding ShowRemoveFromCurrentShelf, Converter={StaticResource Bool2Vis}}"
+                                Command="{Binding RemoveFromCurrentShelfCommand}"
+                                CommandParameter="{Binding MenuBook}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.Close}"
+                                      Stroke="{DynamicResource Ink.Accent}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding RemoveFromCurrentShelfText}"/>
+                            </Grid>
+                        </Button>
+                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="6,6"/>
+                        <Button x:Name="DeleteBookMenuItem" Style="{StaticResource ShelfMenuDangerButton}"
+                                Command="{Binding DeleteBookCommand}"
+                                CommandParameter="{Binding MenuBook}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.Delete}"
+                                      Stroke="{DynamicResource Ink.Danger}"/>
+                                <TextBlock Grid.Column="2" Text="从书库删除…"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- 书架归属二级菜单 -->
+            <Popup x:Name="BookSubmenuPopup" StaysOpen="True" AllowsTransparency="True"
+                   Placement="Custom" PlacementTarget="{Binding ElementName=BookOwnershipButton}"
+                   CustomPopupPlacementCallback="BookSubmenuPopup_PlacementCallback"
+                   IsOpen="{Binding IsBookSubmenuOpen}">
+                <Border Style="{StaticResource ShelfPopoverBorder}" Width="196" CornerRadius="8">
+                    <StackPanel>
+                        <ScrollViewer x:Name="BookShelfScroll" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      MaxHeight="360" Focusable="False">
+                            <ItemsControl x:Name="BookShelfList" ItemsSource="{Binding BookMenuShelves}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource ShelfMenuButton}"
+                                                Tag="{Binding IsMember}"
+                                                Command="{Binding DataContext.ToggleBookShelfCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding ShelfId}"
+                                                AutomationProperties.Name="{Binding AutomationName}"
+                                                ToolTip="{Binding Name}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="16"/>
+                                                    <ColumnDefinition Width="10"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                                      Width="14" Height="14" Data="{StaticResource Ico.Check}"
+                                                      Stroke="{DynamicResource Ink.Accent}"
+                                                      Visibility="{Binding IsMember, Converter={StaticResource Bool2Vis}}"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Name}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="6,6"/>
+                        <Button x:Name="NewShelfFromBookMenuItem" Style="{StaticResource ShelfMenuButton}"
+                                Command="{Binding OpenNewShelfFromBookCommand}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="14" Height="14" Data="{StaticResource Ico.Plus}"
+                                      Stroke="{DynamicResource Ink.Accent}"/>
+                                <TextBlock Grid.Column="2" Text="新建书架…"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- 新建 / 重命名书架对话框 -->
+            <Grid x:Name="ShelfNameDialogOverlay"
+                  Visibility="{Binding IsShelfNameDialogOpen, Converter={StaticResource Bool2Vis}}">
+                <Rectangle Fill="{DynamicResource Ink.Scrim}">
+                    <Rectangle.InputBindings>
+                        <MouseBinding MouseAction="LeftClick"
+                                      Command="{Binding CancelShelfNameDialogCommand}"/>
+                    </Rectangle.InputBindings>
+                </Rectangle>
+                <Border x:Name="ShelfNameDialogCard" Width="340" CornerRadius="12" Padding="20"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource Ink.Surface}"
+                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                        Effect="{DynamicResource Ink.Shadow2}"
+                        DataContext="{Binding ShelfNameDialog}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title}" FontFamily="{StaticResource Ink.DisplayFont}"
+                                   FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Ink.Text}"/>
+                        <TextBlock Text="{Binding Description}" FontSize="12.5" LineHeight="20"
+                                   Foreground="{DynamicResource Ink.Text2}" TextWrapping="Wrap"
+                                   Margin="0,8,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Description}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Border Style="{StaticResource ShelfDialogInputBorder}" Margin="0,16,0,0" Padding="10,0">
+                            <TextBox x:Name="ShelfNameInput" Style="{StaticResource BareTextBox}"
+                                     FontSize="13.5" VerticalAlignment="Center"
+                                     Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                     PreviewKeyDown="OnShelfNameInputKeyDown"/>
+                        </Border>
+                        <Border MinHeight="24" Margin="0,5,0,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                        Visibility="{Binding HasError, Converter={StaticResource Bool2Vis}}">
+                                <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                      Data="{StaticResource Ico.Close}"
+                                      Stroke="{DynamicResource Ink.Danger}" Margin="0,0,5,0"/>
+                                <TextBlock Text="{Binding ErrorText}" FontSize="11.5"
+                                           Foreground="{DynamicResource Ink.Danger}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                            <Button x:Name="ShelfNameCancel" Content="取消" MinWidth="64" Height="34"
+                                    Margin="0,0,8,0"
+                                    Command="{Binding DataContext.CancelShelfNameDialogCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                            <Button x:Name="ShelfNameConfirm" Content="{Binding ConfirmText}"
+                                    MinWidth="64" Height="34" Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding DataContext.SubmitShelfNameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
 </UserControl>

@@ -22,6 +22,9 @@ public sealed class SettingsStore : IAsyncDisposable
     public const string KeyTtsRate = "reader.tts_rate";
     public const string KeyTapZones = "reader.tap_zones";
 
+    /// <summary>各书架独立排序选择（JSON 对象：键为 "all" 或书架 id，值为 ShelfSort.ToStorage()）。</summary>
+    public const string KeyShelfSorts = "shelf.sorts";
+
     // ---- 朗读（云端分角色，v2.4） ----
     public const string KeyTtsMode = "reader.tts_mode";
     public const string KeyTtsProvider = "reader.tts_provider";

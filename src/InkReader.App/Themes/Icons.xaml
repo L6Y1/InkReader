@@ -33,6 +33,8 @@
     <Geometry x:Key="Ico.PinOff">M9 3h6M10 3l1 6-3 3h8l-3-3 1-6M12 12v8M4 4l16 16</Geometry>
     <Geometry x:Key="Ico.Pencil">M4 20l1-4L16.5 4.5a2.12 2.12 0 0 1 3 3L8 19zM14 6l4 4M4 20h16</Geometry>
     <Geometry x:Key="Ico.Check">M5 12.6l4.5 4.4L19 7.4</Geometry>
+    <!-- 三点管理按钮（24 网格 · 1.8 描边） -->
+    <Geometry x:Key="Ico.More">M5 12h.01M12 12h.01M19 12h.01</Geometry>
 
     <!-- 图标 Path 通用样式：描边随所在按钮/容器的 Foreground -->
     <Style x:Key="IconPath" TargetType="Path">

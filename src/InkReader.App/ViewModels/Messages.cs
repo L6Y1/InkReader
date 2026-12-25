@@ -14,8 +14,8 @@ public static class Messages
     /// </summary>
     public sealed record OpenDrawer(DrawerTab Tab, string? SettingsPage = null);
 
-    /// <summary>显示确认框；用户点击确认后执行 OnOk。</summary>
-    public sealed record Confirm(string Title, string Body, string OkText, Action OnOk);
+    /// <summary>显示确认框；用户点击确认 / 取消后分别执行 OnOk / OnCancel。</summary>
+    public sealed record Confirm(string Title, string Body, string OkText, Action OnOk, Action? OnCancel = null);
 
     /// <summary>请求打开一本书。</summary>
     public sealed record OpenBook(string FilePath);

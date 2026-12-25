@@ -4,7 +4,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using InkReader.App.Services;
+using InkReader.App.ViewModels;
 using InkReader.Data.Models;
+using InkReader.Data.Repositories;
 using InkReader.Data.Services;
 
 namespace InkReader.App.ViewModels;
@@ -22,22 +24,66 @@ public sealed class ContinueCardVm
     public required BookRecord Book { get; init; }
 }
 
-/// <summary>书架：书籍列表、筛选、继续阅读和移出书架。</summary>
+/// <summary>
+/// 书架：当前书架上下文、五种排序、搜索、继续阅读与书籍操作。
+/// 自定义书架管理、归属与命名对话框见 <c>ShelfViewModel.Shelves.cs</c>。
+/// </summary>
 public partial class ShelfViewModel : ObservableObject
 {
     private readonly LibraryService _library;
     private readonly IDialogService _dialog;
     private readonly IMessenger _messenger;
-    private List<BookRecord> _books = [];
+    private readonly SettingsStore? _store;
 
-    public ShelfViewModel(LibraryService library, IDialogService dialog, IMessenger messenger)
+    private List<ShelfBookEntry> _entries = [];
+    private bool _initialized;
+
+    public ShelfViewModel(LibraryService library, IDialogService dialog, IMessenger messenger,
+        SettingsStore? store = null)
     {
         _library = library;
         _dialog = dialog;
         _messenger = messenger;
+        _store = store;
+        for (var field = ShelfSortField.LastRead; field <= ShelfSortField.WordCount; field++)
+            SortFieldOptions.Add(new ShelfSortOptionVm(field));
     }
 
+    /// <summary>需要界面重新落焦时发出；视图代码后置订阅并执行纯视觉的焦点操作。</summary>
+    public event EventHandler<ShelfFocusRequest>? FocusRequested;
+
+    internal void RaiseFocus(ShelfFocusTarget target, object? argument = null)
+        => FocusRequested?.Invoke(this, new ShelfFocusRequest(target, argument));
+
+    public ObservableCollection<ShelfTabVm> ShelfTabs { get; } = [];
+
     public ObservableCollection<ShelfItemVm> Books { get; } = [];
+
+    /// <summary>当前书架 id；null 表示内置「全部书籍」。</summary>
+    public long? CurrentShelfId { get; private set; }
+
+    public string CurrentShelfName => CurrentShelfId is null
+        ? ShelfRepository.AllBooksName
+        : ShelfTabs.FirstOrDefault(t => t.Id == CurrentShelfId)?.Name ?? ShelfRepository.AllBooksName;
+
+    public bool IsCustomShelfCurrent => CurrentShelfId is not null;
+
+    /// <summary>当前书架的排序选择与触发按钮文案。</summary>
+    public ShelfSort CurrentSort { get; private set; } = ShelfSort.Default;
+
+    public string SortButtonText => CurrentSort.ButtonText;
+    public bool IsSortAscending => CurrentSort.Direction == ShelfSortDirection.Ascending;
+    public bool IsSortDescending => CurrentSort.Direction == ShelfSortDirection.Descending;
+
+    public ObservableCollection<ShelfSortOptionVm> SortFieldOptions { get; } = [];
+
+    /// <summary>弹层与菜单互斥，同一时刻最多打开一个。</summary>
+    [ObservableProperty] private bool _isSortPopupOpen;
+    [ObservableProperty] private bool _isShelfMenuOpen;
+    [ObservableProperty] private bool _isBookMenuOpen;
+    [ObservableProperty] private bool _isBookSubmenuOpen;
+
+    public bool IsAnyPopupOpen => IsSortPopupOpen || IsShelfMenuOpen || IsBookMenuOpen || IsBookSubmenuOpen;
 
     /// <summary>正在导入或打开文件，导入按钮此时不可用。</summary>
     [ObservableProperty]
@@ -52,11 +98,19 @@ public partial class ShelfViewModel : ObservableObject
     [ObservableProperty]
     private string _emptyText = "书架还是空的，导入一本 TXT 开始阅读";
 
-    /// <summary>筛选后没有可显示的书，书架显示空状态。</summary>
+    /// <summary>筛选后没有可显示的书。</summary>
     [ObservableProperty]
     private bool _isEmpty;
 
-    /// <summary>继续阅读卡片；没有正在阅读的书时为 null。</summary>
+    /// <summary>有搜索词但没有匹配：只显示「没有匹配的书籍」。</summary>
+    [ObservableProperty]
+    private bool _isNoMatch;
+
+    /// <summary>当前书架为空且没有搜索词：显示导入引导。</summary>
+    [ObservableProperty]
+    private bool _isImportEmpty;
+
+    /// <summary>继续阅读卡片；没有在读书或正在搜索时为 null。</summary>
     [ObservableProperty]
     private ContinueCardVm? _continue;
 
@@ -64,22 +118,52 @@ public partial class ShelfViewModel : ObservableObject
 
     partial void OnContinueChanged(ContinueCardVm? value) => OnPropertyChanged(nameof(HasContinue));
 
-    partial void OnFilterChanged(string value) => ApplyFilter();
+    partial void OnIsSortPopupOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+    partial void OnIsShelfMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+    partial void OnIsBookMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+    partial void OnIsBookSubmenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
 
-    public async Task RefreshAsync()
+    partial void OnFilterChanged(string value)
     {
-        _books = await _library.GetShelfAsync();
         ApplyFilter();
         UpdateContinueCard();
     }
 
-    /// <summary>按书名筛选并刷新列表。</summary>
+    /// <summary>刷新当前书架的书籍、数量、空态与继续阅读卡；首次调用时初始化书架与排序。</summary>
+    public async Task RefreshAsync()
+    {
+        if (!_initialized)
+        {
+            _initialized = true;
+            await LoadShelvesAsync();
+            await LoadSortsAsync();
+            CurrentShelfId = null;
+            ApplyCurrentSort();
+        }
+        else
+        {
+            await LoadShelvesAsync();
+            if (CurrentShelfId is { } id && ShelfTabs.All(t => t.Id != id))
+                await SelectShelfCoreAsync(null, closePopups: false);
+            ApplyCurrentSort();
+        }
+
+        _entries = await _library.GetShelfEntriesAsync(CurrentShelfId);
+        SortEntries();
+        ApplyFilter();
+        UpdateContinueCard();
+    }
+
+    /// <summary>按当前排序对全部条目排序，再按搜索词筛选；排序与筛选互不影响。</summary>
+    internal void SortEntries()
+        => _entries = ShelfSortComparer.Sort(_entries, CurrentSort);
+
     private void ApplyFilter()
     {
         string filter = Filter.Trim();
-        var visible = _books
-            .Where(b => filter.Length == 0 || b.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .Select(CreateShelfVm)
+        var visible = _entries
+            .Where(e => filter.Length == 0 || e.Book.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .Select(e => CreateShelfVm(e.Book))
             .ToList();
 
         Books.Clear();
@@ -87,36 +171,51 @@ public partial class ShelfViewModel : ObservableObject
             Books.Add(vm);
         ShelfCountText = $"· {visible.Count} 本";
         IsEmpty = visible.Count == 0;
-        EmptyText = _books.Count == 0
-            ? "书架还是空的，导入一本 TXT 开始阅读"
-            : "没有匹配的书籍";
+        IsNoMatch = IsEmpty && filter.Length > 0;
+        IsImportEmpty = IsEmpty && filter.Length == 0;
+        EmptyText = IsNoMatch
+            ? "没有匹配的书籍"
+            : CurrentShelfId is null
+                ? "书架还是空的，导入一本 TXT 开始阅读"
+                : $"「{CurrentShelfName}」里还没有书，导入一本 TXT 开始阅读";
     }
 
     private void UpdateContinueCard()
     {
-        var recent = _books.FirstOrDefault(b => b.Progress is { } p && p.Percent > 0 && p.Percent < 100);
+        if (Filter.Trim().Length > 0)
+        {
+            Continue = null;
+            return;
+        }
+
+        var recent = _entries
+            .Where(e => e.Book.Progress is { } p && p.Percent > 0 && p.Percent < 100)
+            .OrderByDescending(e => e.Book.LastReadAt ?? DateTimeOffset.MinValue)
+            .ThenByDescending(e => e.JoinedAt)
+            .ThenBy(e => e.Book.Id)
+            .FirstOrDefault();
         if (recent is null)
         {
             Continue = null;
             return;
         }
 
-        var progress = recent.Progress!;
+        var progress = recent.Book.Progress!;
         double percent = Math.Clamp(progress.Percent, 0, 100);
         Continue = new ContinueCardVm
         {
-            Title = DisplayTitle(recent.Title),
-            CoverTitle = DisplayTitle(recent.Title),
-            Meta = $"上次读到 {RecentLabel(recent.LastReadAt!.Value)}",
-            Summary = $"全书 {progress.Percent:0}% · {WordCount(recent.TotalChars)}",
+            Title = DisplayTitle(recent.Book.Title),
+            CoverTitle = DisplayTitle(recent.Book.Title),
+            Meta = $"上次读到 {RecentLabel(recent.Book.LastReadAt ?? DateTimeOffset.Now)}",
+            Summary = $"全书 {progress.Percent:0}% · {WordCount(recent.Book.TotalChars)}",
             PercentText = $"{progress.Percent:0}%",
             Percent = percent,
-            CoverBrush = CoverBrushFor(recent.Id),
-            Book = recent,
+            CoverBrush = CoverBrushFor(recent.Book.Id),
+            Book = recent.Book,
         };
     }
 
-    // ---- 命令 ----
+    // ---- 基础命令 ----
 
     [RelayCommand]
     private void Import()
@@ -138,15 +237,6 @@ public partial class ShelfViewModel : ObservableObject
     {
         if (Continue is { } card)
             _messenger.Send(new Messages.OpenBook(card.Book.FilePath));
-    }
-
-    [RelayCommand]
-    private async Task RemoveAsync(ShelfItemVm? vm)
-    {
-        if (vm is null) return;
-        await _library.RemoveFromShelfAsync(vm.Book.Id);
-        await RefreshAsync();
-        _messenger.Send(new Messages.Toast($"已将《{DisplayTitle(vm.Book.Title)}》移出书架"));
     }
 
     // ---- 文本与封面 ----

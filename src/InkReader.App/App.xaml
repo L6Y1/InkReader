@@ -7,6 +7,7 @@
                 <ResourceDictionary Source="Themes/Icons.xaml"/>
                 <ResourceDictionary Source="Themes/Styles.xaml"/>
                 <ResourceDictionary Source="Views/settings/RulePanelStyles.xaml"/>
+                <ResourceDictionary Source="Views/shelf/ShelfStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

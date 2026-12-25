@@ -46,6 +46,10 @@ public partial class ReaderViewModel : ObservableObject
     private SpokenLine[] _cloudLines = [];
 
     private long _bookId;
+
+    /// <summary>当前打开的书在书库中的 ID；未打开书时为 0。</summary>
+    public long CurrentBookId => _bookId;
+
     private long? _resumeOffset;
     private PagerSpec? _pagerSpec;
     private bool _suppressChapterSelection;

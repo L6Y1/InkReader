@@ -1,5 +1,8 @@
 #if DEBUG
+using System.Globalization;
 using System.IO;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -31,7 +34,7 @@ namespace InkReader.App.Diagnostics;
 /// <summary>
 /// 仅调试版：把关键界面状态自渲染成 PNG，并逐项核对界面约束，用于与 docs/design/prototype 原型比对。
 /// 由环境变量 INKREADER_PROBE=&lt;输出目录&gt; 触发，发布版本不包含。
-/// 可选 INKREADER_PROBE_ONLY=&lt;逗号分隔切片名&gt;（未设置 / 空白 / all 为全量 13 个切片）只运行指定切片。
+/// 可选 INKREADER_PROBE_ONLY=&lt;逗号分隔切片名&gt;（未设置 / 空白 / all 为全量 14 个切片）只运行指定切片。
 ///
 /// 探针是独立的类：状态从视图模型的公开属性读取，控件几何从视图暴露的内部元素读取，
 /// 不依赖任何窗口的私有成员。跑完后关闭窗口，让程序沿正常的退出流程保存状态。
@@ -62,6 +65,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         new("toc", ["diag-toc.txt", "diag-contrast.txt"]),
         new("cleanup", ["diag-cleanup.txt"]),
         new("toc-rules", ["diag-toc-rules.txt"]),
+        new("shelf", ["diag-shelf.txt"]),
     ];
 
     private ReaderViewModel Reader => _shell.Reader;
@@ -216,6 +220,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         SettingsStore.KeyTtsTier, SettingsStore.KeyDoubaoVoicesCache,
         SettingsStore.KeyDoubaoVoiceNarrator, SettingsStore.KeyDoubaoVoiceMale, SettingsStore.KeyDoubaoVoiceFemale,
         SettingsStore.KeyTocGlobal,
+        SettingsStore.KeyShelfSorts,
         SettingsStore.KeyReplacementMaster, SettingsStore.KeyReplacementGlobal,
         SettingsStore.LegacyKeyCleanupMaster, SettingsStore.LegacyKeyCleanupGlobal,
     ];
@@ -284,6 +289,12 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
         Reader.Search.Keyword = string.Empty;
         Reader.HideJumpBackCommand.Execute(null);
+        Shelf.CancelShelfNameDialogCommand.Execute(null);
+        Shelf.ClosePopupsCommand.Execute(null);
+        Shelf.Filter = string.Empty;
+        await Shelf.SelectShelfAsync(null);
+        foreach (var s in await _library.ListShelvesAsync())
+            await _library.DeleteShelfAsync(s.Id);
         await Shelf.RefreshAsync();
         await Task.Delay(200);
         _window.UpdateLayout();
@@ -316,6 +327,9 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         {
             case "reader":
                 // reader 段自己从书架主题截图开始
+                break;
+            case "shelf":
+                // shelf 段从「全部书籍」初态开始，自行构造自定义书架
                 break;
             case "toc":
                 // 原基线进入 toc 时位于第 1 章首页（typo ⑧ 恢复默认还原到已保存进度 ch0p0），
@@ -391,6 +405,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             case "toc": await DumpTocAndDrawersAsync(dir); break;
             case "cleanup": await DumpCleanupAsync(dir); break;
             case "toc-rules": await DumpTocRulesAsync(dir); break;
+            case "shelf": await DumpShelfAsync(dir); break;
             default: throw new InvalidOperationException("未知切片：" + name);
         }
     }
@@ -567,6 +582,24 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     }
 
     private static string Brush(Brush? b) => b is SolidColorBrush s ? s.Color.ToString() : b?.ToString() ?? "null";
+
+    /// <summary>半透明强调色叠在底色的实际合成色，用于核对选中态对比度。</summary>
+    private static Color Blend(Color fg, Color bg, double alpha)
+        => Color.FromRgb(
+            (byte)Math.Round(fg.R * alpha + bg.R * (1 - alpha)),
+            (byte)Math.Round(fg.G * alpha + bg.G * (1 - alpha)),
+            (byte)Math.Round(fg.B * alpha + bg.B * (1 - alpha)));
+
+    private static double Contrast(Color a, Color b)
+    {
+        static double L(Color c)
+        {
+            double f(byte v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+            return 0.2126 * f(c.R) + 0.7152 * f(c.G) + 0.0722 * f(c.B);
+        }
+        double hi = Math.Max(L(a), L(b)), lo = Math.Min(L(a), L(b));
+        return (hi + 0.05) / (lo + 0.05);
+    }
 
     /// <summary>
     /// 目录守卫（CHG-20261221-01 / -03）：
@@ -2010,14 +2043,25 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     private void Snap(string dir, string file)
     {
         _window.UpdateLayout();
-        var dpi = VisualTreeHelper.GetDpi(_window);
-        var root = _window.RootGrid;
-        int w = (int)Math.Ceiling(root.ActualWidth * dpi.DpiScaleX);
-        int h = (int)Math.Ceiling(root.ActualHeight * dpi.DpiScaleY);
+        SnapElement(dir, file, _window.RootGrid);
+    }
+
+    /// <summary>Popup 是独立视觉根，主窗 RenderTargetBitmap 截不到；单独渲染 Popup 子树用于核对浮层样式。</summary>
+    private static void SnapPopup(string dir, string file, Popup popup)
+    {
+        if (popup.Child is FrameworkElement child) SnapElement(dir, file, child);
+    }
+
+    private static void SnapElement(string dir, string file, FrameworkElement element)
+    {
+        element.UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(element);
+        int w = (int)Math.Ceiling(element.ActualWidth * dpi.DpiScaleX);
+        int h = (int)Math.Ceiling(element.ActualHeight * dpi.DpiScaleY);
         if (w <= 0 || h <= 0) return;
 
         var bmp = new RenderTargetBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
-        bmp.Render(root);
+        bmp.Render(element);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bmp));
         using var fs = File.Create(Path.Combine(dir, file));
@@ -3920,6 +3964,366 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         await Task.Delay(300);
         lines.Add($"restored: theme={Settings.Theme.Name} drawerOpen={_shell.IsDrawerOpen} readerOpen={Reader.IsBookOpen}");
         File.WriteAllLines(Path.Combine(dir, "diag-toc-rules.txt"), lines);
+    }
+
+    /// <summary>
+    /// 多书架与排序切片（CHG-20261224-01）：
+    /// ① 初始「全部书籍」与标签漫游焦点；② 新建书架与名称校验；③ 管理菜单、重命名与删除确认取消；
+    /// ④ 排序弹层、五种字段与按书架独立持久化；⑤ 当前书架上下文（搜索、继续阅读、空态）；
+    /// ⑥ 书籍归属子菜单与两种移除语义；⑦ 夜间主题截图。
+    /// </summary>
+    private async Task DumpShelfAsync(string dir)
+    {
+        var lines = new List<string>();
+        void Add(string label, bool ok, string detail) => lines.Add($"{label}: {detail} {(ok ? "OK" : "FAIL")}");
+
+        static List<Button> TabButtons(WrapPanel strip) => strip.Children.OfType<Button>().ToList();
+        static bool RovingFocusOk(WrapPanel strip, int tabCount)
+        {
+            var buttons = TabButtons(strip);
+            return buttons.Count == tabCount + 1
+                   && buttons.Take(tabCount).Count(b => b.IsTabStop) == 1
+                   && buttons.Take(tabCount).Single(b => b.IsTabStop).DataContext is ShelfTabVm { IsSelected: true };
+        }
+
+        ShelfView.RestoreBooks();
+        Shelf.ClosePopupsCommand.Execute(null);
+        Shelf.CancelShelfNameDialogCommand.Execute(null);
+        Shelf.Filter = string.Empty;
+        await Shelf.RefreshAsync();
+        await WaitToastGoneAsync();
+        _window.UpdateLayout();
+
+        // ---- ① 初始「全部书籍」与漫游焦点 ----
+        bool initialOk = Shelf.CurrentShelfId is null
+                         && Shelf.CurrentShelfName == "全部书籍"
+                         && Shelf.ShelfTabs.Count == 1
+                         && Shelf.ShelfTabs[0].IsSelected
+                         && RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count)
+                         && Shelf.Books.Count == 5
+                         && ShelfView.ShelfCount.Text == "· 5 本"
+                         && ShelfView.CurrentShelfTitle.Text == "全部书籍"
+                         && ShelfView.ShelfMoreButton.Visibility == Visibility.Collapsed
+                         && ShelfView.ShelfNameDialogOverlay.Visibility == Visibility.Collapsed;
+        Add("① 初始全部书籍与漫游焦点", initialOk,
+            $"标题=\"{ShelfView.CurrentShelfTitle.Text}\" 数量=\"{ShelfView.ShelfCount.Text}\" "
+            + $"标签={Shelf.ShelfTabs.Count} 标签按钮={TabButtons(ShelfView.ShelfTabStrip).Count} "
+            + $"选中={Shelf.ShelfTabs[0].IsSelected} 单Tab可达={RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count)}");
+        Snap(dir, "25-shelf-tabs.png");
+
+        // ---- ② 新建书架：内置名拒绝 + 创建并自动切换 + 自定义空态 ----
+        Shelf.OpenNewShelfDialogCommand.Execute(null);
+        await Task.Delay(150);
+        bool dialogOpen = Shelf.IsShelfNameDialogOpen
+                          && ShelfView.ShelfNameDialogOverlay.Visibility == Visibility.Visible
+                          && ShelfView.ShelfNameDialogCard.Visibility == Visibility.Visible;
+        Shelf.ShelfNameDialog!.Name = "全部书籍";
+        await Shelf.SubmitShelfNameCommand.ExecuteAsync(null);
+        await Task.Delay(120);
+        bool nameRejected = Shelf.IsShelfNameDialogOpen
+                            && Shelf.ShelfNameDialog!.ErrorText == "「全部书籍」是内置名称，请换一个名称"
+                            && Shelf.ShelfTabs.Count == 1;
+        Snap(dir, "25b-shelf-name-dialog.png");
+
+        Shelf.ShelfNameDialog!.Name = "夜读";
+        await Shelf.SubmitShelfNameCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => Shelf.CurrentShelfName == "夜读" && Shelf.ShelfTabs.Count == 2);
+        await Task.Delay(200);
+        _window.UpdateLayout();
+        long? nightId = Shelf.CurrentShelfId;
+        bool created = dialogOpen && nameRejected && nightId is not null
+                       && Shelf.Books.Count == 0
+                       && Shelf.IsImportEmpty && !Shelf.HasContinue
+                       && Shelf.EmptyText == "「夜读」里还没有书，导入一本 TXT 开始阅读"
+                       && ShelfView.ShelfEmptyImport.Visibility == Visibility.Visible
+                       && ShelfView.ShelfEmptyText.Text == Shelf.EmptyText
+                       && ShelfView.ShelfMoreButton.Visibility == Visibility.Visible
+                       && ShelfView.ShelfTabStrip.Children.OfType<Button>().Count() == 3
+                       && RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count);
+        Add("② 新建书架与名称校验", created,
+            $"对话框={dialogOpen} 内置名拒绝={nameRejected} 当前=\"{Shelf.CurrentShelfName}\" "
+            + $"空态=\"{Shelf.EmptyText}\" 管理按钮={ShelfView.ShelfMoreButton.Visibility} "
+            + $"单Tab可达={RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count)} "
+            + $"TabStop=[{string.Join(",", TabButtons(ShelfView.ShelfTabStrip).Select(b => b.IsTabStop))}] "
+            + $"IsSelected=[{string.Join(",", Shelf.ShelfTabs.Select(t => t.IsSelected))}]");
+        await WaitToastGoneAsync();
+        Snap(dir, "25c-shelf-empty.png");
+
+        // ---- ③ 管理菜单：重命名、删除确认取消与执行 ----
+        Shelf.OpenShelfMenuCommand.Execute(null);
+        await Task.Delay(180);
+        bool menuOk = Shelf.IsShelfMenuOpen && ShelfView.ShelfMenuPopup.IsOpen
+                      && ShelfView.ShelfMoreButton.Visibility == Visibility.Visible
+                      && ShelfView.ShelfClickCapture.Visibility == Visibility.Visible
+                      && Shelf.ShelfMenuTargetId == nightId;
+        Snap(dir, "25d-shelf-menu.png");
+        SnapPopup(dir, "25d-shelf-menu-popup.png", ShelfView.ShelfMenuPopup);
+
+        Shelf.OpenRenameShelfDialogCommand.Execute(null);
+        await Task.Delay(150);
+        Shelf.ShelfNameDialog!.Name = "深夜书架";
+        await Shelf.SubmitShelfNameCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => Shelf.CurrentShelfName == "深夜书架");
+        await Task.Delay(150);
+        bool renamed = menuOk && Shelf.CurrentShelfName == "深夜书架"
+                       && ShelfView.CurrentShelfTitle.Text == "深夜书架"
+                       && Shelf.ShelfTabs[1].Name == "深夜书架"
+                       && !Shelf.IsShelfNameDialogOpen;
+
+        Shelf.OpenShelfMenuCommand.Execute(null);
+        await Task.Delay(120);
+        Shelf.RequestDeleteShelfCommand.Execute(null);
+        await WaitUntilAsync(() => _shell.IsConfirmVisible);
+        string deleteTitle = _shell.ConfirmTitle;
+        _shell.ConfirmCancelCommand.Execute(null);
+        await Task.Delay(150);
+        bool cancelOk = deleteTitle == "删除书架「深夜书架」？"
+                        && Shelf.CurrentShelfId == nightId
+                        && Shelf.ShelfTabs.Count == 2
+                        && Shelf.PendingShelfDeletion is null;
+
+        Shelf.OpenShelfMenuCommand.Execute(null);
+        await Task.Delay(120);
+        Shelf.RequestDeleteShelfCommand.Execute(null);
+        await WaitUntilAsync(() => _shell.IsConfirmVisible);
+        _shell.ConfirmOkCommand.Execute(null);
+        if (Shelf.PendingShelfDeletion is { } pendingDelete) await pendingDelete;
+        await Task.Delay(150);
+        bool deleted = cancelOk && renamed && Shelf.CurrentShelfId is null
+                       && Shelf.CurrentShelfName == "全部书籍"
+                       && Shelf.ShelfTabs.Count == 1
+                       && Shelf.Books.Count == 5
+                       && RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count);
+        Add("③ 管理菜单与删除确认", deleted,
+            $"菜单={menuOk} 重命名={renamed} 取消标题=\"{deleteTitle}\" 取消保留={cancelOk} "
+            + $"删除后=\"{Shelf.CurrentShelfName}\" 书库={Shelf.Books.Count}本");
+
+        // ---- ④ 排序弹层、五种字段与升降序 ----
+        await WaitToastGoneAsync();
+        Shelf.ToggleSortPopupCommand.Execute(null);
+        await Task.Delay(200);
+        var sortButtons = Descendants<Button>(ShelfView.SortOptionList).ToList();
+        bool sortOpen = Shelf.IsSortPopupOpen && ShelfView.SortPopup.IsOpen
+                        && sortButtons.Count == 5
+                        && ShelfView.ShelfClickCapture.Visibility == Visibility.Visible;
+        Snap(dir, "25e-shelf-sort.png");
+        SnapPopup(dir, "25e-shelf-sort-popup.png", ShelfView.SortPopup);
+
+        Shelf.SelectSortFieldCommand.Execute(ShelfSortField.Title);
+        await Task.Delay(150);
+        string titleAsc = string.Join(",", Shelf.Books.Select(b => b.Title));
+        string expectAsc = string.Join(",", Shelf.Books.Select(b => b.Title)
+            .OrderBy(t => t, Comparer<string>.Create((x, y) => string.Compare(x, y,
+                CultureInfo.CurrentCulture, CompareOptions.IgnoreCase))));
+        bool titleAscOk = titleAsc == expectAsc
+                          && Shelf.CurrentSort.Field == ShelfSortField.Title
+                          && Shelf.CurrentSort.Direction == ShelfSortDirection.Ascending
+                          && Shelf.SortButtonText == "排序：书名 · 升序";
+
+        Shelf.ToggleSortPopupCommand.Execute(null);
+        await Task.Delay(120);
+        Shelf.SelectSortDirectionCommand.Execute(ShelfSortDirection.Descending);
+        await Task.Delay(150);
+        string titleDesc = string.Join(",", Shelf.Books.Select(b => b.Title));
+        string expectDesc = string.Join(",", expectAsc.Split(',').Reverse());
+        string? sortsRaw = await _library.GetSettingAsync<string>(SettingsStore.KeyShelfSorts);
+        bool titleDescOk = titleDesc == expectDesc
+                           && Shelf.CurrentSort.Direction == ShelfSortDirection.Descending
+                           && Shelf.SortButtonText == "排序：书名 · 降序"
+                           && sortsRaw is not null && sortsRaw.Contains("\"all\":\"2:1\"");
+
+        Shelf.ToggleSortPopupCommand.Execute(null);
+        await Task.Delay(180);
+        bool checkMarkOk = Descendants<Button>(ShelfView.SortOptionList)
+            .Count(b => Equals(b.Tag, true)) == 1
+            && (AutomationProperties.GetName(Descendants<Button>(ShelfView.SortOptionList)
+                .SingleOrDefault(b => Equals(b.Tag, true))!) ?? string.Empty).Contains("书名");
+        Shelf.ClosePopupsCommand.Execute(null);
+        Add("④ 排序弹层与持久化", sortOpen && titleAscOk && titleDescOk && checkMarkOk,
+            $"弹层={sortOpen} 字段数={sortButtons.Count} 升序=[{titleAsc}] 降序=[{titleDesc}] "
+            + $"期望升序=[{expectAsc}] 按钮=\"{Shelf.SortButtonText}\" 勾选同步={checkMarkOk} 存储={sortsRaw}");
+
+        // ---- ⑤ 当前书架上下文：独立排序、搜索、继续阅读 ----
+        Shelf.OpenNewShelfDialogCommand.Execute(null);
+        await Task.Delay(120);
+        Shelf.ShelfNameDialog!.Name = "夜读";
+        await Shelf.SubmitShelfNameCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => Shelf.CurrentShelfName == "夜读");
+        long customId = Shelf.CurrentShelfId ?? throw new InvalidOperationException("新建自定义书架后当前书架为空");
+
+        // 单独跑 shelf 切片时前面没有打开过书，这里稳定地给一本测试书写入在读进度
+        var seedBooks = await _library.GetShelfAsync();
+        await _library.SaveProgressAsync(seedBooks[0].Id,
+            new Data.Models.ProgressSnapshot(0, 0, 40, DateTimeOffset.Now));
+
+        var allShelfBooks = await _library.GetShelfAsync();
+        var progressBook = allShelfBooks.FirstOrDefault(b => b.Progress is { Percent: > 0 and < 100 })
+                           ?? throw new InvalidOperationException("测试书缺少在读书，无法验证继续阅读卡");
+        var plainBook = allShelfBooks.First(b => b.Id != progressBook.Id && b.Progress is null);
+        await _library.AddBookToShelfAsync(customId, progressBook.Id);
+        await _library.AddBookToShelfAsync(customId, plainBook.Id);
+        await Shelf.RefreshAsync();
+        await Task.Delay(200);
+        _window.UpdateLayout();
+
+        bool scopedContinue = Shelf.HasContinue
+                              && Shelf.Continue?.Book.Id == progressBook.Id
+                              && ShelfView.ContinueCard.Visibility == Visibility.Visible
+                              && ShelfView.ContinueTitle.Text == ShelfViewModel.DisplayTitle(progressBook.Title)
+                              && Shelf.Books.Count == 2
+                              && ShelfView.ShelfCount.Text == "· 2 本"
+                              && Shelf.CurrentSort.Field == ShelfSortField.LastRead
+                              && Shelf.CurrentSort.Direction == ShelfSortDirection.Descending
+                              && Shelf.SortButtonText == "排序：最近阅读 · 降序";
+        await WaitToastGoneAsync();
+        Snap(dir, "25f-shelf-custom.png");
+
+        Shelf.Filter = "不存在的书名";
+        await Task.Delay(150);
+        bool noMatch = Shelf.IsNoMatch && !Shelf.IsImportEmpty && !Shelf.HasContinue
+                       && Shelf.Books.Count == 0
+                       && ShelfView.ShelfNoMatch.Visibility == Visibility.Visible
+                       && ShelfView.ShelfEmptyImport.Visibility == Visibility.Collapsed
+                       && ShelfView.ContinueCard.Visibility == Visibility.Collapsed
+                       && Shelf.EmptyText == "没有匹配的书籍";
+
+        await Shelf.SelectShelfAsync(null);
+        await Task.Delay(180);
+        bool switchClears = Shelf.Filter == string.Empty && Shelf.Books.Count == 5
+                            && Shelf.CurrentSort.Field == ShelfSortField.Title
+                            && Shelf.CurrentSort.Direction == ShelfSortDirection.Descending;
+        await Shelf.SelectShelfAsync(customId);
+        await Task.Delay(180);
+        bool sortIndependent = Shelf.CurrentShelfId == customId
+                               && Shelf.CurrentSort.Field == ShelfSortField.LastRead
+                               && Shelf.CurrentSort.Direction == ShelfSortDirection.Descending;
+        Add("⑤ 当前书架上下文与排序独立", scopedContinue && noMatch && switchClears && sortIndependent,
+            $"继续=\"{Shelf.Continue?.Title}\"(期望={ShelfViewModel.DisplayTitle(progressBook.Title)}) "
+            + $"数量=\"{ShelfView.ShelfCount.Text}\" 无匹配={noMatch} 切换清搜索={switchClears} "
+            + $"全部书籍排序={ShelfSortField.Title}/降序 自定义排序独立={sortIndependent}");
+
+        // ---- ⑥ 书籍归属子菜单与两种移除语义 ----
+        var customBook = Shelf.Books.First(b => b.Book.Id == plainBook.Id);
+        await Shelf.OpenBookMenuCommand.ExecuteAsync(customBook);
+        await Task.Delay(180);
+        bool bookMenuOk = Shelf.IsBookMenuOpen && ShelfView.BookMenuPopup.IsOpen
+                          && Shelf.ShowRemoveFromCurrentShelf
+                          && Shelf.RemoveFromCurrentShelfText == "移出「夜读」"
+                          && ShelfView.RemoveFromCurrentShelfMenuItem.Visibility == Visibility.Visible
+                          && Shelf.BookMenuShelves.Count == 1
+                          && Shelf.BookMenuShelves[0].IsMember;
+        Shelf.IsBookSubmenuOpen = true;
+        await Task.Delay(180);
+        bool submenuOk = Shelf.IsBookSubmenuOpen && ShelfView.BookSubmenuPopup.IsOpen
+                         && Descendants<Button>(ShelfView.BookShelfList).Count() == 1;
+        Snap(dir, "25g-shelf-book-submenu.png");
+        SnapPopup(dir, "25g-shelf-book-menu-popup.png", ShelfView.BookMenuPopup);
+        SnapPopup(dir, "25g-shelf-book-submenu-popup.png", ShelfView.BookSubmenuPopup);
+
+        await Shelf.ToggleBookShelfCommand.ExecuteAsync(customId);
+        await Task.Delay(200);
+        int customCountAfterRemove = Shelf.Books.Count;
+        var booksAfterRemove = await _library.GetShelfAsync();
+        int libraryCountAfterRemove = booksAfterRemove.Count;
+        bool removeOnlyMembership = libraryCountAfterRemove == 5
+                                    && !await _library.IsBookInShelfAsync(customId, plainBook.Id)
+                                    && booksAfterRemove.Single(b => b.Id == plainBook.Id).Progress is null
+                                    && customCountAfterRemove == 1;
+
+        await Shelf.SelectShelfAsync(null);
+        await Task.Delay(150);
+        var allBook = Shelf.Books.First(b => b.Book.Id == plainBook.Id);
+        await Shelf.OpenBookMenuCommand.ExecuteAsync(allBook);
+        await Task.Delay(180);
+        bool allBooksMenu = Shelf.IsBookMenuOpen && !Shelf.ShowRemoveFromCurrentShelf
+                            && ShelfView.RemoveFromCurrentShelfMenuItem.Visibility == Visibility.Collapsed
+                            && ShelfView.DeleteBookMenuItem.Visibility == Visibility.Visible;
+        Snap(dir, "25h-shelf-book-menu.png");
+
+        Shelf.DeleteBookCommand.Execute(allBook);
+        await WaitUntilAsync(() => _shell.IsConfirmVisible);
+        string deleteBookTitle = _shell.ConfirmTitle;
+        _shell.ConfirmCancelCommand.Execute(null);
+        await Task.Delay(150);
+        bool deleteBookCancelled = deleteBookTitle == $"从书库删除《{ShelfViewModel.DisplayTitle(plainBook.Title)}》？"
+                                   && Shelf.PendingBookDeletion is null
+                                   && (await _library.GetShelfAsync()).Count == 5;
+        Shelf.ClosePopupsCommand.Execute(null);
+        Add("⑥ 归属子菜单与两种移除", bookMenuOk && submenuOk && removeOnlyMembership && allBooksMenu && deleteBookCancelled,
+            $"书籍菜单={bookMenuOk} 子菜单={submenuOk} 移出后书库={libraryCountAfterRemove}本 "
+            + $"自定义书架={customCountAfterRemove}本 全部书籍菜单无移出={allBooksMenu} "
+            + $"删除确认取消=\"{deleteBookTitle}\"");
+
+        // ---- ⑦ 夜间主题与四主题分段对比度 ----
+        SetThemeForProbe("夜间");
+        await Task.Delay(400);
+        Shelf.ToggleSortPopupCommand.Execute(null);
+        await Task.Delay(200);
+        SnapPopup(dir, "25j-shelf-sort-night-popup.png", ShelfView.SortPopup);
+        Shelf.ClosePopupsCommand.Execute(null);
+        Snap(dir, "25i-shelf-night.png");
+
+        var ratios = new List<string>();
+        bool contrastOk = true;
+        foreach (var theme in Themes.ReaderThemes.All)
+        {
+            var selected = Blend(theme.Accent, theme.Surface2, theme.AccentSoftAlpha / 255.0);
+            double textRatio = Contrast(theme.Text, selected);
+            double borderRatio = Contrast(theme.Accent, theme.Surface2);
+            contrastOk &= textRatio >= 4.5 && borderRatio >= 3.0;
+            ratios.Add($"{theme.Name}:文{textRatio:0.0}/框{borderRatio:0.0}");
+        }
+        Add("⑦ 四主题排序分段对比度", contrastOk, string.Join(" ", ratios));
+        SetThemeForProbe("纸白");
+        await Task.Delay(250);
+
+        // ---- ⑧ 连续右键不同书卡：菜单必须跟随当前卡片，不滞留上一次位置 ----
+        await Shelf.SelectShelfAsync(null);
+        await Task.Delay(180);
+        var cards = Descendants<Button>(ShelfView.BookGrid)
+            .Where(b => b.Tag is long).Take(2).ToList();
+        bool placementOk = cards.Count == 2;
+        var placements = new List<string>();
+        foreach (var card in cards)
+        {
+            long bookId = (long)card.Tag;
+            ShelfView.OpenBookMenuForProbe(card, Shelf.Books.First(b => b.Book.Id == bookId));
+            await WaitUntilAsync(() => Shelf.IsBookMenuOpen && ShelfView.BookMenuPopup.IsOpen, 2000);
+            await Task.Delay(150);
+            var cardPos = card.PointToScreen(new Point(0, 0));
+            var target = ShelfView.LastBookMenuOpenTarget;
+            bool near = ReferenceEquals(target, card);
+            placementOk &= near;
+            string targetTag = target is Button tb ? tb.Tag?.ToString() ?? "?" : target?.GetType().Name ?? "null";
+            placements.Add($"卡{card.Tag}:{cardPos.X:0},{cardPos.Y:0}->目标{targetTag}({near})");
+        }
+        Shelf.ClosePopupsCommand.Execute(null);
+        Add("⑧ 连续右键菜单跟随当前卡片", placementOk, string.Join(" | ", placements));
+
+        // ---- ⑨ 菜单打开时直接右键另一张书卡：轻遮罩不能吞掉右键 ----
+        if (cards.Count == 2)
+        {
+            long firstId = (long)cards[0].Tag, secondId = (long)cards[1].Tag;
+            ShelfView.OpenBookMenuForProbe(cards[0], Shelf.Books.First(b => b.Book.Id == firstId));
+            await WaitUntilAsync(() => Shelf.IsBookMenuOpen && ShelfView.BookMenuPopup.IsOpen, 2000);
+            await Task.Delay(150);
+            var center = cards[1].TransformToVisual(_window).Transform(new Point(cards[1].ActualWidth / 2, cards[1].ActualHeight / 2));
+            var hit = _window.InputHitTest(center) as DependencyObject;
+            var capturePoint = cards[1].TransformToVisual(ShelfView.ShelfPanel)
+                .Transform(new Point(cards[1].ActualWidth / 2, cards[1].ActualHeight / 2));
+            if (ReferenceEquals(hit, ShelfView.ShelfClickCapture))
+                ShelfView.CaptureRightClickForProbe(capturePoint);
+            await WaitUntilAsync(() => ReferenceEquals(ShelfView.LastBookMenuOpenTarget, cards[1]), 2000);
+            await Task.Delay(150);
+            bool switched = ReferenceEquals(ShelfView.LastBookMenuOpenTarget, cards[1]);
+            string openTag = ShelfView.LastBookMenuOpenTarget is Button tb ? tb.Tag?.ToString() ?? "?" : "null";
+            Add("⑨ 菜单打开时右键另一张书卡", switched,
+                $"命中={hit?.GetType().Name ?? "null"} 目标={openTag} 期望={secondId}");
+        }
+        Shelf.ClosePopupsCommand.Execute(null);
+        Shelf.ClosePopupsCommand.Execute(null);
+        Shelf.CancelShelfNameDialogCommand.Execute(null);
+        File.WriteAllLines(Path.Combine(dir, "diag-shelf.txt"), lines);
     }
 
     /// <summary>

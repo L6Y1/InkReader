@@ -180,30 +180,38 @@ public sealed class ShelfViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoveCommand_RemovesFromShelfAndNotifies()
+    public async Task DeleteBookCommand_AsksConfirmThenDeletesFromLibraryAndNotifies()
     {
         var (_, unread) = await SeedAsync();
         var shelf = CreateShelf();
         await shelf.RefreshAsync();
 
-        await shelf.RemoveCommand.ExecuteAsync(shelf.Books.Single(b => b.Book.Id == unread.Id));
+        shelf.DeleteBookCommand.Execute(shelf.Books.Single(b => b.Book.Id == unread.Id));
+        Assert.Empty(_host.Toasts);
+        var confirm = Assert.Single(_host.Confirms);
+        Assert.Equal("从书库删除《乙书》？", confirm.Title);
+        Assert.Equal("删除", confirm.OkText);
+
+        _host.AcceptLastConfirm();
+        await shelf.PendingBookDeletion!;
 
         Assert.Equal("甲书", Assert.Single(shelf.Books).Title);
         Assert.DoesNotContain(await _host.Library.GetShelfAsync(), b => b.Id == unread.Id);
-        Assert.Contains("已将《乙书》移出书架", _host.Toasts);
+        Assert.Contains("已从书库删除《乙书》", _host.Toasts);
     }
 
     [Fact]
-    public async Task RemoveCommand_WithoutBook_DoesNothing()
+    public async Task DeleteBookCommand_WithoutBook_DoesNothing()
     {
         await SeedAsync();
         var shelf = CreateShelf();
         await shelf.RefreshAsync();
 
-        await shelf.RemoveCommand.ExecuteAsync(null);
+        shelf.DeleteBookCommand.Execute(null);
 
         Assert.Equal(2, shelf.Books.Count);
         Assert.Empty(_host.Toasts);
+        Assert.Empty(_host.Confirms);
     }
 
     [Theory]
