@@ -112,13 +112,34 @@
                 </Grid>
             </Border>
 
-            <!-- 书架主体（唯一纵向滚动区） -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          Focusable="False">
+            <!-- 书架主体（唯一纵向滚动区）：强制不出现水平偏移，避免标题行贴边裁切 -->
+            <ScrollViewer x:Name="ShelfScrollViewer"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          ScrollChanged="OnShelfScrollChanged" Focusable="False">
                 <StackPanel x:Name="ShelfBody" Margin="40,24,40,48">
 
-                    <!-- ── 书架切换条：全部书籍 → 自定义书架（创建顺序）→ ＋ 新建书架 ── -->
-                    <WrapPanel x:Name="ShelfTabStrip" Margin="0,0,0,20"/>
+                    <!-- ── 书架切换条：单行定高；标签按宽度折叠进「更多」；新建书架常驻最右 ── -->
+                    <Grid x:Name="ShelfTabBar" Height="34" Margin="0,0,0,20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="18"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="ShelfTabStrip" Grid.Column="0" Orientation="Horizontal"
+                                    VerticalAlignment="Center" ClipToBounds="True"/>
+                        <Border Grid.Column="1" Width="1" Height="16" Margin="9,0,0,0"
+                                Background="{DynamicResource Ink.Border}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" x:Name="NewShelfButton" Style="{StaticResource ShelfActionButton}"
+                                Command="{Binding OpenNewShelfDialogCommand}" ToolTip="新建书架"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="14" Height="14"
+                                      Data="{StaticResource Ico.Plus}" Stroke="{DynamicResource Ink.Accent}"
+                                      Margin="0,0,5,0"/>
+                                <TextBlock Text="新建书架" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
 
                     <!-- ── 继续阅读卡（仅有在读书且未搜索时出现） ── -->
                     <Border x:Name="ContinueCard"
@@ -202,17 +223,19 @@
                                    Text="{Binding CurrentShelfName}" ToolTip="{Binding CurrentShelfName}"
                                    FontFamily="{StaticResource Ink.DisplayFont}"
                                    FontSize="18" FontWeight="Bold"
+                                   VerticalAlignment="Center"
                                    MaxWidth="360" TextTrimming="CharacterEllipsis"/>
                         <TextBlock Grid.Column="2" x:Name="ShelfCount" FontSize="12.5"
                                    Text="{Binding ShelfCountText}"
                                    Foreground="{DynamicResource Ink.Text2}"
-                                   VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                                   VerticalAlignment="Center"/>
                         <Button Grid.Column="4" x:Name="ShelfMoreButton" Style="{StaticResource IconButton}"
                                 Width="34" Height="34" ToolTip="管理书架"
                                 Visibility="{Binding IsCustomShelfCurrent, Converter={StaticResource Bool2Vis}}"
                                 Command="{Binding OpenShelfMenuCommand}">
                             <Path Style="{StaticResource IconPath}" Width="18" Height="18"
-                                  Data="{StaticResource Ico.More}"/>
+                                  Data="{StaticResource Ico.More}" StrokeThickness="2.4"
+                                  Stroke="{DynamicResource Ink.Text}"/>
                         </Button>
                         <Button Grid.Column="6" x:Name="SortButton" Style="{StaticResource SortTriggerButton}"
                                 ToolTip="排序方式"
@@ -510,7 +533,7 @@
                                 <TextBlock Grid.Column="2" Text="{Binding RemoveFromCurrentShelfText}"/>
                             </Grid>
                         </Button>
-                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="6,6"/>
+                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="4,10"/>
                         <Button x:Name="DeleteBookMenuItem" Style="{StaticResource ShelfMenuDangerButton}"
                                 Command="{Binding DeleteBookCommand}"
                                 CommandParameter="{Binding MenuBook}">
@@ -535,7 +558,7 @@
                    Placement="Custom" PlacementTarget="{Binding ElementName=BookOwnershipButton}"
                    CustomPopupPlacementCallback="BookSubmenuPopup_PlacementCallback"
                    IsOpen="{Binding IsBookSubmenuOpen}">
-                <Border Style="{StaticResource ShelfPopoverBorder}" Width="196" CornerRadius="8">
+                <Border Style="{StaticResource ShelfSubmenuBorder}" Width="196">
                     <StackPanel>
                         <ScrollViewer x:Name="BookShelfScroll" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
@@ -567,7 +590,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </ScrollViewer>
-                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="6,6"/>
+                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="4,10"/>
                         <Button x:Name="NewShelfFromBookMenuItem" Style="{StaticResource ShelfMenuButton}"
                                 Command="{Binding OpenNewShelfFromBookCommand}">
                             <Grid>
@@ -582,6 +605,54 @@
                                 <TextBlock Grid.Column="2" Text="新建书架…"/>
                             </Grid>
                         </Button>
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- 「更多书架」弹层：书架过多时提供全部自定义书架的搜索与切换 -->
+            <Popup x:Name="MoreShelvesPopup" StaysOpen="True" AllowsTransparency="True"
+                   Placement="Custom" CustomPopupPlacementCallback="MoreShelvesPopup_PlacementCallback"
+                   IsOpen="{Binding IsMoreShelvesOpen}">
+                <Border Style="{StaticResource ShelfPopoverBorder}" Width="232" Padding="6">
+                    <StackPanel>
+                        <TextBlock x:Name="MoreShelvesTitle" Text="{Binding MoreShelvesTitle}" FontSize="11"
+                                   Foreground="{DynamicResource Ink.Text2}" Margin="8,4,8,6"/>
+                        <Border Style="{StaticResource ShelfSearchInputBorder}" Margin="4,0,4,6" Padding="8,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="17"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="13" Height="13" Data="{StaticResource Ico.Search}"
+                                      Stroke="{DynamicResource Ink.Text2}"
+                                      VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBox x:Name="MoreShelfSearch" Grid.Column="1"
+                                         Style="{StaticResource BareTextBox}" FontSize="12"
+                                         VerticalAlignment="Center"
+                                         Text="{Binding MoreShelfFilter, UpdateSourceTrigger=PropertyChanged}"
+                                         PreviewKeyDown="OnMoreShelfSearchKeyDown"
+                                         AutomationProperties.Name="搜索书架"/>
+                            </Grid>
+                        </Border>
+                        <ScrollViewer x:Name="MoreShelfScroll" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" MaxHeight="280" Focusable="False">
+                            <ItemsControl x:Name="MoreShelfList" ItemsSource="{Binding MoreShelfTabs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource ShelfMoreItemButton}"
+                                                Command="{Binding DataContext.SelectShelfTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="{Binding Name}"
+                                                AutomationProperties.Name="{Binding AutomationName}"
+                                                PreviewMouseRightButtonDown="OnMoreShelfItemRightClick"
+                                                PreviewKeyDown="OnMoreShelfItemKeyDown">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </StackPanel>
                 </Border>
             </Popup>

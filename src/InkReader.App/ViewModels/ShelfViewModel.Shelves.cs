@@ -105,6 +105,9 @@ public partial class ShelfViewModel
         OnPropertyChanged(nameof(ShelfMenuTargetName));
         OnPropertyChanged(nameof(RemoveFromCurrentShelfText));
         OnPropertyChanged(nameof(ShowRemoveFromCurrentShelf));
+        OnPropertyChanged(nameof(MoreShelfTabs));
+        OnPropertyChanged(nameof(MoreShelfTotalCount));
+        OnPropertyChanged(nameof(MoreShelvesTitle));
         if (IsImportEmpty)
             EmptyText = CurrentShelfId is null
                 ? "书架还是空的，导入一本 TXT 开始阅读"
@@ -234,6 +237,16 @@ public partial class ShelfViewModel
         IsShelfMenuOpen = false;
         IsBookMenuOpen = false;
         IsBookSubmenuOpen = false;
+        IsMoreShelvesOpen = false;
+    }
+
+    /// <summary>打开 / 关闭「更多书架」弹层；与其他浮层互斥。</summary>
+    [RelayCommand]
+    private void ToggleMoreShelves()
+    {
+        if (IsAnyPopupOpen && !IsMoreShelvesOpen) ClosePopups();
+        IsMoreShelvesOpen = !IsMoreShelvesOpen;
+        if (IsMoreShelvesOpen) MoreShelfFilter = string.Empty;
     }
 
     /// <summary>从标题后的 ⋯ 打开当前书架管理菜单；从标签右键打开目标标签的菜单。</summary>

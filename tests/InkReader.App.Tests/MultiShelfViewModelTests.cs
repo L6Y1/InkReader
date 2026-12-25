@@ -286,4 +286,36 @@ public sealed class MultiShelfViewModelTests : IDisposable
         Assert.Equal([newId], await _host.Library.GetShelfIdsForBookAsync(idA));
         Assert.Contains("已将《甲书》移出「旧梦」", _host.Toasts);
     }
+
+    [Fact]
+    public async Task MoreShelvesPopup_FiltersAllCustomShelves_AndExcludesAllBooks()
+    {
+        await SeedThreeAsync();
+        var shelf = CreateShelf();
+        await shelf.RefreshAsync();
+
+        await _host.Library.CreateShelfAsync("夜读");
+        await _host.Library.CreateShelfAsync("旧梦");
+        await shelf.RefreshAsync();
+
+        Assert.Equal(2, shelf.MoreShelfTotalCount);
+        Assert.Equal(["夜读", "旧梦"], shelf.MoreShelfTabs.Select(t => t.Name));
+        Assert.Equal("全部书架（2）", shelf.MoreShelvesTitle);
+        Assert.False(shelf.IsAnyPopupOpen);
+
+        shelf.ToggleMoreShelvesCommand.Execute(null);
+        Assert.True(shelf.IsMoreShelvesOpen);
+        Assert.True(shelf.IsAnyPopupOpen);
+        Assert.Equal(string.Empty, shelf.MoreShelfFilter);
+
+        shelf.MoreShelfFilter = " 夜 ";
+        Assert.Equal(["夜读"], shelf.MoreShelfTabs.Select(t => t.Name));
+        Assert.Equal("全部书架 · 命中 1 / 2", shelf.MoreShelvesTitle);
+
+        // 与其他浮层互斥
+        shelf.ToggleSortPopupCommand.Execute(null);
+        Assert.False(shelf.IsMoreShelvesOpen);
+        Assert.True(shelf.IsSortPopupOpen);
+        Assert.True(shelf.IsAnyPopupOpen);
+    }
 }

@@ -3967,23 +3967,28 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
     }
 
     /// <summary>
-    /// 多书架与排序切片（CHG-20261224-01）：
+    /// 多书架与排序切片（CHG-20261224-01，v3.7.1）：
     /// ① 初始「全部书籍」与标签漫游焦点；② 新建书架与名称校验；③ 管理菜单、重命名与删除确认取消；
     /// ④ 排序弹层、五种字段与按书架独立持久化；⑤ 当前书架上下文（搜索、继续阅读、空态）；
-    /// ⑥ 书籍归属子菜单与两种移除语义；⑦ 夜间主题截图。
+    /// ⑥ 书籍归属子菜单与两种移除语义；⑦ 四主题排序分段对比度；⑧ 连续右键跟随；
+    /// ⑨ 轻遮罩右键穿透；⑩ 多书架单行折叠与「更多」弹层。
     /// </summary>
     private async Task DumpShelfAsync(string dir)
     {
         var lines = new List<string>();
         void Add(string label, bool ok, string detail) => lines.Add($"{label}: {detail} {(ok ? "OK" : "FAIL")}");
 
-        static List<Button> TabButtons(WrapPanel strip) => strip.Children.OfType<Button>().ToList();
-        static bool RovingFocusOk(WrapPanel strip, int tabCount)
+        static List<Button> TabButtons(Panel strip) => strip.Children.OfType<Button>().ToList();
+        static bool RovingFocusOk(Panel strip)
         {
             var buttons = TabButtons(strip);
-            return buttons.Count == tabCount + 1
-                   && buttons.Take(tabCount).Count(b => b.IsTabStop) == 1
-                   && buttons.Take(tabCount).Single(b => b.IsTabStop).DataContext is ShelfTabVm { IsSelected: true };
+            var tabs = buttons.Where(b => b.DataContext is ShelfTabVm).ToList();
+            var more = buttons.Where(b => b.DataContext is not ShelfTabVm).ToList();
+            return tabs.Count > 0
+                   && tabs.Count(b => b.IsTabStop) == 1
+                   && tabs.Single(b => b.IsTabStop).DataContext is ShelfTabVm { IsSelected: true }
+                   && more.Count <= 1
+                   && more.All(b => b.IsTabStop);
         }
 
         ShelfView.RestoreBooks();
@@ -3999,7 +4004,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                          && Shelf.CurrentShelfName == "全部书籍"
                          && Shelf.ShelfTabs.Count == 1
                          && Shelf.ShelfTabs[0].IsSelected
-                         && RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count)
+                         && RovingFocusOk(ShelfView.ShelfTabStrip)
                          && Shelf.Books.Count == 5
                          && ShelfView.ShelfCount.Text == "· 5 本"
                          && ShelfView.CurrentShelfTitle.Text == "全部书籍"
@@ -4008,7 +4013,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Add("① 初始全部书籍与漫游焦点", initialOk,
             $"标题=\"{ShelfView.CurrentShelfTitle.Text}\" 数量=\"{ShelfView.ShelfCount.Text}\" "
             + $"标签={Shelf.ShelfTabs.Count} 标签按钮={TabButtons(ShelfView.ShelfTabStrip).Count} "
-            + $"选中={Shelf.ShelfTabs[0].IsSelected} 单Tab可达={RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count)}");
+            + $"选中={Shelf.ShelfTabs[0].IsSelected} 单Tab可达={RovingFocusOk(ShelfView.ShelfTabStrip)}");
         Snap(dir, "25-shelf-tabs.png");
 
         // ---- ② 新建书架：内置名拒绝 + 创建并自动切换 + 自定义空态 ----
@@ -4038,12 +4043,12 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                        && ShelfView.ShelfEmptyImport.Visibility == Visibility.Visible
                        && ShelfView.ShelfEmptyText.Text == Shelf.EmptyText
                        && ShelfView.ShelfMoreButton.Visibility == Visibility.Visible
-                       && ShelfView.ShelfTabStrip.Children.OfType<Button>().Count() == 3
-                       && RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count);
+                       && ShelfView.ShelfTabStrip.Children.OfType<Button>().Count() == 2
+                       && RovingFocusOk(ShelfView.ShelfTabStrip);
         Add("② 新建书架与名称校验", created,
             $"对话框={dialogOpen} 内置名拒绝={nameRejected} 当前=\"{Shelf.CurrentShelfName}\" "
             + $"空态=\"{Shelf.EmptyText}\" 管理按钮={ShelfView.ShelfMoreButton.Visibility} "
-            + $"单Tab可达={RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count)} "
+            + $"单Tab可达={RovingFocusOk(ShelfView.ShelfTabStrip)} "
             + $"TabStop=[{string.Join(",", TabButtons(ShelfView.ShelfTabStrip).Select(b => b.IsTabStop))}] "
             + $"IsSelected=[{string.Join(",", Shelf.ShelfTabs.Select(t => t.IsSelected))}]");
         await WaitToastGoneAsync();
@@ -4093,7 +4098,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                        && Shelf.CurrentShelfName == "全部书籍"
                        && Shelf.ShelfTabs.Count == 1
                        && Shelf.Books.Count == 5
-                       && RovingFocusOk(ShelfView.ShelfTabStrip, Shelf.ShelfTabs.Count);
+                       && RovingFocusOk(ShelfView.ShelfTabStrip);
         Add("③ 管理菜单与删除确认", deleted,
             $"菜单={menuOk} 重命名={renamed} 取消标题=\"{deleteTitle}\" 取消保留={cancelOk} "
             + $"删除后=\"{Shelf.CurrentShelfName}\" 书库={Shelf.Books.Count}本");
@@ -4323,6 +4328,115 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
         Shelf.ClosePopupsCommand.Execute(null);
         Shelf.ClosePopupsCommand.Execute(null);
         Shelf.CancelShelfNameDialogCommand.Execute(null);
+
+        // ---- ⑩ 多书架单行折叠与「更多」弹层（v3.7.1） ----
+        await Shelf.SelectShelfAsync(null);
+        foreach (var old in await _library.ListShelvesAsync())
+            await _library.DeleteShelfAsync(old.Id);
+        var createdShelves = new List<long>();
+        for (int i = 1; i <= 20; i++)
+            createdShelves.Add((await _library.CreateShelfAsync($"测试书架{i:00}")).Id);
+        await Shelf.RefreshAsync();
+        await Task.Delay(250);
+        _window.UpdateLayout();
+
+        var visibleButtons = TabButtons(ShelfView.ShelfTabStrip);
+        var moreButton = visibleButtons.FirstOrDefault(b => b.DataContext is not ShelfTabVm);
+        double barHeight = ShelfView.ShelfTabBar.ActualHeight;
+        int totalTabs = Shelf.ShelfTabs.Count;
+        bool singleLine = moreButton is not null
+                          && Math.Abs(barHeight - 34) < 0.5
+                          && visibleButtons.Count < totalTabs
+                          && RovingFocusOk(ShelfView.ShelfTabStrip);
+        Snap(dir, "25k-shelf-many-tabs.png");
+
+        ShelfView.OpenMoreShelvesForProbe();
+        await Task.Delay(200);
+        int moreItemsCount = ShelfView.MoreShelfList.Items.Count;
+        string moreTitle = ShelfView.MoreShelvesTitle.Text;
+        bool vmOpenAfter = Shelf.IsMoreShelvesOpen;
+        bool popOpenAfter = ShelfView.MoreShelvesPopup.IsOpen;
+        var capAfter = ShelfView.ShelfClickCapture.Visibility;
+        bool moreOpen = Shelf.IsMoreShelvesOpen
+                        && ShelfView.MoreShelvesPopup.IsOpen
+                        && moreItemsCount == 20
+                        && moreTitle == "全部书架（20）"
+                        && ShelfView.ShelfClickCapture.Visibility == Visibility.Visible;
+        SnapPopup(dir, "25l-shelf-more-popup.png", ShelfView.MoreShelvesPopup);
+
+        Shelf.MoreShelfFilter = "07";
+        await Task.Delay(150);
+        bool filtered = ShelfView.MoreShelfList.Items.Count == 1
+                        && ShelfView.MoreShelvesTitle.Text == "全部书架 · 命中 1 / 20";
+
+        long targetId = createdShelves[6];
+        Shelf.SelectShelfTabCommand.Execute(Shelf.ShelfTabs.First(t => t.Id == targetId));
+        await WaitUntilAsync(() => Shelf.CurrentShelfId == targetId && !Shelf.IsMoreShelvesOpen, 2000);
+        await Task.Delay(200);
+        _window.UpdateLayout();
+        bool switchedMore = Shelf.CurrentShelfId == targetId
+                            && TabButtons(ShelfView.ShelfTabStrip).Any(b => Equals(b.Tag, targetId))
+                            && RovingFocusOk(ShelfView.ShelfTabStrip)
+                            && Math.Abs(ShelfView.ShelfTabBar.ActualHeight - 34) < 0.5;
+        Snap(dir, "25m-shelf-many-current.png");
+
+        foreach (long id in createdShelves)
+            await _library.DeleteShelfAsync(id);
+        await Shelf.SelectShelfAsync(null);
+        await Shelf.RefreshAsync();
+        await Task.Delay(150);
+        Add("⑩ 多书架单行折叠与更多弹层", singleLine && moreOpen && filtered && switchedMore,
+            $"单行={singleLine} 高={barHeight:0} 可见={visibleButtons.Count}/{totalTabs} "
+            + $"弹层={moreOpen}(vm={vmOpenAfter}/pop={popOpenAfter}/"
+            + $"cap={capAfter}/{moreItemsCount}项,标题=\"{moreTitle}\") "
+            + $"搜索={filtered} 切换={switchedMore}");
+
+        // ---- ⑪ 夜间 + 窄宽 + 自定义书架标题行：左边距一致、不横向偏移、⋯ 图标清晰 ----
+        SetThemeForProbe("夜间");
+        _window.Width = 760;
+        await Task.Delay(250);
+        var narrow = await _library.CreateShelfAsync("测试1");
+        await Shelf.SelectShelfAsync(narrow.Id);
+        await Task.Delay(250);
+        _window.UpdateLayout();
+        var sv = Descendants<ScrollViewer>(ShelfView)
+            .FirstOrDefault(s => s.VerticalScrollBarVisibility == ScrollBarVisibility.Auto);
+        var titlePos = ShelfView.CurrentShelfTitle.TransformToVisual(_window).Transform(new Point(0, 0));
+        var barPos = ShelfView.ShelfTabBar.TransformToVisual(_window).Transform(new Point(0, 0));
+        var moreIcon = Descendants<System.Windows.Shapes.Path>(ShelfView.ShelfMoreButton).FirstOrDefault();
+        bool nightTitleOk = sv is not null
+                            && Math.Abs(sv.HorizontalOffset) < 0.5
+                            && Math.Abs(titlePos.X - 40) < 0.5
+                            && Math.Abs(titlePos.X - barPos.X) < 0.5
+                            && ShelfView.CurrentShelfTitle.Text == "测试1"
+                            && moreIcon is not null
+                            && moreIcon.StrokeThickness >= 2.4
+                            && Brush(moreIcon.Stroke) == Brush(Settings.Theme.ForegroundBrush);
+        Add("⑪ 夜间窄宽自定义书架标题行对齐与 ⋯ 可见性", nightTitleOk,
+            $"水平偏移={sv?.HorizontalOffset:0} 标题X={titlePos.X:0} 切换条X={barPos.X:0} "
+            + $"标题=\"{ShelfView.CurrentShelfTitle.Text}\" ⋯描边={moreIcon?.StrokeThickness:0.0} "
+            + $"⋯色={Brush(moreIcon?.Stroke)} 主题文字={Brush(Settings.Theme.ForegroundBrush)}");
+
+        Snap(dir, "25n-shelf-night-narrow-title.png");
+
+        var titleCenter = ShelfView.CurrentShelfTitle.TransformToVisual(_window)
+            .Transform(new Point(0, ShelfView.CurrentShelfTitle.ActualHeight / 2.0)).Y;
+        var countCenter = ShelfView.ShelfCount.TransformToVisual(_window)
+            .Transform(new Point(0, ShelfView.ShelfCount.ActualHeight / 2.0)).Y;
+        var moreCenter = ShelfView.ShelfMoreButton.TransformToVisual(_window)
+            .Transform(new Point(0, ShelfView.ShelfMoreButton.ActualHeight / 2.0)).Y;
+        bool alignOk = Math.Abs(titleCenter - countCenter) <= 2
+                       && Math.Abs(titleCenter - moreCenter) <= 2
+                       && Math.Abs(countCenter - moreCenter) <= 2;
+        Add("⑫ 书架名 / 书本数 / 管理按钮垂直居中对齐", alignOk,
+            $"书名中心Y={titleCenter:0.0} 数量中心Y={countCenter:0.0} 管理中心Y={moreCenter:0.0} "
+            + $"最大差={Math.Max(Math.Abs(titleCenter - countCenter), Math.Max(Math.Abs(titleCenter - moreCenter), Math.Abs(countCenter - moreCenter))):0.0}px");
+        await _library.DeleteShelfAsync(narrow.Id);
+        await Shelf.SelectShelfAsync(null);
+        _window.Width = 1180;
+        SetThemeForProbe("纸白");
+        await Task.Delay(200);
+
         File.WriteAllLines(Path.Combine(dir, "diag-shelf.txt"), lines);
     }
 

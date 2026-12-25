@@ -82,8 +82,30 @@ public partial class ShelfViewModel : ObservableObject
     [ObservableProperty] private bool _isShelfMenuOpen;
     [ObservableProperty] private bool _isBookMenuOpen;
     [ObservableProperty] private bool _isBookSubmenuOpen;
+    [ObservableProperty] private bool _isMoreShelvesOpen;
+    [ObservableProperty] private string _moreShelfFilter = string.Empty;
 
-    public bool IsAnyPopupOpen => IsSortPopupOpen || IsShelfMenuOpen || IsBookMenuOpen || IsBookSubmenuOpen;
+    public bool IsAnyPopupOpen => IsSortPopupOpen || IsShelfMenuOpen || IsBookMenuOpen
+                                  || IsBookSubmenuOpen || IsMoreShelvesOpen;
+
+    /// <summary>「更多」弹层数据源：全部自定义书架，按书名包含过滤。</summary>
+    public IReadOnlyList<ShelfTabVm> MoreShelfTabs
+    {
+        get
+        {
+            string q = MoreShelfFilter.Trim();
+            return ShelfTabs
+                .Where(t => !t.IsAllBooks
+                            && (q.Length == 0 || t.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+    }
+
+    public int MoreShelfTotalCount => Math.Max(0, ShelfTabs.Count - 1);
+
+    public string MoreShelvesTitle => MoreShelfFilter.Trim().Length == 0
+        ? $"全部书架（{MoreShelfTotalCount}）"
+        : $"全部书架 · 命中 {MoreShelfTabs.Count} / {MoreShelfTotalCount}";
 
     /// <summary>正在导入或打开文件，导入按钮此时不可用。</summary>
     [ObservableProperty]
@@ -122,6 +144,13 @@ public partial class ShelfViewModel : ObservableObject
     partial void OnIsShelfMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsBookMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsBookSubmenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+    partial void OnIsMoreShelvesOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+
+    partial void OnMoreShelfFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(MoreShelfTabs));
+        OnPropertyChanged(nameof(MoreShelvesTitle));
+    }
 
     partial void OnFilterChanged(string value)
     {

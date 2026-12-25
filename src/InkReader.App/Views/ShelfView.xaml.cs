@@ -17,7 +17,9 @@ namespace InkReader.App.Views;
 /// </summary>
 public partial class ShelfView : UserControl
 {
-    private Button? _newShelfButton;
+    private Button? _moreShelvesButton;
+    private long? _moreShelvesFocusShelfId;
+    private bool _moreShelvesReturnToCurrent;
     private FrameworkElement? _menuAnchor;
     private FrameworkElement? _shelfMenuAnchor;
     private bool _hooked;
@@ -39,6 +41,8 @@ public partial class ShelfView : UserControl
         SortPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnSortPopupKeyDown));
         BookMenuPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnBookMenuKeyDown));
         BookSubmenuPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnBookSubmenuKeyDown));
+        MoreShelfSearch.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfSearchKeyDown));
+        MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfItemKeyDown));
         ShelfNameDialogCard.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnDialogKeyDown));
     }
 
@@ -51,6 +55,7 @@ public partial class ShelfView : UserControl
         vm.FocusRequested += OnFocusRequested;
         vm.PropertyChanged += OnVmPropertyChanged;
         vm.ShelfTabs.CollectionChanged += OnShelfTabsChanged;
+        ShelfTabBar.SizeChanged += OnShelfTabBarSizeChanged;
         RenderShelfTabs();
         SortButton.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnSortTriggerKeyDown));
     }
@@ -62,6 +67,7 @@ public partial class ShelfView : UserControl
         vm.FocusRequested -= OnFocusRequested;
         vm.PropertyChanged -= OnVmPropertyChanged;
         vm.ShelfTabs.CollectionChanged -= OnShelfTabsChanged;
+        ShelfTabBar.SizeChanged -= OnShelfTabBarSizeChanged;
     }
 
     /// <summary>走查探针：用固定的一组书替换书架网格的内容，并写入分区头的数量。</summary>
@@ -77,6 +83,9 @@ public partial class ShelfView : UserControl
     /// <summary>走查探针：用指定坐标模拟轻遮罩上的右键，避免合成事件缺少鼠标坐标。</summary>
     internal void CaptureRightClickForProbe(Point shelfPanelPoint) => HandleCaptureRightClick(shelfPanelPoint);
 
+    /// <summary>走查探针：按「更多」按钮的同一路径打开弹层。</summary>
+    internal void OpenMoreShelvesForProbe() => OpenMoreShelves();
+
     /// <summary>走查探针：把书架网格重新接到视图模型的 Books 上。</summary>
     internal void RestoreBooks()
     {
@@ -88,59 +97,176 @@ public partial class ShelfView : UserControl
 
     private void OnShelfTabsChanged(object? sender, NotifyCollectionChangedEventArgs e) => RenderShelfTabs();
 
-    private void RenderShelfTabs()
+    private void OnShelfTabBarSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        ShelfTabStrip.Children.Clear();
-        foreach (var tab in Vm.ShelfTabs)
+        if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5)
+            RenderShelfTabs();
+    }
+
+    /// <summary>书架页禁止横向滚动：任何焦点或布局触发的水平偏移都立即归零，避免标题行左移贴边。</summary>
+    private void OnShelfScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.HorizontalOffset != 0 && sender is ScrollViewer scroll)
+            scroll.ScrollToHorizontalOffset(0);
+    }
+
+    /// <summary>测量标签真实宽度（含内边距、描边与省略号上限），供单行容量计算使用。</summary>
+    private double MeasureTabWidth(ShelfTabVm tab)
+    {
+        var probe = new Button
         {
-            var button = new Button
-            {
-                Style = (Style)FindResource("ShelfTabButton"),
-                Margin = new Thickness(0, 0, 6, 6),
-                DataContext = tab,
-                Tag = tab.Id,
-                ToolTip = tab.Name,
-                Command = Vm.SelectShelfTabCommand,
-                CommandParameter = tab,
-            };
-            button.Content = new TextBlock
+            Style = (Style)FindResource("ShelfTabButton"),
+            Content = new TextBlock
             {
                 Text = tab.Name,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 MaxWidth = 208,
-            };
-            button.SetBinding(AutomationProperties.NameProperty,
-                new Binding(nameof(ShelfTabVm.AutomationName)) { Source = tab });
-            button.PreviewMouseRightButtonDown += (_, e) =>
+            },
+        };
+        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return probe.DesiredSize.Width;
+    }
+
+    /// <summary>
+    /// 单行定高切换条：按可用宽度装前缀标签，超出折叠进「更多 (N)」；
+    /// 「全部书籍」恒定可见，当前书架若落在折叠区则替换最后一个可见自定义标签。
+    /// </summary>
+    private void RenderShelfTabs()
+    {
+        var tabs = Vm.ShelfTabs.ToList();
+        ShelfTabStrip.Children.Clear();
+        _moreShelvesButton = null;
+
+        const double gap = 6;
+        double barWidth = ShelfTabBar.ActualWidth;
+        double reserved = 18 + (NewShelfButton.ActualWidth > 0 ? NewShelfButton.ActualWidth : 96);
+        // 限制标签条 DesiredWidth 不超过列 0 可用宽度，防止撑大 ShelfBody 导致 ScrollViewer 水平溢出
+        ShelfTabStrip.MaxWidth = Math.Max(0, barWidth - reserved);
+        var widths = tabs.Select(MeasureTabWidth).ToList();
+        double total = widths.Sum() + gap * Math.Max(0, tabs.Count - 1);
+        const double moreReserve = 96 + gap;
+
+        List<ShelfTabVm> shown;
+        List<ShelfTabVm> hidden;
+        if (barWidth > 0 && total + reserved > barWidth)
+        {
+            double budget = barWidth - reserved - moreReserve;
+            double used = 0;
+            int k = 0;
+            for (int i = 0; i < tabs.Count; i++)
             {
-                e.Handled = true;
-                OpenShelfMenuFromTab(button, tab);
-            };
-            button.PreviewKeyDown += (_, e) => OnTabKeyDown(e, tab);
-            ShelfTabStrip.Children.Add(button);
+                double add = widths[i] + (k > 0 ? gap : 0);
+                if (k > 0 && used + add > budget) break;
+                used += add;
+                k++;
+            }
+            k = Math.Max(1, k);
+            if (k >= tabs.Count)
+            {
+                shown = tabs;
+                hidden = [];
+            }
+            else
+            {
+                shown = tabs.Take(k).ToList();
+                if (Vm.CurrentShelfId is { } curId && k >= 2 && curId != shown[0].Id
+                    && tabs.FirstOrDefault(t => t.Id == curId) is { } cur
+                    && !shown.Any(t => t.Id == curId))
+                {
+                    shown[k - 1] = cur;
+                }
+                var visibleIds = shown.Select(t => t.Id).ToHashSet();
+                hidden = tabs.Where(t => !visibleIds.Contains(t.Id)).ToList();
+            }
+        }
+        else
+        {
+            shown = tabs;
+            hidden = [];
         }
 
-        _newShelfButton = new Button
+        foreach (var tab in shown)
+            ShelfTabStrip.Children.Add(CreateTabButton(tab));
+
+        if (hidden.Count > 0)
         {
-            Style = (Style)FindResource("ShelfActionButton"),
-            Margin = new Thickness(0, 0, 6, 6),
-            Command = Vm.OpenNewShelfDialogCommand,
-            ToolTip = "新建书架",
+            _moreShelvesButton = CreateMoreShelvesButton(hidden.Count);
+            ShelfTabStrip.Children.Add(_moreShelvesButton);
+        }
+        else if (Vm.IsMoreShelvesOpen)
+        {
+            Vm.ClosePopupsCommand.Execute(null);
+        }
+    }
+
+    private Button CreateTabButton(ShelfTabVm tab)
+    {
+        var button = new Button
+        {
+            Style = (Style)FindResource("ShelfTabButton"),
+            Margin = new Thickness(0, 0, 6, 0),
+            DataContext = tab,
+            Tag = tab.Id,
+            ToolTip = tab.Name,
+            Command = Vm.SelectShelfTabCommand,
+            CommandParameter = tab,
         };
-        AutomationProperties.SetName(_newShelfButton, "新建书架");
+        button.Content = new TextBlock
+        {
+            Text = tab.Name,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 208,
+        };
+        button.SetBinding(AutomationProperties.NameProperty,
+            new Binding(nameof(ShelfTabVm.AutomationName)) { Source = tab });
+        button.PreviewMouseRightButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            OpenShelfMenuFromTab(button, tab);
+        };
+        button.PreviewKeyDown += (_, e) => OnTabKeyDown(e, tab);
+        return button;
+    }
+
+    private Button CreateMoreShelvesButton(int count)
+    {
+        var button = new Button
+        {
+            Style = (Style)FindResource("ShelfMoreButton"),
+            Margin = new Thickness(0, 0, 6, 0),
+            Command = Vm.ToggleMoreShelvesCommand,
+            ToolTip = $"更多书架（{count}）",
+        };
+        AutomationProperties.SetName(button, $"更多书架，还有 {count} 个");
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(new Path
         {
             Style = (Style)FindResource("IconPath"),
             Width = 14,
             Height = 14,
-            Data = (Geometry)FindResource("Ico.Plus"),
-            Stroke = (Brush)FindResource("Ink.Accent"),
+            Data = (Geometry)FindResource("Ico.More"),
+            Stroke = (Brush)FindResource("Ink.Text2"),
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
             Margin = new Thickness(0, 0, 5, 0),
         });
-        content.Children.Add(new TextBlock { Text = "新建书架", VerticalAlignment = VerticalAlignment.Center });
-        _newShelfButton.Content = content;
-        ShelfTabStrip.Children.Add(_newShelfButton);
+        content.Children.Add(new TextBlock { Text = "更多", VerticalAlignment = VerticalAlignment.Center });
+        var badge = new Border
+        {
+            Style = (Style)FindResource("ShelfMoreCountBorder"),
+            Margin = new Thickness(5, 0, 0, 0),
+            Child = new TextBlock
+            {
+                Text = count.ToString(),
+                FontSize = 10.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("Ink.Text2"),
+            },
+        };
+        content.Children.Add(badge);
+        button.Content = content;
+        return button;
     }
 
     private Button? FindTabButton(long? shelfId)
@@ -152,24 +278,102 @@ public partial class ShelfView : UserControl
         int index = tabs.IndexOf(tab);
         if (index < 0) return;
 
-        if (e.Key == Key.Left || e.Key == Key.Right)
+        if (e.Key == Key.Left || e.Key == Key.Right || e.Key == Key.Home || e.Key == Key.End)
         {
             e.Handled = true;
-            int next = e.Key == Key.Left
-                ? (index - 1 + tabs.Count) % tabs.Count
-                : (index + 1) % tabs.Count;
-            _ = Vm.SelectShelfAsync(tabs[next].Id);
-        }
-        else if (e.Key == Key.Home || e.Key == Key.End)
-        {
-            e.Handled = true;
-            var target = e.Key == Key.Home ? tabs[0] : tabs[^1];
-            _ = Vm.SelectShelfAsync(target.Id);
+            int next = e.Key switch
+            {
+                Key.Left => (index - 1 + tabs.Count) % tabs.Count,
+                Key.Right => (index + 1) % tabs.Count,
+                Key.Home => 0,
+                _ => tabs.Count - 1,
+            };
+            var target = tabs[next];
+            if (FindTabButton(target.Id) is not null)
+                _ = Vm.SelectShelfAsync(target.Id);
+            else
+                OpenMoreShelves(focusShelfId: target.Id, returnFocusToCurrent: true);
         }
         else if (e.Key == Key.Apps || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
         {
             e.Handled = true;
             OpenShelfMenuFromTab(e.Source as Button ?? FindTabButton(tab.Id), tab);
+        }
+    }
+
+    private void OpenMoreShelves(long? focusShelfId = null, bool returnFocusToCurrent = false)
+    {
+        if (_moreShelvesButton is null || !_moreShelvesButton.IsVisible) return;
+        _moreShelvesFocusShelfId = focusShelfId;
+        _moreShelvesReturnToCurrent = returnFocusToCurrent;
+        double windowHeight = Window.GetWindow(this)?.ActualHeight ?? SystemParameters.WorkArea.Height;
+        MoreShelfScroll.MaxHeight = Math.Max(120, Math.Min(windowHeight, SystemParameters.WorkArea.Height) - 180);
+        // 与所有浮层一致：先设 PlacementTarget，再让 IsMoreShelvesOpen 触发 IsOpen 绑定
+        MoreShelvesPopup.PlacementTarget = _moreShelvesButton;
+        Vm.ToggleMoreShelvesCommand.Execute(null);
+    }
+
+    private List<Button> GetMoreShelfButtons()
+        => Containers(MoreShelfList.ItemContainerGenerator)
+            .Select(c => FindVisualChild<Button>(c))
+            .Where(b => b is not null).Cast<Button>().ToList();
+
+    private void OnMoreShelfSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        var items = GetMoreShelfButtons();
+        if (items.Count == 0) return;
+        if (e.Key == Key.Down || e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            items[0].Focus();
+        }
+        else if (e.Key == Key.Tab)
+        {
+            e.Handled = true;
+            (Keyboard.Modifiers == ModifierKeys.Shift ? items[^1] : items[0]).Focus();
+        }
+    }
+
+    private void OnMoreShelfItemKeyDown(object sender, KeyEventArgs e)
+    {
+        var items = GetMoreShelfButtons();
+        int index = items.FindIndex(b => b.IsKeyboardFocused);
+        if (index < 0) return;
+        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End)
+        {
+            e.Handled = true;
+            int next = e.Key switch
+            {
+                Key.Home => 0,
+                Key.End => items.Count - 1,
+                Key.Down => (index + 1) % items.Count,
+                _ => (index - 1 + items.Count) % items.Count,
+            };
+            items[next].Focus();
+        }
+        else if (e.Key == Key.Tab)
+        {
+            e.Handled = true;
+            bool back = Keyboard.Modifiers == ModifierKeys.Shift;
+            if (back)
+            {
+                if (index > 0) items[index - 1].Focus();
+                else MoreShelfSearch.Focus();
+            }
+            else
+            {
+                if (index < items.Count - 1) items[index + 1].Focus();
+                else MoreShelfSearch.Focus();
+            }
+        }
+    }
+
+    private void OnMoreShelfItemRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Button { DataContext: ShelfTabVm tab })
+        {
+            e.Handled = true;
+            OpenShelfMenuFromTab(sender as FrameworkElement, tab);
         }
     }
 
@@ -208,9 +412,48 @@ public partial class ShelfView : UserControl
                 }
                 else
                 {
-                    // 关闭时复位为 ⋯ 按钮，保证下次从 ⋯ 打开时目标正确
+                    // 关闭时复位为 ⋯ 按钮，保证下次从 ⋯ 打开时目标正确；
+                    // 来源标签若随「更多」弹层一起消失，则回「更多」按钮
                     ShelfMenuPopup.PlacementTarget = ShelfMoreButton;
-                    _shelfMenuAnchor?.Focus();
+                    if (_shelfMenuAnchor is { IsLoaded: true })
+                        _shelfMenuAnchor.Focus();
+                    else
+                        _moreShelvesButton?.Focus();
+                }
+                break;
+
+            case nameof(ShelfViewModel.CurrentShelfName):
+                RenderShelfTabs();
+                break;
+
+            case nameof(ShelfViewModel.IsMoreShelvesOpen):
+                if (Vm.IsMoreShelvesOpen)
+                {
+                    RunWhenLoaded(() =>
+                    {
+                        if (_moreShelvesFocusShelfId is { } shelfId
+                            && MoreShelfList.ItemsSource is IEnumerable<ShelfTabVm> items
+                            && items.FirstOrDefault(t => t.Id == shelfId) is { } target
+                            && MoreShelfList.ItemContainerGenerator.ContainerFromItem(target) is FrameworkElement container
+                            && FindVisualChild<Button>(container) is { } itemButton)
+                        {
+                            itemButton.Focus();
+                            return;
+                        }
+                        MoreShelfSearch.Focus();
+                    });
+                }
+                else
+                {
+                    _moreShelvesFocusShelfId = null;
+                    if (!Vm.IsAnyPopupOpen)
+                    {
+                        if (_moreShelvesReturnToCurrent)
+                            RunWhenLoaded(() => FindTabButton(Vm.CurrentShelfId)?.Focus());
+                        else
+                            _moreShelvesButton?.Focus();
+                    }
+                    _moreShelvesReturnToCurrent = false;
                 }
                 break;
 
@@ -249,10 +492,13 @@ public partial class ShelfView : UserControl
             {
                 case ShelfFocusTarget.CurrentTab:
                     long? shelfId = request.Argument as long? ?? Vm.CurrentShelfId;
-                    FindTabButton(shelfId)?.Focus();
+                    if (FindTabButton(shelfId) is { } tabButton)
+                        tabButton.Focus();
+                    else
+                        _moreShelvesButton?.Focus();
                     break;
                 case ShelfFocusTarget.NewShelfButton:
-                    _newShelfButton?.Focus();
+                    NewShelfButton.Focus();
                     break;
                 case ShelfFocusTarget.SortButton:
                     SortButton.Focus();
@@ -457,7 +703,6 @@ public partial class ShelfView : UserControl
     {
         _menuAnchor = anchor;
         // 同 ShelfMenuPopup：先设 PlacementTarget，再让 IsBookMenuOpen 触发 IsOpen 绑定打开弹层
-        // 同 ShelfMenuPopup：先设 PlacementTarget，再让 IsBookMenuOpen 触发 IsOpen 绑定打开弹层
         BookMenuPopup.PlacementTarget = anchor;
         Vm.OpenBookMenuCommand.Execute(vm);
     }
@@ -590,6 +835,18 @@ public partial class ShelfView : UserControl
             x = targetPoint.X + targetSize.Width - popupSize.Width - 8;
         x = Clamp(x, 12, work.Right - popupSize.Width - 12);
         double y = Clamp(targetPoint.Y + 8, 12, work.Bottom - popupSize.Height - 12);
+        return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
+    }
+
+    private CustomPopupPlacement[] MoreShelvesPopup_PlacementCallback(Size popupSize, Size targetSize, Point targetPoint)
+    {
+        var work = SystemParameters.WorkArea;
+        double x = Clamp(targetPoint.X + targetSize.Width - popupSize.Width,
+            12, work.Right - popupSize.Width - 12);
+        double y = targetPoint.Y + targetSize.Height + 6;
+        if (y + popupSize.Height > work.Bottom - 12)
+            y = targetPoint.Y - popupSize.Height - 6;
+        y = Clamp(y, 12, work.Bottom - popupSize.Height - 12);
         return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
     }
 

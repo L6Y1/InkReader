@@ -223,30 +223,85 @@ input{font-family:inherit}
    所有颜色走主题语义令牌；浮层均位于 #app 内、绝对定位
    ============================================================ */
 
-/* ---- 切换条 ---- */
-.shelf-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 20px;min-width:0}
-.shelf-tablist{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
+/* ---- 切换条：单行定高，超出折叠进「更多」弹层 ---- */
+.shelf-tabs{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:0 0 20px;min-width:0;width:100%}
+.shelf-tablist{display:flex;flex-wrap:nowrap;gap:6px;min-width:0;flex:0 1 auto}
 .shelf-tab{
   position:relative;display:inline-flex;align-items:center;height:34px;padding:0 12px;
-  max-width:220px;min-width:0;border-radius:9px;background:transparent;color:var(--text);
+  max-width:220px;min-width:0;flex:none;border-radius:9px;background:transparent;color:var(--text);
+  border:1px solid transparent;
   font-size:13px;font-weight:500;line-height:1;white-space:nowrap;
-  transition:background .15s var(--ease),color .15s var(--ease);
+  transition:background .15s var(--ease),color .15s var(--ease),border-color .15s var(--ease);
 }
 .shelf-tab .tab-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shelf-tab:hover{background:var(--surface2);color:var(--text)}
-.shelf-tab.on{background:var(--accent-soft);color:var(--text);font-weight:600}
+.shelf-tab:hover{background:var(--surface2);border-color:var(--border);color:var(--text)}
+.shelf-tab.on{background:var(--accent-soft);border-color:var(--border);color:var(--text);font-weight:600}
 .shelf-tab.on::before{
   content:"";position:absolute;left:4px;top:10px;width:3px;height:14px;border-radius:2px;background:var(--accent);
 }
 .shelf-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.shelf-new{
-  display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 10px 0 9px;border-radius:9px;
-  color:var(--text);font-size:12.5px;line-height:1;white-space:nowrap;background:transparent;
-  transition:background .15s var(--ease),color .15s var(--ease);
+.shelf-more-btn{
+  display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 9px;flex:none;border-radius:9px;
+  color:var(--text);font-size:12.5px;line-height:1;white-space:nowrap;
+  background:transparent;border:1px solid transparent;
+  transition:background .15s var(--ease),color .15s var(--ease),border-color .15s var(--ease);
 }
-.shelf-new:hover{background:var(--accent-soft)}
+.shelf-more-btn:hover{background:var(--surface2);border-color:var(--border)}
+.shelf-more-btn[aria-expanded="true"]{background:var(--accent-soft);border-color:var(--border)}
+.shelf-more-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shelf-more-btn .more-count{
+  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;
+  border-radius:9px;background:var(--surface2);color:var(--text2);font-size:10.5px;font-variant-numeric:tabular-nums;
+}
+.shelf-more-btn svg{width:14px;height:14px;flex:none;fill:none;stroke:var(--text2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.shelf-new{
+  position:relative;margin-left:10px;
+  display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 10px 0 9px;border-radius:9px;flex:none;
+  color:var(--text);font-size:12.5px;line-height:1;white-space:nowrap;
+  background:var(--surface);border:1px solid var(--border);
+  transition:background .15s var(--ease),color .15s var(--ease),border-color .15s var(--ease);
+}
+/* 标签组与「新建书架」之间的细竖线：把「切换」与「添加」分为两组 */
+.shelf-new::before{content:"";position:absolute;left:-8px;top:9px;width:1px;height:16px;background:var(--border)}
+.shelf-new:hover{background:var(--accent-soft);border-color:var(--accent)}
 .shelf-new:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .shelf-new svg{width:14px;height:14px;flex:none;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* 离屏测量容器：按真实文字宽度决定单行可容纳的标签数 */
+.shelf-tab-measure{position:absolute;visibility:hidden;pointer-events:none;top:-9999px;left:0;display:flex;gap:6px;white-space:nowrap}
+
+/* ---- 「更多书架」弹层 ---- */
+.shelf-more-pop{
+  position:absolute;z-index:46;width:232px;padding:6px;
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow2);
+  max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;
+  animation:ctxIn .12s var(--ease);
+}
+.sm-title{font-size:11px;color:var(--text2);padding:3px 8px 6px;letter-spacing:.3px}
+.sm-search{position:relative;margin:0 4px 6px}
+.sm-search svg{
+  position:absolute;left:8px;top:50%;transform:translateY(-50%);width:13px;height:13px;
+  fill:none;stroke:var(--text2);stroke-width:1.8;stroke-linecap:round;pointer-events:none;
+}
+.sm-search input{
+  width:100%;height:30px;padding:0 8px 0 27px;border-radius:7px;border:1px solid var(--border);
+  background:var(--field);color:var(--text);font-size:12px;outline:none;
+}
+.sm-search input:focus{border-color:var(--accent)}
+.sm-list{max-height:280px;overflow-y:auto;overscroll-behavior:contain}
+.sm-item{
+  position:relative;display:flex;align-items:center;width:100%;height:34px;padding:0 8px 0 14px;border-radius:6px;
+  text-align:left;font-size:12.5px;color:var(--text);background:transparent;white-space:nowrap;
+  transition:background .15s var(--ease),color .15s var(--ease);
+}
+.sm-item::before{
+  content:"";position:absolute;left:4px;top:10px;width:3px;height:14px;border-radius:2px;
+  background:var(--accent);opacity:0;
+}
+.sm-item:hover,.sm-item:focus{background:var(--surface2);color:var(--text)}
+.sm-item.on{background:var(--accent-soft);font-weight:600}
+.sm-item.on::before{opacity:1}
+.sm-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.sm-empty{padding:18px 8px;text-align:center;font-size:12px;color:var(--text2)}
 
 /* ---- 标题行：书架名 + 可见数量 + 管理按钮；右侧排序触发 ---- */
 .shelf-more{
@@ -315,7 +370,8 @@ input{font-family:inherit}
 }
 @keyframes ctxIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 .ctx-menu.shelf-menu{min-width:176px}
-.ctx-menu.sub-menu{width:196px;min-width:196px}
+/* 二级菜单阴影轻一档，与父菜单拉开层级 */
+.ctx-menu.sub-menu{width:196px;min-width:196px;box-shadow:var(--shadow1)}
 .ctx-item{
   display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 10px;border-radius:6px;
   text-align:left;font-size:12.5px;color:var(--text);background:transparent;white-space:nowrap;
@@ -328,14 +384,15 @@ input{font-family:inherit}
 .ctx-item.has-sub[aria-expanded="true"]{background:var(--accent-soft);color:var(--text)}
 .ctx-ico{width:16px;height:16px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--accent)}
 .ctx-item.danger .ctx-ico{color:var(--danger)}
-.ctx-ico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ctx-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .ctx-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ctx-arrow{width:14px;height:14px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--accent)}
-.ctx-arrow svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ctx-arrow{width:12px;height:12px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--text2)}
+.ctx-arrow svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ctx-check{width:16px;height:16px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--accent);visibility:hidden}
 .ctx-check svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .ctx-item[aria-checked="true"] .ctx-check{visibility:visible}
-.ctx-sep{height:1px;background:var(--border);margin:4px 6px}
+/* 分隔线与菜单文字左缘对齐，危险项前留白稍宽 */
+.ctx-sep{height:1px;background:var(--border);margin:6px 10px}
 
 /* ---- 新建 / 重命名书架对话框（复用确认遮罩与卡片） ---- */
 /* 用 .confirm-card.shelf-dialog-card 压过后文 .confirm-card 的基础宽度 / 标题间距（同为 1 类选择器时后者会赢） */
@@ -1079,10 +1136,15 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
     </header>
 
     <main class="shelf-body" id="shelfBody">
-      <!-- 书架切换条：tablist 漫游焦点（全部书籍 → 自定义书架）；＋ 新建书架紧随其后单独进入 Tab 序列 -->
+      <!-- 书架切换条：单行定高；tablist 漫游焦点；超出容量折叠进「更多」；＋ 新建书架常驻 -->
       <div class="shelf-tabs" id="shelfTabs">
         <div class="shelf-tablist" id="shelfTabList" role="tablist" aria-label="书架"></div>
+        <button type="button" class="shelf-more-btn focusable" id="moreShelvesBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreShelvesPop" title="更多书架" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>
+          <span>更多</span><span class="more-count" id="moreShelvesCount"></span>
+        </button>
         <button type="button" class="shelf-new focusable" id="newShelfBtn" title="新建书架" aria-label="新建书架"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>新建书架</span></button>
+        <div class="shelf-tab-measure" id="shelfTabMeasure" aria-hidden="true"></div>
       </div>
 
       <!-- 继续阅读：仅当前书架有 0 < 进度 < 100 且未搜索时显示（由 JS 动态渲染） -->
@@ -1815,6 +1877,16 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
   <div class="ctx-menu book-menu" id="bookMenu" role="menu" aria-label="书籍操作" hidden></div>
   <div class="ctx-menu sub-menu" id="bookSubMenu" role="menu" aria-label="书架归属" hidden></div>
 
+  <!-- 「更多书架」弹层：书架多时提供全部书架的搜索与切换 -->
+  <div class="shelf-more-pop" id="moreShelvesPop" role="dialog" aria-label="全部书架" hidden>
+    <div class="sm-title" id="moreShelvesTitle">全部书架</div>
+    <div class="sm-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input type="text" id="moreShelvesSearch" placeholder="搜索书架…" aria-label="搜索书架" autocomplete="off">
+    </div>
+    <div class="sm-list" id="moreShelvesList" role="listbox" aria-label="书架列表"></div>
+  </div>
+
   <!-- 新建 / 重命名书架命名对话框 -->
   <div class="confirm-mask" id="shelfDialog" role="dialog" aria-modal="true" aria-labelledby="shelfDialogTitle" aria-describedby="shelfDialogDesc" inert aria-hidden="true">
     <div class="confirm-card shelf-dialog-card">
@@ -1982,6 +2054,8 @@ let continueBookId = null;
 let lastReaderBookId = null;
 let shelfMenuState = null;
 let bookMenuState = null;
+let moreShelfState = null;
+let moreShelfQuery = '';
 let dialogState = null;
 let sortFieldFocusId = null;
 let suppressBookClickUntil = 0;
@@ -1998,15 +2072,23 @@ function getSortState(){
   return SHELF_SORT[shelfCurrent];
 }
 function cssEsc(v){ return window.CSS && CSS.escape ? CSS.escape(String(v)) : String(v).replace(/["\\]/g, '\\$&'); }
-function tabEl(id){ return $('shelfTabs').querySelector(`.shelf-tab[data-shelf-id="${cssEsc(id)}"]`); }
+function tabEl(id){ return $('shelfTabList').querySelector(`.shelf-tab[data-shelf-id="${cssEsc(id)}"]`); }
 function cardEl(id){ return $('bookGrid').querySelector(`.book-card[data-book-id="${cssEsc(id)}"]`); }
-function focusTab(id){ const el = tabEl(id); if(el) el.focus({preventScroll:true}); }
+function focusTab(id){
+  const t = tabEl(id);
+  if(t){ t.focus({preventScroll:true}); return; }
+  const more = $('moreShelvesBtn');
+  if(!more.hidden && id !== SHELF_ALL){ more.focus({preventScroll:true}); return; }
+  const all = tabEl(SHELF_ALL);
+  if(all) all.focus({preventScroll:true});
+}
+function hiddenShelfIds(){
+  const shown = new Set(Array.from($('shelfTabList').querySelectorAll('.shelf-tab')).map(e=>e.dataset.shelfId));
+  return SHELVES.filter(s=>!shown.has(s.id)).map(s=>s.id);
+}
 /* 目标书架标签的焦点回退闭包（重命名 / 删除确认取消用；标签被删时回当前/全部） */
 function targetTabFocus(shelfId){
-  return ()=>{
-    const t = tabEl(shelfId) || tabEl(shelfCurrent) || tabEl(SHELF_ALL);
-    if(t) t.focus({preventScroll:true});
-  };
+  return ()=>focusTab(shelfId);
 }
 function focusBookCard(id){ const el = cardEl(id); if(el){ el.focus({preventScroll:true}); return true; } return false; }
 function getVisibleBookIndex(id){
@@ -2076,17 +2158,103 @@ function tabHtml(id, name, custom){
 }
 function renderTabs(){
   const host = $('shelfTabList');
+  const measure = $('shelfTabMeasure');
   const active = document.activeElement;
-  const inside = !!(active && host.contains(active));
-  let restoreSel = null;
-  if(inside && active.dataset && active.dataset.shelfId) restoreSel = `.shelf-tab[data-shelf-id="${cssEsc(active.dataset.shelfId)}"]`;
-  let html = tabHtml(SHELF_ALL, '全部书籍', false);
-  SHELVES.forEach(s=>{ html += tabHtml(s.id, s.name, true); });
-  host.innerHTML = html;
-  if(inside && restoreSel){
-    const el = host.querySelector(restoreSel);
-    if(el && el.focus) el.focus({preventScroll:true});
+  const wasInList = !!(active && host.contains(active));
+  const wasMoreBtn = active === $('moreShelvesBtn');
+  const restoreId = wasInList && active.dataset ? active.dataset.shelfId : null;
+
+  const labels = [{id:SHELF_ALL, name:'全部书籍'}, ...SHELVES.map(s=>({id:s.id, name:s.name}))];
+  measure.innerHTML = labels.map(l=>tabHtml(l.id, l.name, l.id !== SHELF_ALL)).join('');
+  const widths = Array.from(measure.children).map(el=>el.offsetWidth);
+  measure.innerHTML = '';
+
+  const bar = $('shelfTabs'), newBtn = $('newShelfBtn'), moreBtn = $('moreShelvesBtn');
+  const gap = 6;
+  const totalW = widths.reduce((a,w)=>a+w,0) + gap*Math.max(0, labels.length-1);
+  const reserve = newBtn.offsetWidth + 10 + gap;
+  let shown = labels.map((l,i)=>({...l, w:widths[i]}));
+
+  if(bar.clientWidth > 0 && totalW + reserve > bar.clientWidth){
+    /* 预留「更多」按钮宽度，按真实文字宽度贪心装前缀；至少保留「全部书籍」 */
+    const budget = bar.clientWidth - reserve - (96 + gap);
+    let used = 0, k = 0;
+    for(let i=0;i<shown.length;i++){
+      const add = shown[i].w + (k>0?gap:0);
+      if(k>0 && used+add > budget) break;
+      used += add; k++;
+    }
+    k = Math.max(1, k);
+    if(k < shown.length){
+      shown = shown.slice(0,k);
+      /* 当前选中若在折叠区，用当前标签替换最后一个可见自定义标签，保证位置感 */
+      const cur = labels.find(l=>l.id===shelfCurrent);
+      if(shelfCurrent !== SHELF_ALL && cur && k>=2 && !shown.some(l=>l.id===cur.id)) shown[k-1] = cur;
+    }
   }
+
+  host.innerHTML = shown.map(l=>tabHtml(l.id, l.name, l.id !== SHELF_ALL)).join('');
+  const hidden = hiddenShelfIds();
+  moreBtn.hidden = hidden.length === 0;
+  moreBtn.setAttribute('aria-label', `更多书架，还有 ${hidden.length} 个`);
+  $('moreShelvesCount').textContent = hidden.length;
+  if(moreShelfState) renderMoreShelvesList();
+
+  if(wasInList && restoreId){
+    const el = tabEl(restoreId);
+    if(el) el.focus({preventScroll:true});
+    else if(!moreBtn.hidden) moreBtn.focus({preventScroll:true});
+  } else if(wasMoreBtn && moreBtn.hidden){
+    newBtn.focus({preventScroll:true});
+  }
+}
+
+/* ---------- 「更多书架」弹层 ---------- */
+function moreItemHtml(id){
+  const s = shelfById(id);
+  if(!s) return '';
+  const on = shelfCurrent === id;
+  return `<button type="button" role="option" class="sm-item${on?' on':''}" data-shelf-id="${esc(id)}" aria-selected="${on}"${on?' aria-current="true"':''} title="${esc(s.name)}"><span class="ctx-label">${esc(s.name)}</span></button>`;
+}
+function renderMoreShelvesList(){
+  const q = moreShelfQuery.trim().toLowerCase();
+  const all = SHELVES.map(s=>s.id);
+  const ids = all.filter(id=>{
+    const s = shelfById(id);
+    return s && (!q || s.name.toLowerCase().includes(q));
+  });
+  const list = $('moreShelvesList');
+  list.innerHTML = ids.length
+    ? ids.map(moreItemHtml).join('')
+    : `<div class="sm-empty">${q ? '没有匹配的书架' : '还没有自定义书架'}</div>`;
+  $('moreShelvesTitle').textContent = q ? `全部书架 · 命中 ${ids.length} / ${all.length}` : `全部书架（${all.length}）`;
+}
+function openMoreShelves(opts={}){
+  if($('moreShelvesBtn').hidden) return;
+  closeSortPop(false); closeShelfMenu(false); closeBookMenu(false);
+  moreShelfState = {returnFocus: opts.returnFocus || (()=>$('moreShelvesBtn').focus({preventScroll:true}))};
+  moreShelfQuery = '';
+  $('moreShelvesSearch').value = '';
+  renderMoreShelvesList();
+  const pop = $('moreShelvesPop');
+  pop.hidden = false;
+  $('moreShelvesBtn').setAttribute('aria-expanded','true');
+  placeBelow(pop, $('moreShelvesBtn'), 'right');
+  syncOverlayLayer();
+  if(opts.focusShelfId){
+    const el = pop.querySelector(`.sm-item[data-shelf-id="${cssEsc(opts.focusShelfId)}"]`);
+    if(el){ el.focus({preventScroll:true}); return; }
+  }
+  $('moreShelvesSearch').focus({preventScroll:true});
+}
+function closeMoreShelves(restoreFocus){
+  const st = moreShelfState;
+  moreShelfState = null;
+  const pop = $('moreShelvesPop');
+  if(!pop.hidden) pop.hidden = true;
+  $('moreShelvesBtn').setAttribute('aria-expanded','false');
+  syncOverlayLayer();
+  if(restoreFocus && st && st.returnFocus) st.returnFocus();
 }
 function switchShelf(id){
   if(id === shelfCurrent) return;
@@ -2158,7 +2326,7 @@ function makeBookCard(b){
 
 function syncOverlayLayer(){
   const scrim = $('overlayScrim');
-  const anyOpen = !$('sortPop').hidden || !$('shelfMenu').hidden || !$('bookMenu').hidden || !$('bookSubMenu').hidden;
+  const anyOpen = !$('sortPop').hidden || !$('shelfMenu').hidden || !$('bookMenu').hidden || !$('bookSubMenu').hidden || !$('moreShelvesPop').hidden;
   if(scrim) scrim.hidden = !anyOpen;
   $('sortBtn').setAttribute('aria-expanded', String(!$('sortPop').hidden));
   const more = $('shelfMoreBtn');
@@ -2213,7 +2381,7 @@ function closeSortPop(restoreFocus){
   if(restoreFocus) $('sortBtn').focus({preventScroll:true});
 }
 function openSortPop(){
-  closeShelfMenu(false); closeBookMenu(false);
+  closeShelfMenu(false); closeBookMenu(false); closeMoreShelves(false);
   const st = getSortState();
   const pop = $('sortPop');
   pop.querySelectorAll('.sp-item').forEach(el=>{
@@ -2289,9 +2457,10 @@ function closeAllOverlays(){
   closeSortPop(false);
   closeShelfMenu(false);
   closeBookMenu(false);
+  closeMoreShelves(false);
 }
 function activeOverlayOpen(){
-  return !$('sortPop').hidden || !!shelfMenuState || !!bookMenuState || $('confirmMask').classList.contains('on') || !!dialogState;
+  return !$('sortPop').hidden || !!shelfMenuState || !!bookMenuState || !!moreShelfState || $('confirmMask').classList.contains('on') || !!dialogState;
 }
 
 /* ---------- 书架管理菜单（重命名 / 删除） ---------- */
@@ -2308,7 +2477,7 @@ function closeShelfMenu(restoreFocus){
 function openShelfMenu(shelfId, opts={}){
   const s = shelfById(shelfId);
   if(!s) return;
-  closeSortPop(false); closeBookMenu(false); closeShelfMenu(false);
+  closeSortPop(false); closeBookMenu(false); closeShelfMenu(false); closeMoreShelves(false);
   const rf = opts.returnFocus || (()=>{
     const more = $('shelfMoreBtn');
     if(more && !more.hidden){ more.focus({preventScroll:true}); return; }
@@ -2350,7 +2519,7 @@ function closeBookMenu(restoreFocus){
 function openBookMenu(bookId, opts={}){
   const b = bookById(bookId);
   if(!b) return;
-  closeSortPop(false); closeShelfMenu(false); closeBookMenu(false);
+  closeSortPop(false); closeShelfMenu(false); closeBookMenu(false); closeMoreShelves(false);
   const idx = getVisibleBookIndex(bookId);
   bookMenuState = {
     bookId,
@@ -2591,6 +2760,11 @@ $('shelfTabs').addEventListener('click', e=>{
     openShelfDialog({mode:'new', returnFocus: ()=>{ const b = $('newShelfBtn'); if(b) b.focus({preventScroll:true}); }});
     return;
   }
+  if(btn.id === 'moreShelvesBtn'){
+    if(moreShelfState){ closeMoreShelves(true); return; }
+    openMoreShelves();
+    return;
+  }
   if(btn.classList.contains('shelf-tab')){
     const id = btn.dataset.shelfId;
     if(id === shelfCurrent) return;  /* 点当前标签：空操作，不清搜索、不重置滚动 */
@@ -2603,6 +2777,25 @@ $('shelfTabs').addEventListener('contextmenu', e=>{
   e.preventDefault();
   if(!btn.classList.contains('custom')) return;  /* 全部书籍无管理菜单 */
   const sid = btn.dataset.shelfId;
+  openShelfMenu(sid, {from:'pointer', x:e.clientX, y:e.clientY, returnFocus: targetTabFocus(sid)});
+});
+$('moreShelvesSearch').addEventListener('input', ()=>{
+  moreShelfQuery = $('moreShelvesSearch').value;
+  renderMoreShelvesList();
+});
+$('moreShelvesPop').addEventListener('click', e=>{
+  const item = e.target.closest('.sm-item');
+  if(!item || !moreShelfState) return;
+  const id = item.dataset.shelfId;
+  closeMoreShelves(false);
+  if(id !== shelfCurrent) switchShelf(id);
+  else focusTab(id);
+});
+$('moreShelvesPop').addEventListener('contextmenu', e=>{
+  const item = e.target.closest('.sm-item');
+  if(!item) return;
+  e.preventDefault();
+  const sid = item.dataset.shelfId;
   openShelfMenu(sid, {from:'pointer', x:e.clientX, y:e.clientY, returnFocus: targetTabFocus(sid)});
 });
 $('shelfMoreBtn').addEventListener('click', e=>{
@@ -2680,6 +2873,7 @@ function dismissTopOverlay(){
   if(!$('sortPop').hidden){ closeSortPop(true); return true; }
   if(shelfMenuState){ closeShelfMenu(true); return true; }
   if(bookMenuState){ closeBookMenu(true); return true; }
+  if(moreShelfState){ closeMoreShelves(true); return true; }
   return false;
 }
 $('overlayScrim').addEventListener('click', e=>{ e.preventDefault(); dismissTopOverlay(); });
@@ -2694,6 +2888,7 @@ document.addEventListener('mousedown', e=>{
   if(t.closest('#overlayScrim')) return;
   if(!$('sortPop').hidden && !t.closest('#sortPop') && !t.closest('#sortBtn')) closeSortPop(false);
   if(!$('shelfMenu').hidden && !t.closest('#shelfMenu') && !t.closest('#shelfMoreBtn')) closeShelfMenu(false);
+  if(moreShelfState && !t.closest('#moreShelvesPop') && !t.closest('#moreShelvesBtn')) closeMoreShelves(false);
   if(bookMenuState && !t.closest('#bookMenu') && !t.closest('#bookSubMenu')){
     const card = t.closest('.book-card');
     if(card) suppressBookClickUntil = performance.now() + 220;
@@ -2705,8 +2900,9 @@ $('shelfBody').addEventListener('scroll', ()=>{
   if(!$('sortPop').hidden) closeSortPop(false);
   if(!$('shelfMenu').hidden) closeShelfMenu(false);
   if(bookMenuState) closeBookMenu(false);
+  if(moreShelfState) closeMoreShelves(false);
 }, {passive:true});
-window.addEventListener('resize', ()=>{ if(!S.reader) closeAllOverlays(); });
+window.addEventListener('resize', ()=>{ if(!S.reader){ closeAllOverlays(); renderTabs(); } });
 
 /* ---------- 书架键盘：Esc 层次 / 排序弹层 / 菜单 / 标签 / 焦点圈定 ---------- */
 function menuItems(menu){ return Array.from(menu.querySelectorAll('.ctx-item')); }
@@ -2746,6 +2942,35 @@ function handleShelfKeydown(e){
       return;
     }
     if(e.key === 'Enter' && document.activeElement === $('shelfNameInput')){ e.preventDefault(); submitShelfDialog(); }
+    return;
+  }
+  /* 2.5 「更多书架」弹层 */
+  if(moreShelfState){
+    const pop = $('moreShelvesPop');
+    const active = document.activeElement;
+    const items = ()=>Array.from(pop.querySelectorAll('.sm-item'));
+    if(e.key === 'Escape' || e.key === 'Tab'){ e.preventDefault(); closeMoreShelves(true); return; }
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End'){
+      e.preventDefault();
+      const list = items();
+      if(!list.length) return;
+      let i = list.indexOf(active);
+      if(i < 0) i = e.key === 'ArrowUp' || e.key === 'End' ? list.length - 1 : 0;
+      else if(e.key === 'ArrowDown') i = (i + 1) % list.length;
+      else if(e.key === 'ArrowUp') i = (i - 1 + list.length) % list.length;
+      else if(e.key === 'Home') i = 0;
+      else i = list.length - 1;
+      list[i].focus({preventScroll:true});
+      return;
+    }
+    if((e.key === 'Enter' || e.key === ' ') && active && active.classList.contains('sm-item')){
+      e.preventDefault();
+      const id = active.dataset.shelfId;
+      closeMoreShelves(false);
+      if(id !== shelfCurrent) switchShelf(id);
+      else focusTab(id);
+      return;
+    }
     return;
   }
   /* 3. 排序弹层 */
@@ -2858,16 +3083,22 @@ function handleShelfKeydown(e){
       return;
     }
     if(e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End'){
-      const tabs = Array.from($('shelfTabList').querySelectorAll('.shelf-tab'));
-      let i = tabs.indexOf(ae);
+      const ids = [SHELF_ALL, ...SHELVES.map(s=>s.id)];
+      let i = ids.indexOf(ae.dataset.shelfId);
       if(i < 0) return;
-      if(e.key === 'ArrowLeft') i = (i - 1 + tabs.length) % tabs.length;
-      else if(e.key === 'ArrowRight') i = (i + 1) % tabs.length;
+      if(e.key === 'ArrowLeft') i = (i - 1 + ids.length) % ids.length;
+      else if(e.key === 'ArrowRight') i = (i + 1) % ids.length;
       else if(e.key === 'Home') i = 0;
-      else i = tabs.length - 1;
+      else i = ids.length - 1;
       e.preventDefault();
-      const nextId = tabs[i].dataset.shelfId;
-      if(nextId === shelfCurrent){ tabs[i].focus({preventScroll:true}); return; }  /* 移到当前标签：空操作 */
+      const nextId = ids[i];
+      const target = tabEl(nextId);
+      if(!target){
+        /* 目标已折叠：打开「更多」弹层并落焦到该项，保持 tablist 全量可达 */
+        openMoreShelves({focusShelfId:nextId, returnFocus:()=>focusTab(shelfCurrent)});
+        return;
+      }
+      if(nextId === shelfCurrent){ target.focus({preventScroll:true}); return; }  /* 移到当前标签：空操作 */
       switchShelf(nextId);  /* 移动即切换，切换后焦点留在新标签 */
       return;
     }

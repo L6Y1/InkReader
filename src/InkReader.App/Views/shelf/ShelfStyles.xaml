@@ -19,9 +19,11 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd" CornerRadius="9" Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent" BorderThickness="1"
                             TextElement.FontWeight="{TemplateBinding FontWeight}"
                             TextElement.Foreground="{TemplateBinding Foreground}">
                         <Grid>
+                            <!-- Border 的 Padding=12 已把内容区右移，故 -8 对应标签左缘 x=4 -->
                             <Rectangle x:Name="Bar" Width="3" Height="14" RadiusX="1.5" RadiusY="1.5"
                                        Fill="{DynamicResource Ink.Accent}" HorizontalAlignment="Left"
                                        VerticalAlignment="Center" Margin="-8,0,0,0" Visibility="Collapsed"/>
@@ -32,9 +34,11 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
                         </Trigger>
                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
                             <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
                         </DataTrigger>
                     </ControlTemplate.Triggers>
@@ -49,18 +53,22 @@
         </Style.Triggers>
     </Style>
 
-    <!-- 「＋ 新建书架」文字操作（不是主按钮） -->
+    <!-- 「＋ 新建书架」文字操作（不是主按钮）：常驻单行最右，轻描边与标签组区分 -->
     <Style x:Key="ShelfActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
         <Setter Property="Height" Value="34"/>
         <Setter Property="Padding" Value="9,0,10,0"/>
         <Setter Property="FontSize" Value="12.5"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
-        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd" CornerRadius="9" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter VerticalAlignment="Center"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
@@ -68,6 +76,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Opacity" Value="0.75"/>
@@ -76,6 +85,52 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- 「⋯ 更多 (N)」：仅折叠区非空时显示 -->
+    <Style x:Key="ShelfMoreButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Padding" Value="9,0"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="9" Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent" BorderThickness="1"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMoreShelvesOpen}" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 更多计数胶囊 -->
+    <Style x:Key="ShelfMoreCountBorder" TargetType="Border">
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="MinWidth" Value="18"/>
+        <Setter Property="CornerRadius" Value="9"/>
+        <Setter Property="Padding" Value="5,0"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
     </Style>
 
     <!-- 排序触发按钮：打开时保持激活态 -->
@@ -120,6 +175,27 @@
         <Setter Property="CornerRadius" Value="10"/>
         <Setter Property="Padding" Value="8"/>
         <Setter Property="Effect" Value="{DynamicResource Ink.Shadow2}"/>
+    </Style>
+
+    <!-- 二级菜单阴影轻一档，与父菜单拉开层级 -->
+    <Style x:Key="ShelfSubmenuBorder" TargetType="Border" BasedOn="{StaticResource ShelfPopoverBorder}">
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="4"/>
+        <Setter Property="Effect" Value="{DynamicResource Ink.Shadow1}"/>
+    </Style>
+
+    <!-- 「更多」弹层内的单行搜索框外框 -->
+    <Style x:Key="ShelfSearchInputBorder" TargetType="Border">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="CornerRadius" Value="7"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Field}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 排序字段行（Tag 绑定 IsSelected） -->
@@ -213,13 +289,17 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
                             <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
                         </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- 危险菜单项：悬停 Ink.DangerSoft 底上保持 Ink.Danger 字 -->
+    <!-- 危险菜单项：悬停 / 键盘聚焦 Ink.DangerSoft 底上保持 Ink.Danger 字 -->
     <Style x:Key="ShelfMenuDangerButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
         <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
         <Setter Property="Template">
@@ -235,10 +315,52 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.DangerSoft}"/>
                             <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
                         </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.DangerSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- 「更多」弹层项：DataContext 是 ShelfTabVm，当前书架用软底 + 竖条 + 字重标识 -->
+    <Style x:Key="ShelfMoreItemButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
+        <Setter Property="Padding" Value="14,0,8,0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="6" Background="{TemplateBinding Background}"
+                            Padding="{TemplateBinding Padding}">
+                        <Grid>
+                            <Rectangle x:Name="Bar" Width="3" Height="14" RadiusX="1.5" RadiusY="1.5"
+                                       Fill="{DynamicResource Ink.Accent}" HorizontalAlignment="Left"
+                                       VerticalAlignment="Center" Margin="-10,0,0,0" Visibility="Collapsed"/>
+                            <ContentPresenter VerticalAlignment="Center"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 命名对话框输入框外框（聚焦 Accent，错误 Danger） -->
