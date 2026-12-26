@@ -15,6 +15,8 @@ public enum ShelfFocusTarget
     BookCardOrNeighbor,
     SearchBox,
     ImportEmptyButton,
+    BookBatchCopyButton,
+    BookBatchDeleteButton,
 }
 
 /// <summary>焦点回退请求；<see cref="Argument"/> 按目标携带书架 id 或卡片定位信息。</summary>
@@ -37,6 +39,10 @@ public sealed partial class ShelfTabVm : ObservableObject
     /// <summary>「更多」弹层批量删除模式下的勾选态（仅视图状态）。</summary>
     [ObservableProperty]
     private bool _isBatchSelected;
+
+    /// <summary>批量复制目标书架弹层中的勾选态（仅视图状态）。</summary>
+    [ObservableProperty]
+    private bool _isCopyTargetSelected;
 
     public string AutomationName => IsSelected ? $"{Name}，已选中" : Name;
 

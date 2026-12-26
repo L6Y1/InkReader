@@ -53,6 +53,7 @@ public partial class ShelfView : UserControl
         MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfItemKeyDown));
         MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelvesPopupKeyDown));
         ShelfNameDialogCard.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnDialogKeyDown));
+        InitBookBatch();
     }
 
     private ShelfViewModel Vm => (ShelfViewModel)DataContext;
@@ -513,6 +514,14 @@ public partial class ShelfView : UserControl
     {
         switch (e.PropertyName)
         {
+            case nameof(ShelfViewModel.IsBookBatchMode):
+                SyncBookBatchLayout();
+                break;
+
+            case nameof(ShelfViewModel.IsCopyTargetOpen):
+                SyncCopyTargetPopup();
+                break;
+
             case nameof(ShelfViewModel.IsSortPopupOpen):
                 if (Vm.IsSortPopupOpen)
                 {
@@ -641,6 +650,14 @@ public partial class ShelfView : UserControl
                     break;
                 case ShelfFocusTarget.ImportEmptyButton:
                     ImportEmptyButton.Focus();
+                    break;
+                case ShelfFocusTarget.BookBatchCopyButton:
+                    if (Vm.IsBookBatchMode) BookBatchCopy.Focus();
+                    else FindTabButton(Vm.CurrentShelfId)?.Focus();
+                    break;
+                case ShelfFocusTarget.BookBatchDeleteButton:
+                    if (Vm.IsBookBatchMode) BookBatchDelete.Focus();
+                    else FindTabButton(Vm.CurrentShelfId)?.Focus();
                     break;
                 case ShelfFocusTarget.BookCardOrNeighbor:
                     FocusBookOrNeighbor(request.Argument as ShelfBookFocusHint);
@@ -814,6 +831,8 @@ public partial class ShelfView : UserControl
             && card.DataContext is ShelfItemVm vm)
         {
             e.Handled = true;
+            // 多选态禁用单本右键菜单，避免与批量勾选的作用范围混淆
+            if (Vm.IsBookBatchMode) return;
             // 点击位置取卡片坐标系，菜单左上角将直接对齐该位置
             OpenBookMenu(card, vm, e.GetPosition(card));
         }
@@ -821,6 +840,12 @@ public partial class ShelfView : UserControl
 
     private void OnBookCardKeyDown(object sender, KeyEventArgs e)
     {
+        if (Vm.IsBookBatchMode && (e.Key == Key.Apps
+                                   || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Apps && !(e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) return;
         if (FindVisualAncestor<Button>(e.OriginalSource as DependencyObject) is { } card
             && card.DataContext is ShelfItemVm vm)
@@ -916,6 +941,7 @@ public partial class ShelfView : UserControl
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (HandleBookBatchPreviewKeyDown(e)) return;
         if (e.Key != Key.Escape) return;
         if (Vm.IsShelfNameDialogOpen)
         {
@@ -1031,6 +1057,28 @@ public partial class ShelfView : UserControl
         double x = targetPoint.X + targetSize.Width - popupSize.Width;
         double y = targetPoint.Y + targetSize.Height + gap;
         return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
+    }
+
+    /// <summary>
+    /// 「复制到书架」弹层：右边缘对齐按钮、下方 6px 展开；底部空间不足时翻到按钮上方。
+    /// 只使用回调给出的 targetPoint / targetSize 相对偏移，不借用其它弹层的 PlacementTarget。
+    /// </summary>
+    private CustomPopupPlacement[] CopyTargetPopup_PlacementCallback(Size popupSize, Size targetSize, Point targetPoint)
+    {
+        var target = CopyTargetPopup.PlacementTarget as FrameworkElement ?? BookBatchCopy;
+        var dpi = VisualTreeHelper.GetDpi(target);
+        double gap = 6 * dpi.DpiScaleY;
+        // PlacePoint 是相对 PlacementTarget 左上角的设备像素偏移，targetPoint 为 (0,0)；
+        // 右边缘对齐按钮、下方 6px，底部空间不足时向上翻转到按钮上方。
+        var screenTopLeft = target.PointToScreen(new Point(0, 0));
+        double x = targetSize.Width - popupSize.Width;
+        double minX = 12 * dpi.DpiScaleX - screenTopLeft.X;
+        if (x < minX) x = minX;
+        double y = targetSize.Height + gap;
+        double workBottom = SystemParameters.WorkArea.Bottom * dpi.DpiScaleY - 12 * dpi.DpiScaleY;
+        if (screenTopLeft.Y + y + popupSize.Height > workBottom)
+            y = -popupSize.Height - gap;
+        return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Vertical)];
     }
 
     private CustomPopupPlacement[] BookSubmenuPopup_PlacementCallback(Size popupSize, Size targetSize, Point targetPoint)

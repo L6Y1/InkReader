@@ -96,7 +96,7 @@ public partial class ShelfViewModel : ObservableObject
     public Task? PendingBatchDeletion { get; set; }
 
     public bool IsAnyPopupOpen => IsSortPopupOpen || IsShelfMenuOpen || IsBookMenuOpen
-                                  || IsBookSubmenuOpen || IsMoreShelvesOpen;
+                                  || IsBookSubmenuOpen || IsMoreShelvesOpen || IsCopyTargetOpen;
 
     /// <summary>「更多」弹层数据源：全部自定义书架，按书名包含过滤。</summary>
     public IReadOnlyList<ShelfTabVm> MoreShelfTabs
@@ -222,6 +222,7 @@ public partial class ShelfViewModel : ObservableObject
             : CurrentShelfId is null
                 ? "书架还是空的，导入一本 TXT 开始阅读"
                 : $"「{CurrentShelfName}」里还没有书，导入一本 TXT 开始阅读";
+        SyncBookBatchSelection();
     }
 
     private void UpdateContinueCard()

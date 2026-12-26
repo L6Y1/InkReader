@@ -18,6 +18,7 @@ public partial class ShelfViewModel
     {
         CreateFromTab,
         CreateFromBook,
+        CreateFromBookBatch,
         Rename,
     }
 
@@ -110,6 +111,8 @@ public partial class ShelfViewModel
         OnPropertyChanged(nameof(MoreShelvesTitle));
         OnPropertyChanged(nameof(BatchSelectedCount));
         OnPropertyChanged(nameof(BatchDeleteText));
+        OnPropertyChanged(nameof(BookBatchRemoveText));
+        OnPropertyChanged(nameof(CopyTargetTabs));
         if (IsImportEmpty)
             EmptyText = CurrentShelfId is null
                 ? "书架还是空的，导入一本 TXT 开始阅读"
@@ -129,6 +132,7 @@ public partial class ShelfViewModel
     private async Task SelectShelfCoreAsync(long? shelfId, bool closePopups)
     {
         if (closePopups) ClosePopups();
+        IsBookBatchMode = false;
         CurrentShelfId = shelfId;
         Filter = string.Empty;
         ApplyCurrentSort();
@@ -240,6 +244,7 @@ public partial class ShelfViewModel
         IsBookMenuOpen = false;
         IsBookSubmenuOpen = false;
         IsMoreShelvesOpen = false;
+        IsCopyTargetOpen = false;
     }
 
     /// <summary>打开 / 关闭「更多书架」弹层；与其他浮层互斥。</summary>
@@ -315,6 +320,7 @@ public partial class ShelfViewModel
         {
             foreach (long id in ids)
                 await _library.DeleteShelfAsync(id);
+            IsMoreShelvesOpen = false;
             ClearBatchSelection();
             await LoadShelvesAsync();
             if (wasCurrent)
@@ -416,6 +422,9 @@ public partial class ShelfViewModel
                 RaiseFocus(ShelfFocusTarget.BookCardOrNeighbor,
                     new ShelfBookFocusHint(_nameDialogBookId, _nameDialogBookIndex));
                 break;
+            case ShelfNameDialogMode.CreateFromBookBatch:
+                RaiseFocus(ShelfFocusTarget.BookBatchCopyButton);
+                break;
             default:
                 RaiseFocus(ShelfFocusTarget.NewShelfButton);
                 break;
@@ -461,7 +470,18 @@ public partial class ShelfViewModel
         OnPropertyChanged(nameof(IsShelfNameDialogOpen));
         await LoadShelvesAsync();
 
-        if (_nameDialogMode == ShelfNameDialogMode.CreateFromBook && _menuBook is { } book)
+        if (_nameDialogMode == ShelfNameDialogMode.CreateFromBookBatch)
+        {
+            var ids = _selectedBookIds.ToList();
+            int firstIndex = FirstSelectedIndex();
+            foreach (long bookId in ids)
+                await _library.AddBookToShelfAsync(shelf.Id, bookId);
+            IsBookBatchMode = false;
+            await RefreshAsync();
+            _messenger.Send(new Messages.Toast($"已新建书架「{shelf.Name}」并加入 {ids.Count} 本书"));
+            RaiseFocus(ShelfFocusTarget.BookCardOrNeighbor, new ShelfBookFocusHint(ids[0], firstIndex));
+        }
+        else if (_nameDialogMode == ShelfNameDialogMode.CreateFromBook && _menuBook is { } book)
         {
             await _library.AddBookToShelfAsync(shelf.Id, book.Book.Id);
             await RefreshAsync();

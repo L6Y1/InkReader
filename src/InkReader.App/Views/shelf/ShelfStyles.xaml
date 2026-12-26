@@ -394,4 +394,66 @@
             </DataTrigger>
         </Style.Triggers>
     </Style>
+
+    <!-- 长按书籍启动多选：卡片左上角勾选框 -->
+    <Style x:Key="ShelfBatchCheckBorder" TargetType="Border">
+        <Setter Property="Width" Value="18"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsBatchSelected}" Value="True">
+                <!-- 浅色描边把勾选框与朱砂 / 赭石等暖色封面分开 -->
+                <Setter Property="Background" Value="{DynamicResource Ink.Accent}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Surface}"/>
+                <Setter Property="BorderThickness" Value="2"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 书籍多选底部操作栏按钮 -->
+    <Style x:Key="ShelfBookBatchBarButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="FontSize" Value="12"/>
+    </Style>
+
+    <Style x:Key="ShelfBookBatchBarPrimary" TargetType="Button" BasedOn="{StaticResource ShelfBookBatchBarButton}">
+        <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
+    <Style x:Key="ShelfBookBatchBarDanger" TargetType="Button" BasedOn="{StaticResource ShelfBookBatchBarButton}">
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Ink.DangerSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Ink.DangerSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 批量复制目标书架行：DataContext 是 ShelfTabVm，以 IsCopyTargetSelected 表示勾选 -->
+    <Style x:Key="ShelfCopyTargetItemButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
+        <Setter Property="Padding" Value="14,0,8,0"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsCopyTargetSelected}" Value="True">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 复制目标弹层末尾「＋ 新建书架…」 -->
+    <Style x:Key="ShelfCopyTargetNewButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
+        <Setter Property="Padding" Value="14,0,8,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
 </ResourceDictionary>

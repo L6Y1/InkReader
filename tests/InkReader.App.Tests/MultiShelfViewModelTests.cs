@@ -357,4 +357,89 @@ public sealed class MultiShelfViewModelTests : IDisposable
         Assert.False(shelf.IsMoreShelvesBatchMode);
         Assert.Contains("已删除 2 个书架", _host.Toasts);
     }
+
+    [Fact]
+    public async Task BookBatch_CopyToMultipleTargets_IsIdempotent_AndAutoExits()
+    {
+        var (idA, idB, _) = await SeedThreeAsync();
+        var shelf = CreateShelf();
+        await shelf.RefreshAsync();
+        var night = await _host.Library.CreateShelfAsync("夜读");
+        var old = await _host.Library.CreateShelfAsync("旧梦");
+        await _host.Library.AddBookToShelfAsync(night.Id, idA); // 已存在，应幂等跳过
+        await shelf.RefreshAsync();
+
+        Assert.False(shelf.CanRemoveSelectedBooks); // 「全部书籍」下禁用移出
+        var bookAVm = shelf.Books.Single(b => b.Book.Id == idA);
+        var bookBVm = shelf.Books.Single(b => b.Book.Id == idB);
+        shelf.EnterBookBatchModeCommand.Execute(bookAVm);
+        Assert.True(shelf.IsBookBatchMode);
+        Assert.Equal(1, shelf.BookBatchSelectedCount);
+        shelf.ToggleBookBatchSelectionCommand.Execute(bookBVm);
+        Assert.Equal(2, shelf.BookBatchSelectedCount);
+        Assert.Equal("已选 2 本", shelf.BookBatchCountText);
+
+        shelf.OpenCopyTargetsCommand.Execute(null);
+        Assert.True(shelf.IsCopyTargetOpen);
+        Assert.Equal(["夜读", "旧梦"], shelf.CopyTargetTabs.Select(t => t.Name));
+        shelf.ToggleCopyTargetCommand.Execute(shelf.CopyTargetTabs[0]);
+        shelf.ToggleCopyTargetCommand.Execute(shelf.CopyTargetTabs[1]);
+        Assert.Equal("复制（2 本）", shelf.CopyTargetConfirmText);
+
+        _host.ClearToasts();
+        shelf.ConfirmCopyBooksCommand.Execute(null);
+        await shelf.PendingBookBatchCopy!;
+
+        Assert.False(shelf.IsBookBatchMode);
+        Assert.False(shelf.IsCopyTargetOpen);
+        Assert.Equal(0, shelf.BookBatchSelectedCount);
+        Assert.Contains("跳过 1 项已存在", _host.Toasts[^1]);
+        Assert.Equal(2, (await _host.Library.GetShelfIdsForBookAsync(idA)).Count);
+        Assert.Contains(old.Id, await _host.Library.GetShelfIdsForBookAsync(idB));
+        Assert.Equal(3, (await _host.Library.GetShelfAsync()).Count);
+    }
+
+    [Fact]
+    public async Task BookBatch_RemoveFromCurrentShelf_AndDeleteBooks_WithConfirm()
+    {
+        var (idA, idB, _) = await SeedThreeAsync();
+        var shelf = CreateShelf();
+        await shelf.RefreshAsync();
+        var night = await _host.Library.CreateShelfAsync("夜读");
+        await _host.Library.AddBookToShelfAsync(night.Id, idA);
+        await _host.Library.AddBookToShelfAsync(night.Id, idB);
+        await shelf.RefreshAsync();
+        await shelf.SelectShelfAsync(night.Id);
+        Assert.Equal(2, shelf.Books.Count);
+
+        shelf.EnterBookBatchModeCommand.Execute(shelf.Books[0]);
+        shelf.ToggleSelectAllVisibleBooksCommand.Execute(null);
+        Assert.Equal(2, shelf.BookBatchSelectedCount);
+        Assert.Equal("取消全选", shelf.BookBatchSelectAllText);
+        Assert.Equal("移出「夜读」", shelf.BookBatchRemoveText);
+
+        shelf.RemoveSelectedBooksCommand.Execute(null);
+        await shelf.PendingBookBatchRemoval!;
+        Assert.False(shelf.IsBookBatchMode);
+        Assert.Empty(shelf.Books);
+        Assert.Equal(3, (await _host.Library.GetShelfAsync()).Count); // 书仍在书库
+
+        await shelf.SelectShelfAsync(null);
+        shelf.EnterBookBatchModeCommand.Execute(shelf.Books[0]);
+        shelf.ToggleBookBatchSelectionCommand.Execute(shelf.Books[1]);
+        int confirmsBefore = _host.Confirms.Count;
+        shelf.DeleteSelectedBooksCommand.Execute(null);
+        Assert.Equal(confirmsBefore + 1, _host.Confirms.Count);
+        var confirm = _host.Confirms[^1];
+        Assert.Equal("从书库删除选中的 2 本书？", confirm.Title);
+        confirm.OnCancel?.Invoke();
+        Assert.True(shelf.IsBookBatchMode); // 取消确认保留多选态与勾选
+
+        shelf.DeleteSelectedBooksCommand.Execute(null);
+        _host.AcceptLastConfirm();
+        await shelf.PendingBookBatchDeletion!;
+        Assert.False(shelf.IsBookBatchMode);
+        Assert.Single(shelf.Books);
+        Assert.Contains("已从书库删除 2 本书", _host.Toasts);
+    }
 }

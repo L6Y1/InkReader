@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkReader.App.Views;
@@ -4633,6 +4634,192 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 $"入口={manageVisible}({manageText}/{manageName},可见={tabsBefore}/{shelfTabsBefore}) "
                 + $"弹层={manageOpen}({manageItemsCount}项) "
                 + $"删除={manageDeleted}(确认=\"{manageDeleteTitle}\",剩余{afterManageDelete}架)");
+        }
+
+        // ---- ⑮ 长按书籍启动多选：批量复制多目标 / 移出本书架 / 从书库删除，完成后自动退出 ----
+        {
+            // 走真实按钮入口（ButtonAutomationPeer.Invoke 会执行 Command），而不是只转发 ClickEvent
+            static void Invoke(Button button)
+                => ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(button)).Invoke();
+            // 长按手势：把 MouseButtonEventArgs 投递到 ShelfView 的真实长按处理器，保持 520ms 按住时长
+            var pressFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var pressDownMethod = typeof(ShelfView).GetMethod("OnBookCardPressDown", pressFlags)!;
+            async Task PressCardAsync(Button card)
+            {
+                var down = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                    Source = card,
+                };
+                pressDownMethod.Invoke(ShelfView, [card, down]);
+                await Task.Delay(520);
+                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+                    Source = card,
+                });
+                // 真实 Button 在长按松手时仍会发一次 Click，必须被抑制而不能反选默认勾选的书
+                card.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                await Task.Delay(120);
+            }
+            Shelf.ClosePopupsCommand.Execute(null);
+            await Task.Delay(100);
+            var copyA = await _library.CreateShelfAsync("批量目标甲");
+            var copyB = await _library.CreateShelfAsync("批量目标乙");
+            var hostC = await _library.CreateShelfAsync("归属宿主");
+            await Shelf.RefreshAsync();
+            long bookA = Shelf.Books[0].Book.Id, bookB = Shelf.Books[1].Book.Id;
+            await _library.AddBookToShelfAsync(hostC.Id, bookA);
+            await _library.AddBookToShelfAsync(hostC.Id, bookB);
+            await _library.AddBookToShelfAsync(copyA.Id, bookA); // 已存在，复制时应幂等跳过
+            await Shelf.RefreshAsync();
+            await Task.Delay(200);
+            _window.UpdateLayout();
+
+            // 长按首张书卡 520ms（真实 PreviewMouseLeftButtonDown → DispatcherTimer → Tick）
+            var firstCard = Descendants<Button>(ShelfView.BookGrid).First();
+            await PressCardAsync(firstCard);
+            bool longPressStarted = Shelf.IsBookBatchMode
+                                    && Shelf.BookBatchSelectedCount == 1
+                                    && Shelf.Books[0].IsBatchSelected
+                                    && ShelfView.BookBatchBar.Visibility == Visibility.Visible
+                                    && !Reader.IsBookOpen;
+            string longPressDetail = $"已选 {Shelf.BookBatchSelectedCount} 本(长按书选中={Shelf.Books[0].IsBatchSelected})/阅读={Reader.IsBookOpen}";
+            Snap(dir, "25r-shelf-book-batch.png");
+
+            Shelf.ToggleBookBatchSelectionCommand.Execute(Shelf.Books[1]);
+            bool multiSelected = Shelf.BookBatchSelectedCount == 2
+                                 && Shelf.Books.Count(b => b.IsBatchSelected) == 2
+                                 && Shelf.BookBatchCountText == "已选 2 本"
+                                 && !Shelf.CanRemoveSelectedBooks;
+
+            // 走真实按钮打开复制目标弹层，一次勾选 2 个目标
+            Invoke(ShelfView.BookBatchCopy);
+            await WaitUntilAsync(() => Shelf.IsCopyTargetOpen && ShelfView.CopyTargetPopup.IsOpen, 2000);
+            await Task.Delay(160);
+            var targetRows = Descendants<Button>(ShelfView.CopyTargetList)
+                .Where(b => b.DataContext is ShelfTabVm { IsAllBooks: false }).ToList();
+            Invoke(targetRows[0]);
+            Invoke(targetRows[1]);
+            await Task.Delay(100);
+            bool targetsChosen = Shelf.CopyTargetSelectedCount == 2
+                                 && Shelf.CopyTargetConfirmText == "复制（2 本）";
+            string targetDetail = $"已选 {Shelf.CopyTargetSelectedCount} 个";
+            SnapPopup(dir, "25r-shelf-copy-target.png", ShelfView.CopyTargetPopup);
+
+            // 校核复制弹层锚点：右边缘对齐「复制到书架」按钮、下方或上方 6px，且不超出工作区
+            var copyBtn = ShelfView.BookBatchCopy;
+            var copyPop = (FrameworkElement)ShelfView.CopyTargetPopup.Child;
+            var copyDpi = VisualTreeHelper.GetDpi(copyBtn);
+            var btnScreen = copyBtn.PointToScreen(new Point(0, 0));
+            DependencyObject popRoot = copyPop;
+            while (VisualTreeHelper.GetParent(popRoot) is { } parentNode) popRoot = parentNode;
+            var popScreen = ((Visual)popRoot).PointToScreen(new Point(0, 0));
+            double rightOffset = (popScreen.X + copyPop.ActualWidth * copyDpi.DpiScaleX)
+                                 - (btnScreen.X + copyBtn.ActualWidth * copyDpi.DpiScaleX);
+            double belowGap = (popScreen.Y - (btnScreen.Y + copyBtn.ActualHeight * copyDpi.DpiScaleY)) / copyDpi.DpiScaleY;
+            double aboveGap = (btnScreen.Y - (popScreen.Y + copyPop.ActualHeight * copyDpi.DpiScaleY)) / copyDpi.DpiScaleY;
+            bool copyPopupAligned = Math.Abs(rightOffset) <= 1.5 * copyDpi.DpiScaleX
+                                    && (Math.Abs(belowGap - 6) < 1.5 || Math.Abs(aboveGap - 6) < 1.5)
+                                    && popScreen.Y >= 0
+                                    && popScreen.Y + copyPop.ActualHeight * copyDpi.DpiScaleY
+                                       <= SystemParameters.WorkArea.Bottom * copyDpi.DpiScaleY;
+            string copyPopupDetail = $"右偏={rightOffset / copyDpi.DpiScaleX:F1}px,下距={belowGap:F1}/上距={aboveGap:F1} "
+                                     + $"btn=({btnScreen.X:F0},{btnScreen.Y:F0},{copyBtn.ActualWidth:F0}x{copyBtn.ActualHeight:F0}) "
+                                     + $"pop=({popScreen.X:F0},{popScreen.Y:F0},{copyPop.ActualWidth:F0}x{copyPop.ActualHeight:F0}) "
+                                     + $"dpi={copyDpi.DpiScaleX:F2} workBot={SystemParameters.WorkArea.Bottom:F0}";
+
+            Invoke(ShelfView.CopyTargetOk);
+            if (Shelf.PendingBookBatchCopy is { } pendingCopy) await pendingCopy;
+            await Task.Delay(150);
+            bool copyDone = !Shelf.IsBookBatchMode && !Shelf.IsCopyTargetOpen
+                            && Shelf.BookBatchSelectedCount == 0
+                            && (await _library.GetShelfIdsForBookAsync(bookB)).Contains(copyA.Id)
+                            && (await _library.GetShelfIdsForBookAsync(bookB)).Contains(copyB.Id)
+                            && _shell.ToastMessage.Contains("跳过 1 项已存在");
+            int booksAfterCopy = (await _library.GetShelfAsync()).Count;
+
+            // 矮窗口：底部空间不足时复制弹层应翻到按钮上方 6px，右边缘仍与按钮对齐
+            double originalWindowHeight = _window.Height;
+            _window.Height = 700;
+            await Task.Delay(150);
+            _window.UpdateLayout();
+            var flipCard = Descendants<Button>(ShelfView.BookGrid).First();
+            await PressCardAsync(flipCard);
+            Invoke(ShelfView.BookBatchCopy);
+            await WaitUntilAsync(() => Shelf.IsCopyTargetOpen && ShelfView.CopyTargetPopup.IsOpen, 2000);
+            await Task.Delay(120);
+            var flipBtn = ShelfView.BookBatchCopy;
+            var flipPop = (FrameworkElement)ShelfView.CopyTargetPopup.Child;
+            var flipDpi = VisualTreeHelper.GetDpi(flipBtn);
+            var flipBtnScreen = flipBtn.PointToScreen(new Point(0, 0));
+            DependencyObject flipRoot = flipPop;
+            while (VisualTreeHelper.GetParent(flipRoot) is { } parentFlip) flipRoot = parentFlip;
+            var flipPopScreen = ((Visual)flipRoot).PointToScreen(new Point(0, 0));
+            double flipRight = (flipPopScreen.X + flipPop.ActualWidth * flipDpi.DpiScaleX)
+                               - (flipBtnScreen.X + flipBtn.ActualWidth * flipDpi.DpiScaleX);
+            double flipBelow = (flipPopScreen.Y - (flipBtnScreen.Y + flipBtn.ActualHeight * flipDpi.DpiScaleY)) / flipDpi.DpiScaleY;
+            double flipAbove = (flipBtnScreen.Y - (flipPopScreen.Y + flipPop.ActualHeight * flipDpi.DpiScaleY)) / flipDpi.DpiScaleY;
+            bool flipAligned = Math.Abs(flipRight) <= 1.5 * flipDpi.DpiScaleX
+                               && (Math.Abs(flipBelow - 6) < 1.5 || Math.Abs(flipAbove - 6) < 1.5)
+                               && flipPopScreen.Y >= 0
+                               && flipPopScreen.Y + flipPop.ActualHeight * flipDpi.DpiScaleY
+                                  <= SystemParameters.WorkArea.Bottom * flipDpi.DpiScaleY;
+            SnapPopup(dir, "25r-shelf-copy-target-flip.png", ShelfView.CopyTargetPopup);
+            Shelf.ExitBookBatchModeCommand.Execute(null);
+            _window.Height = originalWindowHeight;
+            await Task.Delay(150);
+            _window.UpdateLayout();
+
+            // 切到归属宿主书架，长按多选后「移出本书架」
+            await Shelf.SelectShelfAsync(hostC.Id);
+            await Task.Delay(200);
+            _window.UpdateLayout();
+            var hostCard = Descendants<Button>(ShelfView.BookGrid).First();
+            await PressCardAsync(hostCard);
+            Shelf.ToggleSelectAllVisibleBooksCommand.Execute(null);
+            bool removeReady = Shelf.IsBookBatchMode && Shelf.BookBatchSelectedCount == 2
+                               && Shelf.BookBatchRemoveText == "移出「归属宿主」"
+                               && ShelfView.BookBatchRemove.IsEnabled;
+            Invoke(ShelfView.BookBatchRemove);
+            if (Shelf.PendingBookBatchRemoval is { } pendingRemove) await pendingRemove;
+            await Task.Delay(150);
+            bool removeDone = !Shelf.IsBookBatchMode && Shelf.Books.Count == 0
+                              && (await _library.GetShelfAsync()).Count == booksAfterCopy;
+
+            // 回到全部书籍，长按多选后「从书库删除…」，取消确认保留多选态，再确认删除
+            await Shelf.SelectShelfAsync(null);
+            await Task.Delay(200);
+            _window.UpdateLayout();
+            var deleteCard = Descendants<Button>(ShelfView.BookGrid).First();
+            await PressCardAsync(deleteCard);
+            Shelf.ToggleBookBatchSelectionCommand.Execute(Shelf.Books[1]);
+            Invoke(ShelfView.BookBatchDelete);
+            await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
+            string batchDeleteTitle = _shell.ConfirmTitle;
+            _shell.ConfirmCancelCommand.Execute(null);
+            await Task.Delay(100);
+            bool cancelKeepsMode = Shelf.IsBookBatchMode && Shelf.BookBatchSelectedCount == 2;
+            Invoke(ShelfView.BookBatchDelete);
+            await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
+            _shell.ConfirmOkCommand.Execute(null);
+            if (Shelf.PendingBookBatchDeletion is { } pendingBookBatchDelete) await pendingBookBatchDelete;
+            await Task.Delay(150);
+            bool deleteDone = batchDeleteTitle == "从书库删除选中的 2 本书？"
+                              && cancelKeepsMode && !Shelf.IsBookBatchMode
+                              && (await _library.GetShelfAsync()).Count == booksAfterCopy - 2
+                              && _shell.ToastMessage.Contains("已从书库删除 2 本书");
+
+            foreach (var s in new[] { copyA, copyB, hostC })
+                await _library.DeleteShelfAsync(s.Id);
+            await Shelf.RefreshAsync();
+            Add("⑮ 长按启动书籍多选与批量复制移出删除",
+                longPressStarted && multiSelected && targetsChosen && copyPopupAligned && flipAligned && copyDone
+                && removeReady && removeDone && deleteDone,
+                $"长按={longPressStarted}({longPressDetail}) "
+                + $"多选={multiSelected} 目标={targetsChosen}({targetDetail},定位={copyPopupAligned}:{copyPopupDetail}) "
+                + $"矮窗={flipAligned}(右偏={flipRight / flipDpi.DpiScaleX:F1}px,下距={flipBelow:F1}/上距={flipAbove:F1},窗高={originalWindowHeight:F0}) "
+                + $"复制={copyDone} 移出={removeReady && removeDone} 删除={deleteDone}(确认=\"{batchDeleteTitle}\",取消保留={cancelKeepsMode})");
         }
 
         File.WriteAllLines(Path.Combine(dir, "diag-shelf.txt"), lines);
