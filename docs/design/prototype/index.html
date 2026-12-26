@@ -191,7 +191,51 @@ input{font-family:inherit}
   display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
   gap:28px 24px;max-width:1180px;
 }
-.book-card{cursor:pointer;border-radius:var(--r-m)}
+.book-card{cursor:pointer;border-radius:var(--r-m);position:relative;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.book-card .check{
+  position:absolute;left:6px;top:6px;z-index:2;width:18px;height:18px;border-radius:5px;
+  border:1px solid var(--border);background:var(--surface);color:var(--surface);
+  display:none;align-items:center;justify-content:center;
+}
+.book-card .check svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.book-card.pressing .cover{transform:scale(.98);box-shadow:0 0 0 2px var(--accent-soft)}
+.book-card.pressing .check{display:inline-flex}
+.book-card.pressing .check::after{
+  content:"";position:absolute;inset:-3px;border-radius:7px;border:2px solid var(--accent);
+  animation:pressRing .45s linear forwards;
+}
+@keyframes pressRing{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+body.batch-books .book-card{cursor:default}
+body.batch-books .book-card .check{display:inline-flex}
+body.batch-books .book-card:hover .cover{transform:none}
+body.batch-books .book-card.selected .cover{box-shadow:0 0 0 2px var(--accent)}
+body.batch-books .book-card.selected .check{background:var(--accent);border-color:var(--accent)}
+body.batch-books .book-card.selected .check svg{opacity:1}
+body.batch-books #shelfBody{padding-bottom:76px}
+/* 长按多选底部操作栏 */
+.book-batch-bar{
+  position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:48;
+  display:flex;align-items:center;gap:6px;max-width:calc(100% - 32px);
+  padding:8px 10px;border-radius:11px;background:var(--surface);
+  border:1px solid var(--border);box-shadow:var(--shadow2);
+  animation:ctxIn .12s var(--ease);
+}
+.book-batch-bar[hidden]{display:none}
+.bb-count{font-size:12.5px;font-weight:600;white-space:nowrap;padding:0 4px}
+.bb-btn{height:30px;padding:0 10px;border-radius:7px;font-size:12px;white-space:nowrap;color:var(--text);background:transparent}
+.bb-btn:hover:not(:disabled){background:var(--surface2)}
+.bb-btn:disabled{opacity:.45;cursor:not-allowed}
+.bb-btn.danger{color:var(--danger)}
+.bb-btn.danger:hover:not(:disabled){background:var(--danger-soft)}
+.bb-btn.primary{color:var(--accent);background:var(--accent-soft);font-weight:600}
+.bb-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bb-sep{width:1px;height:18px;background:var(--border);flex:none}
+/* 批量复制目标书架弹层：复用「全部书架」弹层骨架 */
+.copy-pop{width:252px}
+.copy-pop .sm-head{padding:4px 8px 6px}
+.copy-pop .sm-title{font-size:12px;font-weight:600;color:var(--text)}
+.copy-pop .sm-batch-bar{gap:4px;padding:6px 4px 2px 6px}
+.cp-new-item{border-top:1px solid var(--border);margin-top:4px;color:var(--accent)}
 .book-card .cover{
   position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;
   box-shadow:var(--shadow1);transition:all .2s var(--ease);
@@ -1885,6 +1929,29 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
   </div>
 
   <!-- ===== 书架 v3.7 浮层：排序弹层 / 书架管理菜单 / 书籍菜单与子菜单 / 命名对话框 ===== -->
+  <!-- 长按书籍启动多选后的底部操作栏 -->
+  <div class="book-batch-bar" id="bookBatchBar" role="toolbar" aria-label="批量管理书籍" hidden>
+    <span class="bb-count" id="bookBatchCount">已选 0 本</span>
+    <button type="button" class="bb-btn" id="bookBatchSelectAll">全选</button>
+    <span class="bb-sep" aria-hidden="true"></span>
+    <button type="button" class="bb-btn primary" id="bookBatchCopy" disabled>复制到书架…</button>
+    <button type="button" class="bb-btn" id="bookBatchRemove" disabled>移出本书架</button>
+    <button type="button" class="bb-btn danger" id="bookBatchDelete" disabled>从书库删除…</button>
+    <span class="bb-sep" aria-hidden="true"></span>
+    <button type="button" class="bb-btn" id="bookBatchCancel">取消</button>
+  </div>
+
+  <!-- 批量复制目标书架弹层：可一次勾选多个目标书架 -->
+  <div class="shelf-more-pop copy-pop" id="copyTargetPop" role="dialog" aria-label="选择目标书架" hidden>
+    <div class="sm-head"><div class="sm-title" id="copyTargetTitle">复制 0 本书到书架</div></div>
+    <div class="sm-list batch" id="copyTargetList" role="listbox" aria-label="目标书架"></div>
+    <div class="sm-batch-bar on">
+      <span class="sm-batch-count" id="copyTargetCount">已选 0 个书架</span>
+      <button type="button" class="sm-batch-btn" id="copyTargetCancel">取消</button>
+      <button type="button" class="sm-batch-btn danger" id="copyTargetOk" disabled>复制</button>
+    </div>
+  </div>
+
   <!-- 轻遮罩：排序弹层 / 书架菜单 / 书籍菜单打开时，外部第一次点击只关闭浮层 -->
   <div class="overlay-scrim" id="overlayScrim" aria-hidden="true" hidden></div>
   <div class="sort-pop" id="sortPop" role="menu" aria-label="排序方式" hidden>
@@ -2100,6 +2167,13 @@ let moreShelfState = null;
 let moreShelfQuery = '';
 let moreBatchMode = false;
 let moreBatchSelected = new Set();
+let bookBatchMode = false;
+let bookBatchSelected = new Set();
+let copyTargetState = null;
+let copyTargetSelected = new Set();
+let longPressTimer = null;
+let longPressCard = null;
+let longPressOrigin = null;
 let dialogState = null;
 let sortFieldFocusId = null;
 let suppressBookClickUntil = 0;
@@ -2356,6 +2430,7 @@ function requestBatchDeleteShelves(){
 function switchShelf(id){
   if(id === shelfCurrent) return;
   closeAllOverlays();
+  exitBookBatchMode();
   shelfCurrent = id;
   shelfQuery = '';
   $('shelfSearch').value = '';
@@ -2388,27 +2463,62 @@ function makeBookCard(b){
   el.tabIndex = 0;
   el.setAttribute('role','button');
   el.dataset.bookId = b.id;
-  el.title = '打开阅读 · 右键管理书架';
-  el.setAttribute('aria-label', `打开《${b.t}》阅读。${b.a} 著，阅读进度 ${b.p}%。右键或按 Shift+F10 管理书架`);
+  el.title = '打开阅读 · 右键管理书架 · 长按多选';
+  el.setAttribute('aria-label', `打开《${b.t}》阅读。${b.a} 著，阅读进度 ${b.p}%。右键或按 Shift+F10 管理书架；长按或按 Ctrl+M 启动多选`);
   el.innerHTML = `
       <div class="cover" style="background:linear-gradient(158deg,${c1},${c2})">
         <span class="vt">${esc(b.t)}</span><span class="author">${esc(b.a)}</span>
       </div>
+      <span class="check" aria-hidden="true">${Ico.Check}</span>
       <div class="bmeta">
         <div class="t">${esc(b.t)}</div>
         <div class="pbar"><i style="width:${b.p}%"></i></div>
         <div class="sub">${b.p}% · 最近${esc(b.when)}</div>
       </div>`;
+  /* 长按 450ms 且移动 ≤8px 启动多选；移动超出容差即取消，避免与滚动冲突 */
+  el.addEventListener('pointerdown', e=>{
+    if(e.button !== 0 || bookBatchMode || activeOverlayOpen()) return;
+    longPressOrigin = {x:e.clientX, y:e.clientY};
+    longPressCard = el;
+    el.classList.add('pressing');
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(()=>{
+      longPressTimer = null;
+      el.classList.remove('pressing');
+      enterBookBatchMode(b.id);
+      suppressBookClickUntil = performance.now() + 220;
+    }, 450);
+  });
+  el.addEventListener('pointermove', e=>{
+    if(!longPressOrigin) return;
+    if(Math.hypot(e.clientX - longPressOrigin.x, e.clientY - longPressOrigin.y) > 8) cancelLongPress();
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev, cancelLongPress));
   el.addEventListener('click', ()=>{
     if(performance.now() < suppressBookClickUntil) return;
+    if(bookBatchMode){ toggleBookBatchSelection(b.id); return; }
     openReader(b);
   });
   el.addEventListener('contextmenu', e=>{
     e.preventDefault();
+    cancelLongPress();
+    if(bookBatchMode) return;  /* 多选态禁用单本右键菜单，避免作用范围歧义 */
     if(performance.now() < suppressCtxEventUntil) return;
     openBookMenu(b.id, {from:'pointer', x:e.clientX, y:e.clientY});
   });
   el.addEventListener('keydown', e=>{
+    if((e.ctrlKey || e.metaKey) && (e.key === 'm' || e.key === 'M')){
+      e.preventDefault(); e.stopPropagation();
+      enterBookBatchMode(b.id); return;  /* 键盘 / 读屏兜底入口 */
+    }
+    if(bookBatchMode){
+      if(e.key === 'Enter' || e.key === ' '){
+        e.preventDefault(); e.stopPropagation(); toggleBookBatchSelection(b.id);
+      } else if(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')){
+        e.preventDefault(); e.stopPropagation();
+      }
+      return;
+    }
     if(e.key === 'Enter' || e.key === ' '){
       e.preventDefault(); e.stopPropagation();
       openReader(b);
@@ -2421,9 +2531,143 @@ function makeBookCard(b){
   return el;
 }
 
+/* ---------- 长按启动的书籍多选管理 ---------- */
+function cancelLongPress(){
+  clearTimeout(longPressTimer); longPressTimer = null;
+  if(longPressCard) longPressCard.classList.remove('pressing');
+  longPressCard = null; longPressOrigin = null;
+}
+function syncBookBatchCards(){
+  document.querySelectorAll('#bookGrid .book-card').forEach(el=>{
+    const id = el.dataset.bookId, b = bookById(id);
+    if(!b) return;
+    const on = bookBatchMode && bookBatchSelected.has(id);
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-selected', bookBatchMode ? String(on) : 'false');
+    el.title = bookBatchMode ? '点击勾选 / 取消勾选' : '打开阅读 · 右键管理书架 · 长按多选';
+    el.setAttribute('aria-label', `${b.t}。${b.a} 著，阅读进度 ${b.p}%。${bookBatchMode
+      ? (on ? '已选中' : '未选中') + '，按 Enter 切换勾选'
+      : '打开阅读；右键管理书架；长按或按 Ctrl+M 启动多选'}`);
+  });
+}
+function syncBookBatchBar(){
+  const n = bookBatchSelected.size;
+  const shelf = currentShelf();
+  $('bookBatchCount').textContent = `已选 ${n} 本`;
+  const rm = $('bookBatchRemove');
+  rm.textContent = shelf ? `移出「${shelf.name}」` : '移出本书架';
+  rm.disabled = !shelf || n === 0;
+  rm.title = shelf ? `将选中的 ${n} 本书移出「${shelf.name}」` : '「全部书籍」不能移出';
+  $('bookBatchCopy').disabled = n === 0;
+  $('bookBatchDelete').disabled = n === 0;
+  const visible = Array.from(document.querySelectorAll('#bookGrid .book-card')).map(c=>c.dataset.bookId);
+  const allSel = visible.length > 0 && visible.every(id=>bookBatchSelected.has(id));
+  $('bookBatchSelectAll').textContent = allSel ? '取消全选' : '全选';
+  $('bookBatchSelectAll').disabled = visible.length === 0;
+  syncBookBatchCards();
+}
+function enterBookBatchMode(bookId){
+  if(bookBatchMode) return;
+  cancelLongPress();
+  closeAllOverlays();
+  bookBatchMode = true;
+  bookBatchSelected.clear();
+  if(bookId) bookBatchSelected.add(bookId);
+  $('bookBatchBar').hidden = false;
+  document.body.classList.add('batch-books');
+  syncBookBatchBar();
+}
+function exitBookBatchMode(){
+  if(!bookBatchMode) return;
+  bookBatchMode = false;
+  bookBatchSelected.clear();
+  $('bookBatchBar').hidden = true;
+  document.body.classList.remove('batch-books');
+  closeCopyTargetPop(false);
+  syncBookBatchCards();
+}
+function toggleBookBatchSelection(id){
+  if(bookBatchSelected.has(id)) bookBatchSelected.delete(id); else bookBatchSelected.add(id);
+  syncBookBatchBar();
+}
+/* 复制：目标书架可多选；已归属的幂等跳过，不改阅读进度 / 书签 / 缓存 / 源文件 */
+function openCopyTargetPop(){
+  if(!bookBatchMode || bookBatchSelected.size === 0) return;
+  closeAllOverlays();
+  copyTargetState = {returnFocus: ()=>$('bookBatchCopy').focus({preventScroll:true})};
+  copyTargetSelected.clear();
+  renderCopyTargetList();
+  const pop = $('copyTargetPop');
+  pop.hidden = false;
+  placeBelow(pop, $('bookBatchCopy'), 'right');
+  syncOverlayLayer();
+  $('copyTargetCancel').focus({preventScroll:true});
+}
+function closeCopyTargetPop(restoreFocus){
+  const st = copyTargetState;
+  copyTargetState = null;
+  $('copyTargetPop').hidden = true;
+  syncOverlayLayer();
+  if(restoreFocus && st && st.returnFocus) st.returnFocus();
+}
+function renderCopyTargetList(){
+  const cur = currentShelf();
+  const targets = SHELVES.filter(s=>!cur || s.id !== cur.id);
+  const list = $('copyTargetList');
+  list.innerHTML = (targets.length
+    ? targets.map(s=>`<button type="button" role="option" class="sm-item${copyTargetSelected.has(s.id)?' checked':''}" data-shelf-id="${esc(s.id)}" aria-selected="${copyTargetSelected.has(s.id)}" title="${esc(s.name)}"><span class="sm-check" aria-hidden="true">${Ico.Check}</span><span class="ctx-label">${esc(s.name)}</span></button>`).join('')
+    : `<div class="sm-empty">还没有其他自定义书架</div>`)
+    + `<button type="button" class="sm-item cp-new-item" data-act="new">＋ 新建书架…</button>`;
+  $('copyTargetTitle').textContent = `复制 ${bookBatchSelected.size} 本书到书架`;
+  $('copyTargetCount').textContent = `已选 ${copyTargetSelected.size} 个书架`;
+  const ok = $('copyTargetOk');
+  ok.textContent = copyTargetSelected.size ? `复制（${bookBatchSelected.size} 本）` : '复制';
+  ok.disabled = copyTargetSelected.size === 0;
+}
+function commitCopyBooks(){
+  if(!copyTargetSelected.size) return;
+  const ids = [...bookBatchSelected];
+  const targets = SHELVES.filter(s=>copyTargetSelected.has(s.id));
+  let skipped = 0;
+  targets.forEach(s=>ids.forEach(id=>{
+    if(hasBook(s, id)) skipped++; else s.joined[id] = nextShelfTime();
+  }));
+  closeCopyTargetPop(false);
+  exitBookBatchMode();
+  renderShelf();
+  toast(`已将 ${ids.length} 本书复制到 ${targets.length} 个书架${skipped ? `（跳过 ${skipped} 项已存在）` : ''}`);
+}
+function commitRemoveBooks(){
+  const shelf = currentShelf();
+  if(!shelf || bookBatchSelected.size === 0) return;
+  const n = bookBatchSelected.size, name = shelf.name;
+  bookBatchSelected.forEach(id=>delete shelf.joined[id]);
+  exitBookBatchMode();
+  renderShelf();
+  toast(`已将 ${n} 本书移出「${name}」`);
+}
+function requestDeleteBooks(){
+  const n = bookBatchSelected.size;
+  if(!n) return;
+  const ids = [...bookBatchSelected];
+  const titles = ids.map(id=>bookById(id)?.t).filter(Boolean);
+  const summary = titles.length <= 3 ? titles.map(t=>`《${t}》`).join('、') : `《${titles[0]}》等 ${n} 本`;
+  const returnFocus = ()=>{ if($('bookBatchDelete').isConnected) $('bookBatchDelete').focus({preventScroll:true}); };
+  askConfirm(`从书库删除选中的 ${n} 本书？`,
+    `${summary}的阅读进度、书签和章节缓存会一并删除，原 TXT 文件不受影响。此操作不可恢复。`,
+    '删除', ()=>{
+      const del = new Set(ids);
+      for(let i=BOOKS.length-1;i>=0;i--) if(del.has(BOOKS[i].id)) BOOKS.splice(i,1);
+      SHELVES.forEach(s=>ids.forEach(id=>delete s.joined[id]));
+      exitBookBatchMode();
+      renderShelf();
+      toast(`已从书库删除 ${n} 本书`);
+    }, {inert:true, initialFocus:'confirmCancel', returnFocus});
+}
+
 function syncOverlayLayer(){
   const scrim = $('overlayScrim');
-  const anyOpen = !$('sortPop').hidden || !$('shelfMenu').hidden || !$('bookMenu').hidden || !$('bookSubMenu').hidden || !$('moreShelvesPop').hidden;
+  const anyOpen = !$('sortPop').hidden || !$('shelfMenu').hidden || !$('bookMenu').hidden || !$('bookSubMenu').hidden || !$('moreShelvesPop').hidden || !$('copyTargetPop').hidden;
   if(scrim) scrim.hidden = !anyOpen;
   $('sortBtn').setAttribute('aria-expanded', String(!$('sortPop').hidden));
   const more = $('shelfMoreBtn');
@@ -2464,6 +2708,7 @@ function renderShelfView(opts={}){
       : '书架还是空的，导入一本 TXT 开始阅读';
   }
   syncOverlayLayer();
+  if(bookBatchMode) syncBookBatchBar();
 }
 /* renderShelf() 同时重建切换条与当前视图；搜索结果只调用 renderShelfView()（切换条数量是书架总数） */
 function renderShelf(){ renderTabs(); renderShelfView(); }
@@ -2555,9 +2800,10 @@ function closeAllOverlays(){
   closeShelfMenu(false);
   closeBookMenu(false);
   closeMoreShelves(false);
+  closeCopyTargetPop(false);
 }
 function activeOverlayOpen(){
-  return !$('sortPop').hidden || !!shelfMenuState || !!bookMenuState || !!moreShelfState || $('confirmMask').classList.contains('on') || !!dialogState;
+  return !$('sortPop').hidden || !!shelfMenuState || !!bookMenuState || !!moreShelfState || !!copyTargetState || $('confirmMask').classList.contains('on') || !!dialogState;
 }
 
 /* ---------- 书架管理菜单（重命名 / 删除） ---------- */
@@ -2749,6 +2995,7 @@ function openShelfDialog(opts={}){
     mode,
     shelfId: mode === 'rename' ? opts.shelfId : null,
     bookId: book ? book.id : null,
+    batchBookIds: opts.batchBookIds ? [...opts.batchBookIds] : null,
     returnFocus: opts.returnFocus || null,
   };
   const dlg = $('shelfDialog');
@@ -2759,6 +3006,9 @@ function openShelfDialog(opts={}){
   $('shelfDialogOk').textContent = mode === 'rename' ? '保存' : '新建';
   const desc = $('shelfDialogDesc');
   if(mode === 'new' && book){ desc.textContent = `新建后会把《${book.t}》加入该书架。`; desc.hidden = false; }
+  else if(mode === 'new' && dialogState.batchBookIds?.length){
+    desc.textContent = `新建后会把选中的 ${dialogState.batchBookIds.length} 本书加入该书架。`; desc.hidden = false;
+  }
   else { desc.textContent = ''; desc.hidden = true; }
   dlg.classList.add('on');
   dlg.removeAttribute('inert');
@@ -2790,17 +3040,21 @@ function submitShelfDialog(){
   const id = 's' + shelfSeq;
   const shelf = {id, name, createdAt: Date.now(), joined:{}};
   const fromBook = st.bookId;
+  const batchBooks = st.batchBookIds || [];
   if(fromBook && bookById(fromBook)) shelf.joined[fromBook] = nextShelfTime();
+  batchBooks.forEach(id=>{ if(bookById(id)) shelf.joined[id] = nextShelfTime(); });
   SHELVES.push(shelf);
   SHELF_SORT[id] = {field:'recent', dir:'desc'};
   const rf = st.returnFocus;
   closeShelfDialog({restoreFocus:false});
-  if(fromBook){
-    /* 从书籍菜单新建：不切换当前书架、不清搜索；把当前书加入新书架 */
+  if(fromBook || batchBooks.length){
+    /* 从书籍菜单 / 批量复制新建：不切换当前书架、不清搜索；把选中书加入新书架 */
+    if(batchBooks.length) exitBookBatchMode();
     renderShelf();
-    const b = bookById(fromBook);
-    toast(`已新建书架「${name}」并加入《${b ? b.t : ''}》`);
-    if(rf) rf(); else focusBookCard(fromBook);
+    toast(batchBooks.length
+      ? `已新建书架「${name}」并加入 ${batchBooks.length} 本书`
+      : `已新建书架「${name}」并加入《${bookById(fromBook)?.t || ''}》`);
+    if(rf) rf(); else if(fromBook) focusBookCard(fromBook);
   } else {
     /* 从切换条新建：新书架成为当前，清空搜索，新标签获得焦点 */
     shelfCurrent = id;
@@ -2925,6 +3179,35 @@ $('shelfMoreBtn').addEventListener('click', e=>{
     targetTabFocus(shelfCurrent)();
   }});
 });
+/* 书籍多选底部操作栏与复制目标弹层 */
+$('bookBatchSelectAll').addEventListener('click', ()=>{
+  const visible = Array.from(document.querySelectorAll('#bookGrid .book-card')).map(c=>c.dataset.bookId);
+  const allSel = visible.length > 0 && visible.every(id=>bookBatchSelected.has(id));
+  visible.forEach(id=> allSel ? bookBatchSelected.delete(id) : bookBatchSelected.add(id));
+  syncBookBatchBar();
+});
+$('bookBatchCopy').addEventListener('click', openCopyTargetPop);
+$('bookBatchRemove').addEventListener('click', commitRemoveBooks);
+$('bookBatchDelete').addEventListener('click', requestDeleteBooks);
+$('bookBatchCancel').addEventListener('click', ()=>exitBookBatchMode());
+$('copyTargetList').addEventListener('click', e=>{
+  const item = e.target.closest('.sm-item');
+  if(!item || !copyTargetState) return;
+  if(item.dataset.act === 'new'){
+    closeCopyTargetPop(false);
+    openShelfDialog({mode:'new', batchBookIds:[...bookBatchSelected],
+      returnFocus: ()=>{ if(!$('bookBatchBar').hidden) $('bookBatchCopy').focus({preventScroll:true}); }});
+    return;
+  }
+  const id = item.dataset.shelfId;
+  if(copyTargetSelected.has(id)) copyTargetSelected.delete(id); else copyTargetSelected.add(id);
+  renderCopyTargetList();
+  const again = $('copyTargetList').querySelector(`.sm-item[data-shelf-id="${cssEsc(id)}"]`);
+  if(again) again.focus({preventScroll:true});
+});
+$('copyTargetOk').addEventListener('click', commitCopyBooks);
+$('copyTargetCancel').addEventListener('click', ()=>closeCopyTargetPop(true));
+
 $('sortBtn').addEventListener('click', e=>{
   e.stopPropagation();
   if(!$('sortPop').hidden){ closeSortPop(true); return; }
@@ -3006,6 +3289,7 @@ document.addEventListener('mousedown', e=>{
   if(!$('sortPop').hidden && !t.closest('#sortPop') && !t.closest('#sortBtn')) closeSortPop(false);
   if(!$('shelfMenu').hidden && !t.closest('#shelfMenu') && !t.closest('#shelfMoreBtn')) closeShelfMenu(false);
   if(moreShelfState && !t.closest('#moreShelvesPop') && !t.closest('#moreShelvesBtn')) closeMoreShelves(false);
+  if(copyTargetState && !t.closest('#copyTargetPop') && !t.closest('#bookBatchBar')) closeCopyTargetPop(false);
   if(bookMenuState && !t.closest('#bookMenu') && !t.closest('#bookSubMenu')){
     const card = t.closest('.book-card');
     if(card) suppressBookClickUntil = performance.now() + 220;
@@ -3108,6 +3392,49 @@ function handleShelfKeydown(e){
     }
     return;
   }
+  /* 2.6 批量复制目标书架弹层 */
+  if(copyTargetState){
+    const pop = $('copyTargetPop');
+    const active = document.activeElement;
+    const items = ()=>Array.from(pop.querySelectorAll('.sm-item'));
+    const focusables = ()=>[...items(), $('copyTargetCancel'), $('copyTargetOk')]
+      .filter(el => el && !el.disabled);
+    if(e.key === 'Escape'){ e.preventDefault(); closeCopyTargetPop(true); return; }
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      const f = focusables();
+      let i = f.indexOf(active);
+      i = i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + f.length) % f.length;
+      f[i].focus({preventScroll:true});
+      return;
+    }
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End'){
+      e.preventDefault();
+      const list = items();
+      if(!list.length) return;
+      let i = list.indexOf(active);
+      if(i < 0) i = e.key === 'ArrowUp' || e.key === 'End' ? list.length - 1 : 0;
+      else if(e.key === 'ArrowDown') i = (i + 1) % list.length;
+      else if(e.key === 'ArrowUp') i = (i - 1 + list.length) % list.length;
+      else if(e.key === 'Home') i = 0;
+      else i = list.length - 1;
+      list[i].focus({preventScroll:true});
+      return;
+    }
+    if((e.key === 'Enter' || e.key === ' ') && active && active.classList.contains('sm-item')){
+      e.preventDefault();
+      if(active.dataset.act === 'new'){ active.click(); return; }
+      const id = active.dataset.shelfId;
+      if(copyTargetSelected.has(id)) copyTargetSelected.delete(id); else copyTargetSelected.add(id);
+      renderCopyTargetList();
+      const again = pop.querySelector(`.sm-item[data-shelf-id="${cssEsc(id)}"]`);
+      if(again) again.focus({preventScroll:true});
+      return;
+    }
+    return;
+  }
+  /* 2.7 书籍多选态：Esc 退出 */
+  if(bookBatchMode && e.key === 'Escape'){ e.preventDefault(); exitBookBatchMode(); return; }
   /* 3. 排序弹层 */
   if(!$('sortPop').hidden){
     const pop = $('sortPop');
@@ -3244,6 +3571,7 @@ function handleShelfKeydown(e){
 function openReader(book){
   if(!book) return;
   closeAllOverlays();
+  exitBookBatchMode();
   lastReaderBookId = book.id || null;
   S.reader = true;
   $('shelf').hidden = true; $('reader').hidden = false;
