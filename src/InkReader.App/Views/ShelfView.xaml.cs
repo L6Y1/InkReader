@@ -254,6 +254,7 @@ public partial class ShelfView : UserControl
             OpenShelfMenuFromTab(button, tab, e.GetPosition(button));
         };
         button.PreviewKeyDown += (_, e) => OnTabKeyDown(e, tab);
+        RegisterDropTarget(button);
         return button;
     }
 
@@ -320,6 +321,7 @@ public partial class ShelfView : UserControl
             content.Children.Add(badge);
         }
         button.Content = content;
+        RegisterDropTarget(button, isCollapsedEntry: true);
         return button;
     }
 

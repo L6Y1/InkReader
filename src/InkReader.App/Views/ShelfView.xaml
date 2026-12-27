@@ -270,7 +270,7 @@
                             <DataTemplate>
                                 <Button Style="{StaticResource BookCardButton}"
                                         Tag="{Binding Book.Id}"
-                                        ToolTip="打开阅读 · 右键管理书架 · 长按多选">
+                                        ToolTip="打开阅读 · 右键管理书架 · 拖动加入书架 · 长按多选">
                                     <Grid>
                                         <!-- 长按多选：左上角勾选框 -->
                                         <Border Style="{StaticResource ShelfBatchCheckBorder}"
@@ -415,6 +415,8 @@
                     Visibility="{Binding IsBookBatchMode, Converter={StaticResource Bool2Vis}}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{Binding BookBatchCountText}" FontSize="12.5" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="拖动到上方书架加入所选" FontSize="11" Foreground="{DynamicResource Ink.Text2}"
                                VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button x:Name="BookBatchSelectAll" Content="{Binding BookBatchSelectAllText}"
                             Style="{StaticResource ShelfBookBatchBarButton}"

@@ -442,4 +442,40 @@ public sealed class MultiShelfViewModelTests : IDisposable
         Assert.Single(shelf.Books);
         Assert.Contains("已从书库删除 2 本书", _host.Toasts);
     }
+
+    [Fact]
+    public async Task DragDrop_SingleBookAndBatchSelection_KeepSemantics()
+    {
+        var (idA, idB, _) = await SeedThreeAsync();
+        var shelf = CreateShelf();
+        await shelf.RefreshAsync();
+        var target = await _host.Library.CreateShelfAsync("拖放目标");
+
+        // 非多选态拖动：只加入被拖那一本，幂等重复拖放给出跳过反馈
+        shelf.DropSingleBookCommand.Execute((idA, target.Id));
+        await shelf.PendingSingleBookDrop!;
+        Assert.Contains(target.Id, await _host.Library.GetShelfIdsForBookAsync(idA));
+        Assert.DoesNotContain(target.Id, await _host.Library.GetShelfIdsForBookAsync(idB));
+        Assert.Contains("已将《甲书》加入「拖放目标」", _host.Toasts[^1]);
+
+        shelf.DropSingleBookCommand.Execute((idA, target.Id));
+        await shelf.PendingSingleBookDrop!;
+        Assert.Contains("已存在，跳过", _host.Toasts[^1]);
+
+        // 多选态拖动：全部已勾选书籍一起加入目标书架，完成后自动退出并清空勾选
+        shelf.EnterBookBatchModeCommand.Execute(shelf.Books.First(b => b.Book.Id == idA));
+        shelf.ToggleBookBatchSelectionCommand.Execute(shelf.Books.First(b => b.Book.Id == idB));
+        Assert.Equal(2, shelf.BookBatchSelectedCount);
+
+        shelf.DropSelectedBooksCommand.Execute(target.Id);
+        await shelf.PendingSingleBookDrop!;
+        Assert.Contains(target.Id, await _host.Library.GetShelfIdsForBookAsync(idA));
+        Assert.Contains(target.Id, await _host.Library.GetShelfIdsForBookAsync(idB));
+        Assert.False(shelf.IsBookBatchMode);
+        Assert.Equal(0, shelf.BookBatchSelectedCount);
+        Assert.Contains("已将 2 本书加入「拖放目标」（跳过 1 项已存在）", _host.Toasts[^1]);
+
+        shelf.HintCollapsedShelfDropCommand.Execute(null);
+        Assert.Equal("折叠的书架请在「复制到书架」中选择", _host.Toasts[^1]);
+    }
 }

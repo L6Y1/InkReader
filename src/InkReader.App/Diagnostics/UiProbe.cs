@@ -4636,6 +4636,97 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 + $"删除={manageDeleted}(确认=\"{manageDeleteTitle}\",剩余{afterManageDelete}架)");
         }
 
+        // ---- ⑯ 拖动单本加入书架与长按多选分离 ----
+        {
+            var dragFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var pressDown = typeof(ShelfView).GetMethod("OnBookCardPressDown", dragFlags)!;
+            async Task LongPressAsync(Button card, int holdMs)
+            {
+                pressDown.Invoke(ShelfView, [card, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                    Source = card,
+                }]);
+                await Task.Delay(holdMs);
+                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+                    Source = card,
+                });
+                card.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                await Task.Delay(80);
+            }
+
+            Shelf.ClosePopupsCommand.Execute(null);
+            await Shelf.SelectShelfAsync(null);
+            await Shelf.RefreshAsync();
+            await Task.Delay(150);
+            _window.UpdateLayout();
+
+            long bookA = Shelf.Books[0].Book.Id, bookB = Shelf.Books[1].Book.Id;
+            var dropA = await _library.CreateShelfAsync("拖放甲");
+            var dropB = await _library.CreateShelfAsync("拖放乙");
+            await Shelf.RefreshAsync();
+            await Task.Delay(150);
+            _window.UpdateLayout();
+            Button FindDropTab(long id) => ShelfView.ShelfTabStrip.Children.OfType<Button>()
+                .First(b => Equals(b.Tag, id));
+
+            // 1. 单本拖放：仅加入被拖那本，不进入多选
+            ShelfView.DropBookOnTabForProbe(FindDropTab(dropA.Id), bookA);
+            if (Shelf.PendingSingleBookDrop is { } drop1) await drop1;
+            await Task.Delay(100);
+            bool singleDrop = (await _library.GetShelfIdsForBookAsync(bookA)).Contains(dropA.Id)
+                              && !(await _library.GetShelfIdsForBookAsync(bookB)).Contains(dropA.Id)
+                              && !Shelf.IsBookBatchMode
+                              && _shell.ToastMessage.Contains("已将《");
+
+            // 2. 连续第二次单本拖放（回归「拖后无法再拖」）
+            ShelfView.DropBookOnTabForProbe(FindDropTab(dropB.Id), bookB);
+            if (Shelf.PendingSingleBookDrop is { } drop2) await drop2;
+            await Task.Delay(100);
+            bool secondDrop = (await _library.GetShelfIdsForBookAsync(bookB)).Contains(dropB.Id)
+                              && !Shelf.IsBookBatchMode;
+
+            // 3. 长按 380ms（阈值 350ms）进入多选并默认勾选长按书
+            var pressCard = Descendants<Button>(ShelfView.BookGrid).First();
+            await LongPressAsync(pressCard, 380);
+            bool longBatch = Shelf.IsBookBatchMode && Shelf.BookBatchSelectedCount == 1
+                             && Shelf.Books[0].IsBatchSelected;
+            Shelf.ToggleBookBatchSelectionCommand.Execute(Shelf.Books[1]);
+            bool twoSelected = Shelf.BookBatchSelectedCount == 2;
+            long selectedA = Shelf.Books[0].Book.Id, selectedB = Shelf.Books[1].Book.Id;
+
+            // 4. 多选态内拖动：全部已勾选书籍一起加入目标书架，完成后自动退出多选并清空勾选
+            var dropC = await _library.CreateShelfAsync("拖放丙");
+            await Shelf.RefreshAsync();
+            await Task.Delay(150);
+            _window.UpdateLayout();
+            ShelfView.DropBookOnTabForProbe(FindDropTab(dropC.Id), selectedA, includeBatchSelection: true);
+            if (Shelf.PendingSingleBookDrop is { } drop3) await drop3;
+            await Task.Delay(100);
+            bool batchDrag = (await _library.GetShelfIdsForBookAsync(selectedA)).Contains(dropC.Id)
+                             && (await _library.GetShelfIdsForBookAsync(selectedB)).Contains(dropC.Id)
+                             && !Shelf.IsBookBatchMode && Shelf.BookBatchSelectedCount == 0
+                             && ShelfView.BookBatchBar.Visibility == Visibility.Collapsed
+                             && _shell.ToastMessage.Contains("已将 2 本书加入");
+
+            // 5. 退出多选后仍可继续拖到折叠区入口：明确降级提示
+            var moreEntry = (Button)typeof(ShelfView).GetField("_moreShelvesButton", dragFlags)!.GetValue(ShelfView)!;
+            ShelfView.DropBookOnTabForProbe(moreEntry, bookA);
+            bool collapsedHint = _shell.ToastMessage == "折叠的书架请在「复制到书架」中选择";
+
+            foreach (var s in new[] { dropA, dropB, dropC })
+                await _library.DeleteShelfAsync(s.Id);
+            await Shelf.RefreshAsync();
+            await Task.Delay(100);
+            Add("⑯ 拖放与长按多选分离（多选拖全部后退出）",
+                singleDrop && secondDrop && longBatch && twoSelected && batchDrag && collapsedHint,
+                $"单本={singleDrop} 连续={secondDrop} 长按={longBatch} 勾选={twoSelected} "
+                + $"多选拖全部并退出={batchDrag}(模式={Shelf.IsBookBatchMode},已选={Shelf.BookBatchSelectedCount}) "
+                + $"折叠提示={collapsedHint}");
+        }
+
         // ---- ⑮ 长按书籍启动多选：批量复制多目标 / 移出本书架 / 从书库删除，完成后自动退出 ----
         {
             // 走真实按钮入口（ButtonAutomationPeer.Invoke 会执行 Command），而不是只转发 ClickEvent

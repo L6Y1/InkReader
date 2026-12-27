@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:shelf="clr-namespace:InkReader.App.Views.Shelf">
     <!-- 多书架专用样式（CHG-20261224-01）：与全局隐式 MenuItem / 书签菜单完全隔离。
          颜色全部走 Ink.* 语义令牌，四套主题自动跟随。 -->
 
@@ -41,6 +42,11 @@
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
                             <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
                         </DataTrigger>
+                        <!-- 单本拖放经过时高亮目标书架 -->
+                        <Trigger Property="shelf:ShelfDropHighlight.IsActive" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -112,6 +118,11 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                        </Trigger>
+                        <!-- 单本拖放到折叠区入口时同样高亮，配合降级提示 -->
+                        <Trigger Property="shelf:ShelfDropHighlight.IsActive" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

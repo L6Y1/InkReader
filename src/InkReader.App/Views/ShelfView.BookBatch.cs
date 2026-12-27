@@ -14,7 +14,7 @@ namespace InkReader.App.Views;
 /// </summary>
 public partial class ShelfView
 {
-    private const double LongPressMs = 450;
+    private const double LongPressMs = 350;
     private const double LongPressMoveTolerance = 8;
     private const double SuppressClickMs = 220;
 
@@ -22,6 +22,7 @@ public partial class ShelfView
         new() { Interval = TimeSpan.FromMilliseconds(LongPressMs) };
     private Point _longPressOrigin;
     private ShelfItemVm? _longPressVm;
+    private Button? _pressCard;
     private DateTime _suppressBookClickUntil = DateTime.MinValue;
     private bool _suppressNextBookClick;
 
@@ -47,24 +48,30 @@ public partial class ShelfView
     private void OnBookCardPressDown(object sender, MouseButtonEventArgs e)
     {
         _suppressNextBookClick = false;
-        if (e.ChangedButton != MouseButton.Left || Vm.IsBookBatchMode || Vm.IsAnyPopupOpen) return;
+        if (e.ChangedButton != MouseButton.Left || Vm.IsAnyPopupOpen) return;
         var origin = e.OriginalSource as DependencyObject ?? e.Source as DependencyObject;
         if (FindVisualAncestor<Button>(origin) is not { } card
             || card.DataContext is not ShelfItemVm vm) return;
         _longPressOrigin = e.GetPosition(card);
         _longPressVm = vm;
+        _pressCard = card;
         _longPressTimer.Stop();
-        _longPressTimer.Start();
+        // 多选态内按住并移动同样拖单本，但不再启动长按计时
+        if (!Vm.IsBookBatchMode) _longPressTimer.Start();
     }
 
     private void OnBookCardPressMove(object sender, MouseEventArgs e)
     {
-        if (_longPressVm is null) return;
-        if (FindVisualAncestor<Button>(e.OriginalSource as DependencyObject) is not { } card) return;
-        Point now = e.GetPosition(card);
+        if (_longPressVm is null || _pressCard is null) return;
+        Point now = e.GetPosition(_pressCard);
         double dx = now.X - _longPressOrigin.X, dy = now.Y - _longPressOrigin.Y;
-        if (Math.Sqrt(dx * dx + dy * dy) > LongPressMoveTolerance)
-            CancelLongPress();
+        if (Math.Sqrt(dx * dx + dy * dy) <= LongPressMoveTolerance) return;
+        var vm = _longPressVm;
+        var card = _pressCard;
+        bool includeBatchSelection = Vm.IsBookBatchMode;
+        // 移动超容差与长按互斥：取消长按并启动拖放；多选态下拖全部已勾选书籍
+        CancelLongPress();
+        StartBookDrag(card, vm, includeBatchSelection);
     }
 
     private void OnBookCardPressUp(object sender, MouseButtonEventArgs e) => CancelLongPress();
@@ -73,6 +80,7 @@ public partial class ShelfView
     {
         _longPressTimer.Stop();
         _longPressVm = null;
+        _pressCard = null;
     }
 
     private void OnLongPressTick(object? sender, EventArgs e)
