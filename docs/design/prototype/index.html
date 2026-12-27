@@ -199,10 +199,11 @@ input{font-family:inherit}
 }
 .book-card .check svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;opacity:0}
 .book-card.pressing .cover{transform:scale(.98);box-shadow:0 0 0 2px var(--accent-soft)}
-.book-card.pressing .check{display:inline-flex}
+/* 按住反馈只显示进度环，勾选框本体留到进入多选态才出现，避免拖动起始闪现 */
+.book-card.pressing .check{display:inline-flex;background:transparent;border-color:transparent}
 .book-card.pressing .check::after{
   content:"";position:absolute;inset:-3px;border-radius:7px;border:2px solid var(--accent);
-  animation:pressRing .45s linear forwards;
+  animation:pressRing .23s linear forwards;
 }
 @keyframes pressRing{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 body.batch-books .book-card{cursor:default}
@@ -212,6 +213,18 @@ body.batch-books .book-card.selected .cover{box-shadow:0 0 0 2px var(--accent)}
 body.batch-books .book-card.selected .check{background:var(--accent);border-color:var(--accent)}
 body.batch-books .book-card.selected .check svg{opacity:1}
 body.batch-books #shelfBody{padding-bottom:76px}
+/* 长按后拖放：跟随指针的半透明代理与书架标签高亮 */
+.book-drag-ghost{
+  position:fixed;z-index:60;pointer-events:none;display:flex;align-items:center;gap:8px;
+  padding:6px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--accent);
+  box-shadow:var(--shadow2);color:var(--text);font-size:12px;white-space:nowrap;opacity:.94;
+}
+.book-drag-ghost .ghost-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.shelf-tab.drag-over,.shelf-more-btn.drag-over{
+  background:var(--accent-soft)!important;color:var(--accent)!important;
+  box-shadow:0 0 0 1.5px var(--accent);
+}
+.bb-hint{font-size:11px;color:var(--text2);white-space:nowrap;padding-left:2px}
 /* 长按多选底部操作栏 */
 .book-batch-bar{
   position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:48;
@@ -1932,6 +1945,7 @@ textarea.puri-in.mono{font-family:"Cascadia Mono",Consolas,monospace;font-size:1
   <!-- 长按书籍启动多选后的底部操作栏 -->
   <div class="book-batch-bar" id="bookBatchBar" role="toolbar" aria-label="批量管理书籍" hidden>
     <span class="bb-count" id="bookBatchCount">已选 0 本</span>
+    <span class="bb-hint">拖动单本到上方书架</span>
     <button type="button" class="bb-btn" id="bookBatchSelectAll">全选</button>
     <span class="bb-sep" aria-hidden="true"></span>
     <button type="button" class="bb-btn primary" id="bookBatchCopy" disabled>复制到书架…</button>
@@ -2171,9 +2185,16 @@ let bookBatchMode = false;
 let bookBatchSelected = new Set();
 let copyTargetState = null;
 let copyTargetSelected = new Set();
+const LONG_PRESS_MS = 350;   /* 长按进入多选；拖动靠移动判定，无需等待 */
+const PRESS_FEEDBACK_MS = 120; /* 确认按住后才显示长按反馈，避免拖动起始闪现 */
 let longPressTimer = null;
-let longPressCard = null;
-let longPressOrigin = null;
+let pressFeedbackTimer = null;
+let dragOrigin = null;       /* 按下位置，移动超 8px 即开始拖单本 */
+let dragCard = null;
+let dragBookId = null;
+let dragActive = false;      /* 已进入单本拖放跟随 */
+let dragGhostEl = null;
+let dragHoverEl = null;
 let dialogState = null;
 let sortFieldFocusId = null;
 let suppressBookClickUntil = 0;
@@ -2463,8 +2484,8 @@ function makeBookCard(b){
   el.tabIndex = 0;
   el.setAttribute('role','button');
   el.dataset.bookId = b.id;
-  el.title = '打开阅读 · 右键管理书架 · 长按多选';
-  el.setAttribute('aria-label', `打开《${b.t}》阅读。${b.a} 著，阅读进度 ${b.p}%。右键或按 Shift+F10 管理书架；长按或按 Ctrl+M 启动多选`);
+  el.title = '打开阅读 · 右键管理书架 · 拖动加入书架 · 长按多选';
+  el.setAttribute('aria-label', `打开《${b.t}》阅读。${b.a} 著，阅读进度 ${b.p}%。右键或按 Shift+F10 管理书架；拖动加入书架，长按或按 Ctrl+M 启动多选`);
   el.innerHTML = `
       <div class="cover" style="background:linear-gradient(158deg,${c1},${c2})">
         <span class="vt">${esc(b.t)}</span><span class="author">${esc(b.a)}</span>
@@ -2475,25 +2496,27 @@ function makeBookCard(b){
         <div class="pbar"><i style="width:${b.p}%"></i></div>
         <div class="sub">${b.p}% · 最近${esc(b.when)}</div>
       </div>`;
-  /* 长按 450ms 且移动 ≤8px 启动多选；移动超出容差即取消，避免与滚动冲突 */
+  /* 拖动与长按互斥：按住移动 >8px 拖单本；按住不动 350ms 进入多选并默认勾选该书 */
   el.addEventListener('pointerdown', e=>{
-    if(e.button !== 0 || bookBatchMode || activeOverlayOpen()) return;
-    longPressOrigin = {x:e.clientX, y:e.clientY};
-    longPressCard = el;
-    el.classList.add('pressing');
-    clearTimeout(longPressTimer);
+    if(e.button !== 0 || activeOverlayOpen()) return;
+    dragOrigin = {x:e.clientX, y:e.clientY};
+    dragCard = el;
+    dragBookId = b.id;
+    if(bookBatchMode) return; /* 多选态下按住并移动同样拖单本，不移动松手仍切换勾选 */
+    clearTimeout(pressFeedbackTimer); clearTimeout(longPressTimer);
+    pressFeedbackTimer = setTimeout(()=>{
+      pressFeedbackTimer = null;
+      if(!dragActive && dragCard === el) el.classList.add('pressing');
+    }, PRESS_FEEDBACK_MS);
     longPressTimer = setTimeout(()=>{
       longPressTimer = null;
+      clearTimeout(pressFeedbackTimer); pressFeedbackTimer = null;
       el.classList.remove('pressing');
+      dragOrigin = null; dragCard = null; dragBookId = null; /* 长按已转多选，本次手势不再拖放 */
       enterBookBatchMode(b.id);
       suppressBookClickUntil = performance.now() + 220;
-    }, 450);
+    }, LONG_PRESS_MS);
   });
-  el.addEventListener('pointermove', e=>{
-    if(!longPressOrigin) return;
-    if(Math.hypot(e.clientX - longPressOrigin.x, e.clientY - longPressOrigin.y) > 8) cancelLongPress();
-  });
-  ['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev, cancelLongPress));
   el.addEventListener('click', ()=>{
     if(performance.now() < suppressBookClickUntil) return;
     if(bookBatchMode){ toggleBookBatchSelection(b.id); return; }
@@ -2531,12 +2554,76 @@ function makeBookCard(b){
   return el;
 }
 
-/* ---------- 长按启动的书籍多选管理 ---------- */
+/* ---------- 拖动单本与长按多选 ---------- */
 function cancelLongPress(){
   clearTimeout(longPressTimer); longPressTimer = null;
-  if(longPressCard) longPressCard.classList.remove('pressing');
-  longPressCard = null; longPressOrigin = null;
+  clearTimeout(pressFeedbackTimer); pressFeedbackTimer = null;
+  if(dragCard) dragCard.classList.remove('pressing');
+  dragOrigin = null; dragCard = null; dragBookId = null; dragActive = false;
+  clearBookDragVisuals();
 }
+/* 拖放：拖动只作用于单本书，加入目标书架并保留原归属；不改变多选态 */
+function clearBookDragVisuals(){
+  if(dragGhostEl){ dragGhostEl.remove(); dragGhostEl = null; }
+  if(dragHoverEl){ dragHoverEl.classList.remove('drag-over'); dragHoverEl = null; }
+}
+function bookDropTargetAt(x, y){
+  const el = document.elementFromPoint(x, y);
+  if(!el) return null;
+  const tab = el.closest('.shelf-tab');
+  if(tab && tab.dataset.shelfId && tab.dataset.shelfId !== SHELF_ALL)
+    return {kind:'shelf', id:tab.dataset.shelfId, el:tab};
+  if(el.closest('#moreShelvesBtn')) return {kind:'more', el:$('moreShelvesBtn')};
+  return null;
+}
+function updateBookDragHover(x, y){
+  const hit = bookDropTargetAt(x, y);
+  const next = hit ? hit.el : null;
+  if(next === dragHoverEl) return;
+  if(dragHoverEl) dragHoverEl.classList.remove('drag-over');
+  dragHoverEl = next;
+  if(dragHoverEl) dragHoverEl.classList.add('drag-over');
+}
+function completeSingleDrag(hit){
+  const id = dragBookId;
+  cancelLongPress();
+  suppressBookClickUntil = performance.now() + 220; /* 吞掉松手 Click：不打开阅读、不反选 */
+  if(hit && hit.kind === 'shelf' && id){
+    const shelf = shelfById(hit.id), b = bookById(id);
+    if(shelf && b){
+      const skipped = hasBook(shelf, id);
+      if(!skipped) shelf.joined[id] = nextShelfTime();
+      renderShelf();
+      toast(`已将《${b.t}》加入「${shelf.name}」${skipped ? '（已存在，跳过）' : ''}`);
+    }
+  } else if(hit && hit.kind === 'more'){
+    toast('折叠的书架请在「复制到书架」中选择');
+  }
+}
+window.addEventListener('pointermove', e=>{
+  if(!dragOrigin) return;
+  const dist = Math.hypot(e.clientX - dragOrigin.x, e.clientY - dragOrigin.y);
+  if(!dragActive){
+    if(dist <= 8) return;
+    clearTimeout(longPressTimer); longPressTimer = null; /* 拖动与长按互斥 */
+    clearTimeout(pressFeedbackTimer); pressFeedbackTimer = null;
+    if(dragCard) dragCard.classList.remove('pressing');
+    dragActive = true;
+    dragGhostEl = document.createElement('div');
+    dragGhostEl.className = 'book-drag-ghost';
+    dragGhostEl.innerHTML = `<span class="ghost-dot"></span><span>拖动《${esc(bookById(dragBookId)?.t || '')}》到书架</span>`;
+    document.body.appendChild(dragGhostEl);
+  }
+  dragGhostEl.style.left = (e.clientX + 14) + 'px';
+  dragGhostEl.style.top = (e.clientY + 10) + 'px';
+  updateBookDragHover(e.clientX, e.clientY);
+});
+window.addEventListener('pointerup', e=>{
+  if(!dragOrigin) return;
+  if(dragActive) completeSingleDrag(bookDropTargetAt(e.clientX, e.clientY));
+  else cancelLongPress();
+});
+window.addEventListener('pointercancel', ()=>{ if(dragActive) completeSingleDrag(null); else cancelLongPress(); });
 function syncBookBatchCards(){
   document.querySelectorAll('#bookGrid .book-card').forEach(el=>{
     const id = el.dataset.bookId, b = bookById(id);
@@ -2579,6 +2666,7 @@ function enterBookBatchMode(bookId){
 }
 function exitBookBatchMode(){
   if(!bookBatchMode) return;
+  cancelLongPress();
   bookBatchMode = false;
   bookBatchSelected.clear();
   $('bookBatchBar').hidden = true;
