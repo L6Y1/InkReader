@@ -2,7 +2,7 @@
 
 状态：待用户验收
 
-> 进度：BUG-01/02/03/04/05、v3.7.1 视觉精修、多书架单行折叠「更多」与固定高批量删除、v3.7.2 常驻「管理书架 / 更多 (N)」入口、v3.8 长按书籍启动多选与批量复制 / 移出 / 删除，以及 v3.9 拖动单本加入书架与长按多选分离全部完成；规范、原型、WPF 实现、单测与探针同步，局部验证通过（编译 0 警告、App.Tests 343 全过、shelf 切片 0 FAIL）。请按下方场景 A–M 验收，重点复验 BUG-01/02/03/04/05、不满一排时的批量删除体验与拖动 / 长按手势。
+> 进度：BUG-01/02/03/04/05/06/07/08、v3.7.1 视觉精修、多书架单行折叠「更多」与固定高批量删除、v3.7.2 常驻「管理书架 / 更多 (N)」入口、v3.8 长按书籍启动多选与批量复制 / 移出 / 删除，以及 v3.9 拖动单本加入书架与长按多选分离全部完成；规范、原型、WPF 实现、单测与探针同步，局部验证通过（编译 0 警告、全量单测 827 个全过、shelf 切片 0 FAIL）。请按下方场景 A–M 验收，重点复验 BUG-08（中段「管理书架」批量删除确认框不被遮挡）。
 
 ## 目标
 把当前只有一个、只能按最近阅读排序的书架，扩展为可以维护多个自定义书架，并按多种字段与方向整理书籍的书架页。
@@ -485,6 +485,29 @@
 - `docs/design/ui-spec.md` §3.17 B 与 `docs/testing.md` 同步。
 
 状态：已修复（待用户复验场景 J）
+
+### BUG-08：中段点击「管理书架」批量删除时，「全部书架」弹层遮挡删除确认弹窗
+
+复现：
+1. 新建多个自定义书架，使「管理书架 / 更多」按钮位于切换条中段。
+2. 点击「管理书架」→ 点击「批量删除」→ 勾选多个书架 → 点击「删除所选」。
+
+实际：
+「全部书架」弹层未关闭，WPF `Popup` 独立顶层窗口遮挡住了居中的「删除选中的 N 个书架？」确认弹窗。
+
+期望：
+弹出确认弹窗前关闭「全部书架」弹层，确认弹窗完整可见、不被遮挡。
+
+根因：
+`ShelfViewModel.DeleteSelectedShelves()` 在发送 `Messages.Confirm` 前未调用 `ClosePopups()`，而 WPF `Popup`（`MoreShelvesPopup`）运行在独立顶层窗口句柄中，始终压在主窗口内的居中确认遮罩之上；当书架数量使「管理书架 / 更多」按钮处于窗口中段时，弹层恰好覆盖居中确认框。
+
+改动：
+- `src/InkReader.App/ViewModels/ShelfViewModel.Shelves.cs`：`DeleteSelectedShelves()` 在发送 `Messages.Confirm` 前调用 `ClosePopups()`（与 `DeleteBook`、`DeleteSelectedBooks` 一致），关闭弹层并经由 `OnIsMoreShelvesOpenChanged` 退出批量勾选态。
+- `tests/InkReader.App.Tests/MultiShelfViewModelTests.cs`：`BatchDeleteShelves_RequiresConfirm_AndKeepsBooks` 补充断言：触发 `DeleteSelectedShelvesCommand` 弹出确认框时 `IsMoreShelvesOpen` 与 `IsAnyPopupOpen` 均为 `false`。
+- `src/InkReader.App/Diagnostics/UiProbe.cs`：`shelf` 切片 ⑬ 与 ⑭ 在弹出批量删除确认框时补充断言 `!Shelf.IsMoreShelvesOpen && !ShelfView.MoreShelvesPopup.IsOpen`。
+- 验证：`bash tools/verify.sh --probe shelf` 通过（编译 0 警告、架构检查通过、全量单测 827 个全通过、`shelf` 切片 0 FAIL）。
+
+状态：已修复（待用户复验）
 
 ## 实现与自动化验证结果
 

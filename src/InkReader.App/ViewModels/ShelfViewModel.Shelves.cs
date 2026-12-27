@@ -305,6 +305,7 @@ public partial class ShelfViewModel
         string body = ids.Count == 1
             ? $"书架删除后不可恢复；其中的书籍仍会保留在「全部书籍」和其他所属书架，阅读进度与书签不变。"
             : $"这 {ids.Count} 个书架删除后不可恢复；其中的书籍仍会保留在「全部书籍」和其他所属书架，阅读进度与书签不变。";
+        ClosePopups();
         _messenger.Send(new Messages.Confirm(
             $"删除选中的 {ids.Count} 个书架？",
             body,

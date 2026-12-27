@@ -344,6 +344,8 @@ public sealed class MultiShelfViewModelTests : IDisposable
         Assert.Equal("删除所选（2）", shelf.BatchDeleteText);
 
         shelf.DeleteSelectedShelvesCommand.Execute(null);
+        Assert.False(shelf.IsMoreShelvesOpen);
+        Assert.False(shelf.IsAnyPopupOpen);
         var confirm = Assert.Single(_host.Confirms);
         Assert.Equal("删除选中的 2 个书架？", confirm.Title);
         Assert.Equal("删除书架", confirm.OkText);

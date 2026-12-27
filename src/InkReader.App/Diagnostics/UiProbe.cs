@@ -4506,13 +4506,15 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
 
             Shelf.DeleteSelectedShelvesCommand.Execute(null);
             await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
+            bool popupClosedOnConfirm = !Shelf.IsMoreShelvesOpen && !ShelfView.MoreShelvesPopup.IsOpen;
             string batchConfirmTitle = _shell.ConfirmTitle;
             _shell.ConfirmOkCommand.Execute(null);
             if (Shelf.PendingBatchDeletion is { } pendingBatch) await pendingBatch;
             await Task.Delay(150);
             int afterShelves = (await _library.ListShelvesAsync()).Count;
             int afterBooks = (await _library.GetShelfAsync()).Count;
-            bool batchDeleted = batchConfirmTitle == "删除选中的 2 个书架？"
+            bool batchDeleted = popupClosedOnConfirm
+                                && batchConfirmTitle == "删除选中的 2 个书架？"
                                 && afterShelves == beforeShelves - 2
                                 && afterBooks == beforeBooks
                                 && !Shelf.IsMoreShelvesBatchMode;
@@ -4618,6 +4620,7 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             batchItems[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Shelf.DeleteSelectedShelvesCommand.Execute(null);
             await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
+            bool managePopupClosed = !Shelf.IsMoreShelvesOpen && !ShelfView.MoreShelvesPopup.IsOpen;
             string manageDeleteTitle = _shell.ConfirmTitle;
             _shell.ConfirmOkCommand.Execute(null);
             if (Shelf.PendingBatchDeletion is { } pendingManage) await pendingManage;
@@ -4626,7 +4629,8 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             int afterManageDelete = (await _library.ListShelvesAsync()).Count;
             var afterBtn = TabButtons(ShelfView.ShelfTabStrip)
                 .FirstOrDefault(b => b.DataContext is not ShelfTabVm);
-            bool manageDeleted = manageDeleteTitle == "删除选中的 2 个书架？"
+            bool manageDeleted = managePopupClosed
+                                 && manageDeleteTitle == "删除选中的 2 个书架？"
                                  && afterManageDelete == 0
                                  && afterBtn is not null
                                  && AutomationProperties.GetName(afterBtn) == "管理书架（全部自定义书架，可批量删除）";
