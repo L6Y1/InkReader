@@ -112,8 +112,9 @@
                 </Grid>
             </Border>
 
-            <!-- 书架主体（唯一纵向滚动区）：强制不出现水平偏移，避免标题行贴边裁切 -->
-            <ScrollViewer x:Name="ShelfScrollViewer"
+            <!-- 书架主体（唯一纵向滚动区）：浮层滚动条不占布局宽度，长按进入多选时不因滚动条出现而重排闪动；
+                 强制不出现水平偏移，避免标题行贴边裁切 -->
+            <ScrollViewer x:Name="ShelfScrollViewer" Style="{StaticResource OverlayScrollViewer}"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           ScrollChanged="OnShelfScrollChanged" Focusable="False">
                 <StackPanel x:Name="ShelfBody" Margin="40,24,40,48">

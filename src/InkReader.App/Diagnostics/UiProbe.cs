@@ -4731,6 +4731,60 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 + $"折叠提示={collapsedHint}");
         }
 
+        // ---- ⑰ 长按触发滚动条从无到有时不闪动（浮层滚动条不占布局宽度） ----
+        {
+            Shelf.ClosePopupsCommand.Execute(null);
+            Shelf.ExitBookBatchModeCommand.Execute(null);
+            await Shelf.RefreshAsync();
+            await Task.Delay(150);
+            double originalH = _window.Height;
+            // 增高窗口直到无垂直滚动条，再略降 20px：使进多选（底部留白 +48）后刚好出现滚动条
+            for (int i = 0; i < 40
+                 && ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility == Visibility.Visible; i++)
+            {
+                _window.Height += 20;
+                await Task.Delay(40);
+                _window.UpdateLayout();
+            }
+            _window.Height = Math.Max(760, _window.Height - 20);
+            await Task.Delay(120);
+            _window.UpdateLayout();
+            var visBefore = ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility;
+            double vwBefore = ShelfView.ShelfScrollViewer.ViewportWidth;
+            double bodyWBefore = ShelfView.ShelfBody.ActualWidth;
+            double gridWBefore = ShelfView.BookGrid.ActualWidth;
+
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var pressDown = typeof(ShelfView).GetMethod("OnBookCardPressDown", flags)!;
+            var card = Descendants<Button>(ShelfView.BookGrid).First();
+            pressDown.Invoke(ShelfView, [card, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                Source = card,
+            }]);
+            await Task.Delay(380);
+            card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+                Source = card,
+            });
+            await Task.Delay(120);
+            var visAfter = ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility;
+            double vwAfter = ShelfView.ShelfScrollViewer.ViewportWidth;
+            double bodyWAfter = ShelfView.ShelfBody.ActualWidth;
+            double gridWAfter = ShelfView.BookGrid.ActualWidth;
+            bool scrollbarAppeared = visBefore != Visibility.Visible && visAfter == Visibility.Visible;
+            bool stable = Math.Abs(vwAfter - vwBefore) < 0.5
+                          && Math.Abs(bodyWAfter - bodyWBefore) < 0.5
+                          && Math.Abs(gridWAfter - gridWBefore) < 0.5;
+            Add("⑰ 长按触发滚动条出现不闪动", scrollbarAppeared && stable,
+                $"滚动条={visBefore}→{visAfter} 宽度={vwBefore:F0}→{vwAfter:F0}/"
+                + $"{bodyWBefore:F0}→{bodyWAfter:F0}/{gridWBefore:F0}→{gridWAfter:F0} 窗高={_window.Height:F0}");
+            Shelf.ExitBookBatchModeCommand.Execute(null);
+            _window.Height = originalH;
+            await Task.Delay(150);
+        }
+
         // ---- ⑮ 长按书籍启动多选：批量复制多目标 / 移出本书架 / 从书库删除，完成后自动退出 ----
         {
             // 走真实按钮入口（ButtonAutomationPeer.Invoke 会执行 Command），而不是只转发 ClickEvent
@@ -4772,14 +4826,26 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
             _window.UpdateLayout();
 
             // 长按首张书卡 520ms（真实 PreviewMouseLeftButtonDown → DispatcherTimer → Tick）
+            // 同时采样布局宽度：浮层滚动条出现不得改变视口 / 主体 / 书卡容器宽度（否则会重排闪动）
+            double vwBefore = ShelfView.ShelfScrollViewer.ViewportWidth;
+            double bodyWBefore = ShelfView.ShelfBody.ActualWidth;
+            double gridWBefore = ShelfView.BookGrid.ActualWidth;
             var firstCard = Descendants<Button>(ShelfView.BookGrid).First();
             await PressCardAsync(firstCard);
+            double vwAfter = ShelfView.ShelfScrollViewer.ViewportWidth;
+            double bodyWAfter = ShelfView.ShelfBody.ActualWidth;
+            double gridWAfter = ShelfView.BookGrid.ActualWidth;
+            bool noLayoutShift = Math.Abs(vwAfter - vwBefore) < 0.5
+                                 && Math.Abs(bodyWAfter - bodyWBefore) < 0.5
+                                 && Math.Abs(gridWAfter - gridWBefore) < 0.5;
             bool longPressStarted = Shelf.IsBookBatchMode
                                     && Shelf.BookBatchSelectedCount == 1
                                     && Shelf.Books[0].IsBatchSelected
                                     && ShelfView.BookBatchBar.Visibility == Visibility.Visible
                                     && !Reader.IsBookOpen;
             string longPressDetail = $"已选 {Shelf.BookBatchSelectedCount} 本(长按书选中={Shelf.Books[0].IsBatchSelected})/阅读={Reader.IsBookOpen}";
+            string layoutDetail = $"视口={vwBefore:F0}→{vwAfter:F0},主体={bodyWBefore:F0}→{bodyWAfter:F0},书卡区={gridWBefore:F0}→{gridWAfter:F0},"
+                                  + $"滚动条={ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility}";
             Snap(dir, "25r-shelf-book-batch.png");
 
             Shelf.ToggleBookBatchSelectionCommand.Execute(Shelf.Books[1]);
@@ -4909,9 +4975,10 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 await _library.DeleteShelfAsync(s.Id);
             await Shelf.RefreshAsync();
             Add("⑮ 长按启动书籍多选与批量复制移出删除",
-                longPressStarted && multiSelected && targetsChosen && copyPopupAligned && flipAligned && copyDone
+                longPressStarted && noLayoutShift && multiSelected && targetsChosen && copyPopupAligned && flipAligned && copyDone
                 && removeReady && removeDone && deleteDone,
                 $"长按={longPressStarted}({longPressDetail}) "
+                + $"无闪动={noLayoutShift}({layoutDetail}) "
                 + $"多选={multiSelected} 目标={targetsChosen}({targetDetail},定位={copyPopupAligned}:{copyPopupDetail}) "
                 + $"矮窗={flipAligned}(右偏={flipRight / flipDpi.DpiScaleX:F1}px,下距={flipBelow:F1}/上距={flipAbove:F1},窗高={originalWindowHeight:F0}) "
                 + $"复制={copyDone} 移出={removeReady && removeDone} 删除={deleteDone}(确认=\"{batchDeleteTitle}\",取消保留={cancelKeepsMode})");
