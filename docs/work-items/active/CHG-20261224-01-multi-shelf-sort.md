@@ -2,7 +2,7 @@
 
 状态：待用户验收
 
-> 进度：BUG-01/02/03/04/05/06/07/08、v3.7.1 视觉精修、多书架单行折叠「更多」与固定高批量删除、v3.7.2 常驻「管理书架 / 更多 (N)」入口、v3.8 长按书籍启动多选与批量复制 / 移出 / 删除，以及 v3.9 拖动单本加入书架与长按多选分离全部完成；规范、原型、WPF 实现、单测与探针同步，局部验证通过（编译 0 警告、全量单测 827 个全过、shelf 切片 0 FAIL）。请按下方场景 A–M 验收，重点复验 BUG-08（中段「管理书架」批量删除确认框不被遮挡）。
+> 进度：BUG-01/02/03/04/05/06/07/08/09、v3.7.1 视觉精修、多书架单行折叠「更多」与固定高批量删除、v3.7.2 常驻「管理书架 / 更多 (N)」入口、v3.8 长按书籍启动多选与批量复制 / 移出 / 删除，以及 v3.9 拖动单本加入书架与长按多选分离全部完成；局部验证通过（编译 0 警告、全量单测 827 个全过、shelf 切片 0 FAIL）。请按下方场景 A–M 验收，重点复验 BUG-09（失焦 / 最小化 / 移动 / 缩放窗口时自动关闭弹层）。
 
 ## 目标
 把当前只有一个、只能按最近阅读排序的书架，扩展为可以维护多个自定义书架，并按多种字段与方向整理书籍的书架页。
@@ -506,6 +506,25 @@
 - `tests/InkReader.App.Tests/MultiShelfViewModelTests.cs`：`BatchDeleteShelves_RequiresConfirm_AndKeepsBooks` 补充断言：触发 `DeleteSelectedShelvesCommand` 弹出确认框时 `IsMoreShelvesOpen` 与 `IsAnyPopupOpen` 均为 `false`。
 - `src/InkReader.App/Diagnostics/UiProbe.cs`：`shelf` 切片 ⑬ 与 ⑭ 在弹出批量删除确认框时补充断言 `!Shelf.IsMoreShelvesOpen && !ShelfView.MoreShelvesPopup.IsOpen`。
 - 验证：`bash tools/verify.sh --probe shelf` 通过（编译 0 警告、架构检查通过、全量单测 827 个全通过、`shelf` 切片 0 FAIL）。
+
+状态：已修复（待用户复验）
+
+### BUG-09：书架弹层在切到其他程序时仍置顶显示，拖动或缩放窗口时不跟随
+
+复现：
+1. 在书架页打开「管理书架 / 更多」、排序弹层或右键菜单。
+2. 切换到其他程序、最小化窗口，或拖动 / 缩放主窗口。
+
+实际：
+WPF `Popup` 为独立顶层置顶 HWND 且设了 `StaysOpen="True"`，切换应用后弹层仍浮在其他程序上方，拖动或缩放主窗口时弹层滞留在原屏幕位置。
+
+期望：
+主窗口失焦、最小化/状态变化、移动或缩放时，自动关闭当前打开的书架浮层。
+
+改动：
+- `src/InkReader.App/Views/ShelfView.xaml.cs`：在 `OnLoaded` / `OnUnloaded` 中订阅并解绑宿主 `Window` 的 `Deactivated`、`LocationChanged`、`StateChanged`、`SizeChanged` 事件；任意事件触发且 `IsAnyPopupOpen` 为 `true` 时执行 `ClosePopupsCommand`。
+- `src/InkReader.App/Diagnostics/UiProbe.cs`：`shelf` 切片新增 `⑩c` 断言：不手动关闭弹层，直接恢复窗口位置与尺寸后验证 `IsMoreShelvesOpen` 与 `MoreShelvesPopup.IsOpen` 均为 `false`。
+- 验证：`tools/verify.sh --probe shelf` 通过（编译 0 警告、架构检查通过、827 个单测全通过、`shelf` 切片 0 FAIL）。
 
 状态：已修复（待用户复验）
 

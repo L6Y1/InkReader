@@ -4470,10 +4470,12 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                             + $"弹层底={popBottom:0} 工作区底={workBottom:0}";
             }
             Add("⑩b 窗口位置变化后更多弹层仍锚定按钮下方", movedBelow, movedInfo);
-            Shelf.ClosePopupsCommand.Execute(null);
             _window.Left = origLeft; _window.Top = origTop;
             _window.Width = origWidth; _window.Height = origHeight;
             await Task.Delay(200);
+            bool closedOnWindowMove = !Shelf.IsMoreShelvesOpen && !ShelfView.MoreShelvesPopup.IsOpen;
+            Add("⑩c 移动或缩放窗口时自动关闭更多弹层", closedOnWindowMove,
+                $"IsMoreShelvesOpen={Shelf.IsMoreShelvesOpen} Popup.IsOpen={ShelfView.MoreShelvesPopup.IsOpen}");
         }
 
         // ---- ⑬ 固定高度 + 内部滚动条 + 批量删除书架 ----

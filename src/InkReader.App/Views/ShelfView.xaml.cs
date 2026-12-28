@@ -22,6 +22,7 @@ public partial class ShelfView : UserControl
     private bool _moreShelvesReturnToCurrent;
     private FrameworkElement? _menuAnchor;
     private FrameworkElement? _shelfMenuAnchor;
+    private Window? _hostWindow;
     private bool _hooked;
     /// <summary>右键菜单定位快照：鼠标与 PlacementTarget 的屏幕坐标（设备像素），及 DPI 缩放。</summary>
     private readonly record struct RightClickPlacement(
@@ -66,6 +67,14 @@ public partial class ShelfView : UserControl
         vm.PropertyChanged += OnVmPropertyChanged;
         vm.ShelfTabs.CollectionChanged += OnShelfTabsChanged;
         ShelfTabBar.SizeChanged += OnShelfTabBarSizeChanged;
+        _hostWindow = Window.GetWindow(this);
+        if (_hostWindow is not null)
+        {
+            _hostWindow.Deactivated += OnHostWindowDismissTrigger;
+            _hostWindow.LocationChanged += OnHostWindowDismissTrigger;
+            _hostWindow.StateChanged += OnHostWindowDismissTrigger;
+            _hostWindow.SizeChanged += OnHostWindowSizeChanged;
+        }
         RenderShelfTabs();
         SortButton.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnSortTriggerKeyDown));
     }
@@ -78,6 +87,24 @@ public partial class ShelfView : UserControl
         vm.PropertyChanged -= OnVmPropertyChanged;
         vm.ShelfTabs.CollectionChanged -= OnShelfTabsChanged;
         ShelfTabBar.SizeChanged -= OnShelfTabBarSizeChanged;
+        if (_hostWindow is not null)
+        {
+            _hostWindow.Deactivated -= OnHostWindowDismissTrigger;
+            _hostWindow.LocationChanged -= OnHostWindowDismissTrigger;
+            _hostWindow.StateChanged -= OnHostWindowDismissTrigger;
+            _hostWindow.SizeChanged -= OnHostWindowSizeChanged;
+            _hostWindow = null;
+        }
+    }
+
+    private void OnHostWindowDismissTrigger(object? sender, EventArgs e) => ClosePopupsIfOpen();
+
+    private void OnHostWindowSizeChanged(object sender, SizeChangedEventArgs e) => ClosePopupsIfOpen();
+
+    private void ClosePopupsIfOpen()
+    {
+        if (DataContext is ShelfViewModel { IsAnyPopupOpen: true } vm)
+            vm.ClosePopupsCommand.Execute(null);
     }
 
     /// <summary>走查探针：用固定的一组书替换书架网格的内容，并写入分区头的数量。</summary>
