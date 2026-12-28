@@ -25,8 +25,9 @@
 ```bash
 dotnet build InkReader.slnx -c Debug -warnaserror   # 构建（警告视为错误）
 dotnet run --project src/InkReader.App              # 运行
-bash tools/verify.sh --smart                        # 内环验证：按改动自动路由探针切片
-bash tools/verify.sh                                # 完整验证：构建 → 静态门禁 → 全量单测 → 全量探针
+tools\verify.bat --smart                            # 内环验证（PowerShell/CMD）：自动路由探针切片
+tools\verify.bat                                    # 完整验证（PowerShell/CMD）：四关全量门禁
+# Bash 环境也可直接调用：bash tools/verify.sh --smart  /  bash tools/verify.sh
 ```
 
 ## 生成安装包

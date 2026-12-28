@@ -154,7 +154,7 @@ route_smart() {
       tests/*)
         continue
         ;;
-      Directory.Build.props|InkReader.slnx|*.csproj|tools/verify.sh|installer/*|\
+      Directory.Build.props|InkReader.slnx|*.csproj|tools/verify.sh|tools/verify.bat|installer/*|\
       src/InkReader.App/Diagnostics/*|src/InkReader.App/Themes/*|src/InkReader.App/Converters/*|\
       src/InkReader.App/App.xaml*|src/InkReader.App/MainWindow.xaml*|\
       src/InkReader.App/Controls/PageView.cs|src/InkReader.App/Text/*|\
@@ -302,6 +302,44 @@ fi
 # Tracked Markdown must not contain dead references to removed legacy docs.
 if grep -rnE 'ui-spec\.md|conventions\.md|testing\.md|decisions\.md|known-issues\.md|product\.md|release\.md|prototype/index\.html|work-items/' README.md CHANGELOG.md AGENTS.md docs/; then
   echo "ARCH FAIL: dead reference to deleted legacy doc found in Markdown"
+  arch_fail=1
+fi
+# Uncommitted changes on 'main' are forbidden.
+cur_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+if [ "$cur_branch" = "main" ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+  echo "ARCH FAIL: uncommitted changes on 'main' are forbidden; run 'git checkout -b work/<name>' first"
+  arch_fail=1
+fi
+# Strict Markdown whitelist (prevents inventing extra docs or misnaming .task.md).
+while IFS= read -r md_file; do
+  case "$md_file" in
+    ./AGENTS.md|./CHANGELOG.md|./README.md|./docs/architecture.md|./docs/ui-system.md) ;;
+    *)
+      echo "ARCH FAIL: unauthorized Markdown file '$md_file' (allowed: AGENTS.md, CHANGELOG.md, README.md, docs/ui-system.md, docs/architecture.md, plus untracked .task.md)"
+      arch_fail=1
+      ;;
+  esac
+done < <(find . -name '*.md' -not -path './.git/*' -not -path './.workbuddy/*' -not -path '*/bin/*' -not -path '*/obj/*' -not -path './artifacts/*' -not -path './.task.md')
+# Document line-count ceilings (relaxed headroom for normal growth, blocks doc bloat).
+agents_lines=$(wc -l < AGENTS.md)
+arch_lines=$(wc -l < docs/architecture.md)
+ui_lines=$(wc -l < docs/ui-system.md)
+echo "Doc lines: AGENTS.md=${agents_lines}/160, architecture.md=${arch_lines}/300, ui-system.md=${ui_lines}/600"
+if [ "$agents_lines" -gt 160 ]; then
+  echo "ARCH FAIL: AGENTS.md has $agents_lines lines (limit 160)"
+  arch_fail=1
+fi
+if [ "$arch_lines" -gt 300 ]; then
+  echo "ARCH FAIL: docs/architecture.md has $arch_lines lines (limit 300)"
+  arch_fail=1
+fi
+if [ "$ui_lines" -gt 600 ]; then
+  echo "ARCH FAIL: docs/ui-system.md has $ui_lines lines (limit 600)"
+  arch_fail=1
+fi
+# CHANGELOG.md bullets must describe user-facing capabilities only (no code/metrics/keys).
+if grep -nE '^[[:space:]]*-[[:space:]]' CHANGELOG.md | grep -E '`|\.(cs|xaml|slnx|csproj|sh|bat)\b|ViewModel\b|[0-9]+[[:space:]]*(px|ms|DIP)\b|\b(reader|toc|replace|tts|secret)\.[a-zA-Z0-9_]+'; then
+  echo "ARCH FAIL: CHANGELOG.md bullet entries must describe user-facing capabilities only (no backticks, file/class names, px/ms metrics, or setting keys)"
   arch_fail=1
 fi
 if [ "$arch_fail" -ne 0 ]; then exit 1; fi
