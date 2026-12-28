@@ -28,6 +28,9 @@ tools/**/obj/
 # ===== WorkBuddy 会话/记忆数据（本地工作产物）=====
 .workbuddy/
 
+# ===== 本地临时任务施工单（跨对话续接，不入库）=====
+.task.md
+
 # ===== 系统与编辑器 =====
 Thumbs.db
 Desktop.ini

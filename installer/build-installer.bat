@@ -1,11 +1,22 @@
 @echo off
 REM =============================================================
-REM  墨阅 InkReader v1.0 — 构建安装包
+REM  墨阅 InkReader — 构建安装包（版本号唯一真源：Directory.Build.props）
 REM  前置：安装 Inno Setup 6（https://jrsoftware.org/isdl.php）
-REM  用法：双击本文件，或  build-installer.bat
+REM  发布 SOP：
+REM    1. bash tools/verify.sh 输出 ALL GREEN 且工作树干净
+REM    2. 更新 Directory.Build.props 中的 <Version> 与 CHANGELOG.md（[Unreleased] → [vX.Y]）
+REM    3. 走 GitHub PR 合入 main，并在 main 创建 tag：git tag -a vX.Y
+REM    4. 运行 installer\build-installer.bat 生成安装包并验证安装/启动/卸载
 REM =============================================================
 setlocal
 cd /d "%~dp0.."
+
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "([xml](Get-Content 'Directory.Build.props')).Project.PropertyGroup.Version"`) do set APP_VER=%%v
+if "%APP_VER%"=="" (
+    echo [错误] 无法从 Directory.Build.props 读取版本号。
+    goto :fail
+)
+echo 目标版本：%APP_VER%
 
 echo [1/2] 发布自包含单文件...
 dotnet publish src\InkReader.App -c Release -r win-x64 --self-contained true ^
@@ -20,11 +31,11 @@ if not exist %ISCC% (
     echo [错误] 未找到 Inno Setup 6，请先安装： https://jrsoftware.org/isdl.php
     goto :fail
 )
-%ISCC% installer\setup.iss
+%ISCC% /DMyAppVersion=%APP_VER% installer\setup.iss
 if errorlevel 1 goto :fail
 
 echo.
-echo 完成：artifacts\installer\InkReader-Setup-1.0.0.exe
+echo 完成：artifacts\installer\InkReader-Setup-%APP_VER%.exe
 exit /b 0
 
 :fail
