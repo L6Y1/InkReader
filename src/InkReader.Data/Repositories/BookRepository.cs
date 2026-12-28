@@ -7,7 +7,7 @@ namespace InkReader.Data.Repositories;
 /// <summary>书架仓储：按文件路径 upsert、列表（含进度）、删除。时间统一存 Unix 毫秒。</summary>
 public sealed class BookRepository(AppDatabase db)
 {
-    private const string SelectColumns =
+    internal const string SelectColumns =
         "b.id, b.file_path, b.title, b.file_size, b.total_chars, b.encoding_name, " +
         "b.added_at, b.last_read_at, p.chapter_index, p.chapter_char_offset, p.percent, p.updated_at";
 
@@ -95,7 +95,7 @@ public sealed class BookRepository(AppDatabase db)
         return list;
     }
 
-    private static BookRecord Map(IDataRecord r)
+    internal static BookRecord Map(IDataRecord r)
     {
         ProgressSnapshot? progress = r.IsDBNull(8) ? null : new ProgressSnapshot(
             ChapterIndex: r.GetInt32(8),

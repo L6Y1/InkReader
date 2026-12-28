@@ -48,7 +48,7 @@ public partial class TocGroupVm : ObservableObject
 }
 
 /// <summary>书架卡片：2:3 渐变封面（书籍 id 哈希取色）+ 竖排书名与字数。</summary>
-public sealed class ShelfItemVm
+public sealed partial class ShelfItemVm : ObservableObject
 {
     public required string Title { get; init; }
     public required string Subtitle { get; init; }
@@ -57,6 +57,10 @@ public sealed class ShelfItemVm
     public required Brush CoverBrush { get; init; }
     public double Percent { get; init; }
     public required Data.Models.BookRecord Book { get; init; }
+
+    /// <summary>长按启动书籍多选后的勾选态（仅视图状态）。</summary>
+    [ObservableProperty]
+    private bool _isBatchSelected;
 }
 
 /// <summary>书签。GlobalOffset 为全书字符偏移，跳转直接重排定位。</summary>

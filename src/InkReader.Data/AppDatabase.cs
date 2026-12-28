@@ -86,7 +86,21 @@ public sealed class AppDatabase : IAsyncDisposable, IDisposable
                 chapters_json TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS shelf (
+                id          INTEGER PRIMARY KEY,
+                name        TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                created_at  INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS shelf_book (
+                shelf_id    INTEGER NOT NULL REFERENCES shelf(id) ON DELETE CASCADE,
+                book_id     INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+                added_at    INTEGER NOT NULL,
+                PRIMARY KEY (shelf_id, book_id)
+            );
+
             CREATE INDEX IF NOT EXISTS idx_bookmark_book ON bookmark(book_id);
+            CREATE INDEX IF NOT EXISTS idx_shelf_book_book ON shelf_book(book_id);
             """;
         cmd.ExecuteNonQuery();
     }

@@ -15,7 +15,7 @@ Usage: bash tools/verify.sh [--probe <slice[,slice...]>] [--skip-probe]
 Options:
   --probe <list>   Run selected probe slices (comma separated, repeatable).
                    Slices: reader, tapzones, chrome, bottom, running, typo, jumpback,
-                           tts, voice, select, toc, cleanup, toc-rules (or "all").
+                           tts, voice, select, toc, cleanup, toc-rules, shelf (or "all").
                    Unit tests (all projects) are always run.
   --skip-probe     Skip the UI walkthrough probe entirely (unit tests still run).
   -h, --help       Show this help.
@@ -23,7 +23,7 @@ EOF
 }
 
 # Canonical slice list and diag mapping (must stay in sync with UiProbe.AllSlices).
-ALL_SLICES=(reader tapzones chrome bottom running typo jumpback tts voice select toc cleanup toc-rules)
+ALL_SLICES=(reader tapzones chrome bottom running typo jumpback tts voice select toc cleanup toc-rules shelf)
 
 diag_files_for_slice() {
   case "$1" in
@@ -40,6 +40,7 @@ diag_files_for_slice() {
     toc)       echo "diag-toc.txt diag-contrast.txt" ;;
     cleanup)   echo "diag-cleanup.txt" ;;
     toc-rules) echo "diag-toc-rules.txt" ;;
+    shelf)     echo "diag-shelf.txt" ;;
     *)         return 1 ;;
   esac
 }

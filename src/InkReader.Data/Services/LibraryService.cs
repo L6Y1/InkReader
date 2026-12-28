@@ -21,6 +21,7 @@ public sealed class LibraryService : IAsyncDisposable
     private readonly SettingsRepository _settings;
     private readonly ChapterIndexCache _cache;
     private readonly BookmarkRepository _bookmarks;
+    private readonly ShelfRepository _shelves;
 
     private LibraryService(AppDatabase db)
     {
@@ -30,6 +31,7 @@ public sealed class LibraryService : IAsyncDisposable
         _settings = new SettingsRepository(db);
         _cache = new ChapterIndexCache(db);
         _bookmarks = new BookmarkRepository(db);
+        _shelves = new ShelfRepository(db);
     }
 
     public static LibraryService OpenDefault() => new(new AppDatabase(AppDatabase.DefaultPath()));
@@ -44,6 +46,57 @@ public sealed class LibraryService : IAsyncDisposable
 
     public async Task RemoveFromShelfAsync(long bookId, CancellationToken ct = default)
         => await _books.RemoveAsync(bookId, ct);
+
+    // ---- 自定义书架与归属 ----
+
+    public async Task<List<ShelfRecord>> ListShelvesAsync(CancellationToken ct = default)
+        => await _shelves.ListAsync(ct);
+
+    /// <summary>校验书架名；返回 null 表示合法，否则返回界面错误文案。</summary>
+    public async Task<string?> ValidateShelfNameAsync(string? name, long? excludeId = null, CancellationToken ct = default)
+        => await _shelves.ValidateNameAsync(name, excludeId, ct);
+
+    public async Task<ShelfRecord> CreateShelfAsync(string name, CancellationToken ct = default)
+        => await _shelves.CreateAsync(name, ct);
+
+    /// <summary>重命名为完全相同的名字时直接返回当前书架，不写库。</summary>
+    public async Task<ShelfRecord?> RenameShelfAsync(long shelfId, string name, CancellationToken ct = default)
+    {
+        var current = await _shelves.FindByIdAsync(shelfId, ct);
+        if (current is null) return null;
+        if (string.Equals(current.Name, name.Trim(), StringComparison.Ordinal)) return current;
+        return await _shelves.RenameAsync(shelfId, name, ct);
+    }
+
+    /// <summary>删除书架及其归属，不删除书与阅读数据。</summary>
+    public async Task DeleteShelfAsync(long shelfId, CancellationToken ct = default)
+        => await _shelves.DeleteAsync(shelfId, ct);
+
+    /// <summary>把书加入书架（幂等，重复加入不产生重复卡片）。</summary>
+    public async Task<bool> AddBookToShelfAsync(long shelfId, long bookId, CancellationToken ct = default)
+        => await _shelves.AddBookAsync(shelfId, bookId, ct);
+
+    /// <summary>仅取消该书架的归属，不删除书籍与阅读数据。</summary>
+    public async Task<bool> RemoveBookFromShelfAsync(long shelfId, long bookId, CancellationToken ct = default)
+        => await _shelves.RemoveBookAsync(shelfId, bookId, ct);
+
+    public async Task<bool> IsBookInShelfAsync(long shelfId, long bookId, CancellationToken ct = default)
+        => await _shelves.ContainsBookAsync(shelfId, bookId, ct);
+
+    public async Task<int> CountBooksInShelfAsync(long shelfId, CancellationToken ct = default)
+        => await _shelves.CountBooksAsync(shelfId, ct);
+
+    /// <summary>
+    /// 取某个书架视图下的全部书籍。<paramref name="shelfId"/> 为 null 时取「全部书籍」，
+    /// 此时每本书的加入时间为导入书库的时间；自定义书架取归属加入时间。
+    /// </summary>
+    public async Task<List<ShelfBookEntry>> GetShelfEntriesAsync(long? shelfId, CancellationToken ct = default)
+        => shelfId is { } id
+            ? await _shelves.ListEntriesAsync(id, ct)
+            : (await _books.ListAsync(ct)).Select(b => new ShelfBookEntry(b, b.AddedAt)).ToList();
+
+    public async Task<List<long>> GetShelfIdsForBookAsync(long bookId, CancellationToken ct = default)
+        => await _shelves.ShelfIdsForBookAsync(bookId, ct);
 
     /// <summary>
     /// 打开书籍：先登记/更新元数据，再解析本书生效的目录规则；带规则指纹尝试章节缓存，
