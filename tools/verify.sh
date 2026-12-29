@@ -138,12 +138,12 @@ route_smart() {
   local changed=() line p full_trigger=""
   while IFS= read -r line; do
     [ -n "$line" ] && changed+=("$line")
-  done < <({ git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u)
+  done < <({ git -c core.quotepath=false diff --name-only HEAD 2>/dev/null; git -c core.quotepath=false ls-files --others --exclude-standard 2>/dev/null; } | sort -u)
 
   if [ ${#changed[@]} -eq 0 ]; then
     while IFS= read -r line; do
       [ -n "$line" ] && changed+=("$line")
-    done < <(git diff --name-only main...HEAD 2>/dev/null | sort -u)
+    done < <(git -c core.quotepath=false diff --name-only main...HEAD 2>/dev/null | sort -u)
   fi
 
   for p in "${changed[@]}"; do
@@ -167,7 +167,7 @@ route_smart() {
         break
         ;;
       *Shelf*|src/InkReader.App/Views/shelf/*|src/InkReader.App/ViewModels/Shelf/*)
-        add_slice shelf
+        add_slice shelf; add_slice reader
         ;;
       src/InkReader.App/Controls/AspectBox.cs|src/InkReader.App/Controls/AutoFillPanel.cs|\
       src/InkReader.App/Controls/ProgressRing.cs|src/InkReader.App/Controls/VerticalText.cs)
@@ -176,10 +176,13 @@ route_smart() {
       *TapZone*)
         add_slice tapzones
         ;;
-      *Typography*|src/InkReader.Core/Paging/*)
+      src/InkReader.Core/Paging/*)
+        add_slice typo; add_slice running; add_slice reader; add_slice select; add_slice bottom; add_slice jumpback
+        ;;
+      *Typography*|src/InkReader.Core/Settings/ParagraphIndentMode.cs)
         add_slice typo; add_slice running; add_slice reader
         ;;
-      src/InkReader.App/Controls/SpacedTextBlock.cs)
+      src/InkReader.Core/Settings/RunningHeadFoot.cs|src/InkReader.App/Controls/SpacedTextBlock.cs)
         add_slice running; add_slice typo
         ;;
       *TocRule*|src/InkReader.Core/Toc/*)
@@ -188,7 +191,7 @@ route_smart() {
       *Replacement*|src/InkReader.Core/Replacement/*)
         add_slice cleanup; add_slice reader
         ;;
-      src/InkReader.Core/Rules/*)
+      src/InkReader.App/Views/settings/RulePanelStyles.xaml|src/InkReader.Core/Rules/*)
         add_slice toc-rules; add_slice cleanup
         ;;
       src/InkReader.Core/Chaptering/*)
@@ -197,10 +200,13 @@ route_smart() {
       *TocItemStyleSelector*)
         add_slice toc
         ;;
-      *Search*|src/InkReader.Core/Search/*|src/InkReader.App/Controls/HighlightTextBlock.cs)
-        add_slice cleanup; add_slice toc-rules
+      src/InkReader.App/Controls/HighlightTextBlock.cs)
+        add_slice toc; add_slice tts; add_slice cleanup; add_slice toc-rules
         ;;
-      *Voice*|*Speech*|*Doubao*|*Tts*|src/InkReader.Speech/*)
+      *Search*|src/InkReader.Core/Search/*)
+        add_slice toc; add_slice cleanup; add_slice toc-rules
+        ;;
+      *Voice*|*Speech*|*Doubao*|*Tts*|src/InkReader.Speech/*|src/InkReader.App/ViewModels/SpokenChapterText.cs)
         add_slice tts; add_slice voice; add_slice select
         ;;
       src/*)
@@ -266,15 +272,31 @@ dotnet build InkReader.slnx -c Debug -warnaserror
 if [ $? -ne 0 ]; then echo "BUILD FAIL"; exit 1; fi
 
 echo "=== [2/4] architecture rules ==="
-# Views talk to the view models only: no data-layer types in Views/.
 arch_fail=0
-if grep -rnE "LibraryService|AppDatabase|BookContext|InkReader\.Data\b" src/InkReader.App/Views --include='*.cs'; then
-  echo "ARCH FAIL: code under Views/ references the data layer"
+# Shell scripts must use LF line endings so Git Bash never fails after checkout.
+while IFS= read -r sh_file; do
+  if LC_ALL=C grep -q $'\r' "$sh_file"; then
+    echo "ARCH FAIL: CRLF (\\r) line endings found in '$sh_file' (shell scripts must use LF only)"
+    arch_fail=1
+  fi
+done < <(find . -name '*.sh' -not -path './.git/*' -not -path './.vs/*' -not -path './.workbuddy/*')
+# Layering & forbidden package redlines.
+if grep -rnE '<PackageReference[^>]*Microsoft\.Windows\.Compatibility' src tests tools Directory.Build.props --include='*.csproj' --include='*.props'; then
+  echo "ARCH FAIL: Microsoft.Windows.Compatibility meta-package is forbidden (breaks .NET 10 WPF clipboard; reference System.Speech / ProtectedData individually)"
   arch_fail=1
 fi
-# Fire-and-forget async must be explicit (discarded Task), never async void.
-if grep -rn "async void" src/InkReader.App --include='*.cs' --exclude-dir=obj --exclude-dir=bin; then
-  echo "ARCH FAIL: async void in src/InkReader.App"
+if grep -nE '<ProjectReference[^>]*InkReader\.(Data|App)\b|<UseWPF>[[:space:]]*true|<TargetFramework>[^<]*-windows' src/InkReader.Speech/InkReader.Speech.csproj; then
+  echo "ARCH FAIL: InkReader.Speech must remain pure cross-platform net10.0 with zero WPF or InkReader.Data references"
+  arch_fail=1
+fi
+# Views talk to the view models only: no data-layer types in Views/.
+if grep -rnE "LibraryService|AppDatabase|BookContext|InkReader\.Data\b|\bData\.(Models|Repositories|Services|Cache)\b|(Book|Shelf|Bookmark|Progress|Settings)Repository\b" src/InkReader.App/Views --include='*.cs'; then
+  echo "ARCH FAIL: code under Views/ references the data layer (Views may talk to ViewModels only)"
+  arch_fail=1
+fi
+# Fire-and-forget async must be explicit (discarded Task), never async void across src/.
+if grep -rnE '\basync[[:space:]]+void\b' src --include='*.cs' --exclude-dir=obj --exclude-dir=bin | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
+  echo "ARCH FAIL: async void in src/ is forbidden (use '_ = RunAsync()' with internal try/catch crash logging)"
   arch_fail=1
 fi
 # MainWindow is a thin shell: it must stay small.
@@ -304,10 +326,23 @@ if grep -rnE 'ui-spec\.md|conventions\.md|testing\.md|decisions\.md|known-issues
   echo "ARCH FAIL: dead reference to deleted legacy doc found in Markdown"
   arch_fail=1
 fi
-# Uncommitted changes on 'main' are forbidden.
+# Uncommitted changes or local commits on 'main' are forbidden; .task.md must stay untracked.
 cur_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-if [ "$cur_branch" = "main" ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-  echo "ARCH FAIL: uncommitted changes on 'main' are forbidden; run 'git checkout -b work/<name>' first"
+if [ "$cur_branch" = "main" ]; then
+  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    echo "ARCH FAIL: uncommitted changes on 'main' are forbidden; switch branch first: git checkout -b work/batch-MMDD"
+    arch_fail=1
+  fi
+  if git rev-parse --verify origin/main >/dev/null 2>&1; then
+    ahead_main=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo "0")
+    if [ "$ahead_main" -gt 0 ]; then
+      echo "ARCH FAIL: 'main' has $ahead_main local commit(s) ahead of 'origin/main' (direct commits or local merges on 'main' are forbidden; stop and ask the user)"
+      arch_fail=1
+    fi
+  fi
+fi
+if git ls-files --error-unmatch .task.md >/dev/null 2>&1; then
+  echo "ARCH FAIL: .task.md must not be tracked by Git (run: git rm --cached .task.md)"
   arch_fail=1
 fi
 # Strict Markdown whitelist (prevents inventing extra docs or misnaming .task.md).
@@ -315,11 +350,11 @@ while IFS= read -r md_file; do
   case "$md_file" in
     ./AGENTS.md|./CHANGELOG.md|./README.md|./docs/architecture.md|./docs/ui-system.md) ;;
     *)
-      echo "ARCH FAIL: unauthorized Markdown file '$md_file' (allowed: AGENTS.md, CHANGELOG.md, README.md, docs/ui-system.md, docs/architecture.md, plus untracked .task.md)"
+      echo "ARCH FAIL: unauthorized Markdown file '$md_file' — delete it (allowed: AGENTS.md, CHANGELOG.md, README.md, docs/ui-system.md, docs/architecture.md, plus untracked root .task.md)"
       arch_fail=1
       ;;
   esac
-done < <(find . -name '*.md' -not -path './.git/*' -not -path './.workbuddy/*' -not -path '*/bin/*' -not -path '*/obj/*' -not -path './artifacts/*' -not -path './.task.md')
+done < <(find . -name '*.md' -not -path './.git/*' -not -path './.vs/*' -not -path './.workbuddy/*' -not -path '*/bin/*' -not -path '*/obj/*' -not -path './artifacts/*' -not -path './.task.md')
 # Document line-count ceilings (relaxed headroom for normal growth, blocks doc bloat).
 agents_lines=$(wc -l < AGENTS.md)
 arch_lines=$(wc -l < docs/architecture.md)
@@ -338,8 +373,8 @@ if [ "$ui_lines" -gt 600 ]; then
   arch_fail=1
 fi
 # CHANGELOG.md bullets must describe user-facing capabilities only (no code/metrics/keys).
-if grep -nE '^[[:space:]]*-[[:space:]]' CHANGELOG.md | grep -E '`|\.(cs|xaml|slnx|csproj|sh|bat)\b|ViewModel\b|[0-9]+[[:space:]]*(px|ms|DIP)\b|\b(reader|toc|replace|tts|secret)\.[a-zA-Z0-9_]+'; then
-  echo "ARCH FAIL: CHANGELOG.md bullet entries must describe user-facing capabilities only (no backticks, file/class names, px/ms metrics, or setting keys)"
+if grep -nE '^[[:space:]]*-[[:space:]]' CHANGELOG.md | grep -E '`|\.(cs|xaml|slnx|csproj|props|iss|sh|bat|md)\b|ViewModel\b|[0-9]+[[:space:]]*(px|ms|DIP)\b|\b(reader|toc|replace|cleanup|tts|secret|shelf|ai|page|typo)\.[a-zA-Z0-9_]+'; then
+  echo "ARCH FAIL: CHANGELOG.md bullet entries must describe user-facing capabilities only (no backticks, file/class names, px/ms/DIP metrics, or setting keys)"
   arch_fail=1
 fi
 if [ "$arch_fail" -ne 0 ]; then exit 1; fi

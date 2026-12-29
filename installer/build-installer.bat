@@ -3,9 +3,9 @@ REM =============================================================
 REM  墨阅 InkReader — 构建安装包（版本号唯一真源：Directory.Build.props）
 REM  前置：安装 Inno Setup 6（https://jrsoftware.org/isdl.php）
 REM  发布 SOP：
-REM    1. bash tools/verify.sh 输出 ALL GREEN 且工作树干净
-REM    2. 更新 Directory.Build.props 中的 <Version> 与 CHANGELOG.md（[Unreleased] → [vX.Y]）
-REM    3. 走 GitHub PR 合入 main，并在 main 创建 tag：git tag -a vX.Y
+REM    1. 在 work/release-vX.Y.Z 分支更新 Directory.Build.props 的 <Version>（X.Y.Z）与 CHANGELOG.md（[Unreleased] → [vX.Y.Z]）
+REM    2. 运行 tools\verify.bat 输出 ALL GREEN 且工作树干净
+REM    3. 走 GitHub PR 合入 main，切回 main 同步后创建 tag：git tag -a vX.Y.Z
 REM    4. 运行 installer\build-installer.bat 生成安装包并验证安装/启动/卸载
 REM =============================================================
 setlocal
