@@ -4,7 +4,9 @@
 ; =============================================================
 
 #define MyAppName "墨阅 InkReader"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "InkReader"
 #define MyAppExeName "InkReader.App.exe"
 

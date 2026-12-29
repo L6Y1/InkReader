@@ -4,9 +4,11 @@
 *.cs      text eol=crlf
 *.xaml    text eol=crlf
 *.csproj  text eol=crlf
+*.props   text eol=crlf
 *.slnx    text eol=crlf
 *.iss     text eol=crlf
 *.bat     text eol=crlf
+*.sh      text eol=lf
 *.md      text eol=lf
 *.json    text eol=lf
 *.html    text eol=lf
