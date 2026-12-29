@@ -50,6 +50,7 @@ public partial class ShelfView
 
     private void OnDragTargetEnter(Button button, bool isCollapsedEntry, DragEventArgs e)
     {
+        if (!e.Data.GetDataPresent(BookDragFormat)) return;
         bool ok = CanDropBook(button, isCollapsedEntry, e);
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;

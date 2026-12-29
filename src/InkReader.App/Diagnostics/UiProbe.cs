@@ -4986,6 +4986,67 @@ internal sealed class UiProbe(MainWindow window, ShellViewModel shell, LibrarySe
                 + $"复制={copyDone} 移出={removeReady && removeDone} 删除={deleteDone}(确认=\"{batchDeleteTitle}\",取消保留={cancelKeepsMode})");
         }
 
+        // ---- ⑱ 多选导入与文件夹拖放建架（含超长取消） ----
+        {
+            string probeImportDir = Path.Combine(dir, "probe-import");
+            var createdShelfIds = new List<long>();
+            var beforeBookIds = (await _library.GetShelfAsync()).Select(b => b.Id).ToHashSet();
+            try
+            {
+                Directory.CreateDirectory(probeImportDir);
+                string looseA = Path.Combine(probeImportDir, "探针多选甲.txt");
+                string looseB = Path.Combine(probeImportDir, "探针多选乙.txt");
+                File.WriteAllText(looseA, "第一章 甲\r\n探针正文甲。\r\n");
+                File.WriteAllText(looseB, "第一章 乙\r\n探针正文乙。\r\n");
+
+                string validFolder = Path.Combine(probeImportDir, "探针合集");
+                string subFolder = Path.Combine(validFolder, "子目录");
+                Directory.CreateDirectory(subFolder);
+                File.WriteAllText(Path.Combine(subFolder, "探针子卷.txt"), "第一章 子卷\r\n正文。\r\n");
+
+                string longFolder = Path.Combine(probeImportDir, new string('长', 21));
+                Directory.CreateDirectory(longFolder);
+                File.WriteAllText(Path.Combine(longFolder, "不应导入.txt"), "第一章 取消\r\n正文。\r\n");
+
+                await Shelf.SelectShelfAsync(null);
+                await _shell.ImportDroppedPathsAsync([looseA, looseB]);
+                bool multiOk = !Reader.IsBookOpen
+                               && Shelf.Books.Any(b => b.Title == "探针多选甲")
+                               && Shelf.Books.Any(b => b.Title == "探针多选乙")
+                               && _shell.ToastMessage.Contains("已导入 2 本书");
+
+                await _shell.ImportDroppedPathsAsync([validFolder]);
+                var validShelf = await _library.FindShelfByNameAsync("探针合集");
+                if (validShelf is not null) createdShelfIds.Add(validShelf.Id);
+                bool folderOk = !Reader.IsBookOpen
+                                && validShelf is not null
+                                && Shelf.CurrentShelfId == validShelf.Id
+                                && Shelf.Books.Any(b => b.Title == "探针子卷")
+                                && _shell.ToastMessage.Contains("已新建书架「探针合集」");
+
+                int countBeforeLong = (await _library.GetShelfAsync()).Count;
+                await _shell.ImportDroppedPathsAsync([longFolder]);
+                bool longRejected = await _library.FindShelfByNameAsync(new string('长', 21)) is null
+                                    && (await _library.GetShelfAsync()).Count == countBeforeLong
+                                    && _shell.ToastMessage.Contains("超过 20 个字")
+                                    && _shell.ToastMessage.Contains("已取消导入");
+
+                Add("⑱ 多选导入与文件夹拖放建架（含超长取消）",
+                    multiOk && folderOk && longRejected,
+                    $"多选={multiOk} 文件夹建架={folderOk} 超长取消={longRejected} 末条Toast=\"{_shell.ToastMessage}\"");
+            }
+            finally
+            {
+                foreach (long sid in createdShelfIds)
+                    await _library.DeleteShelfAsync(sid);
+                foreach (var book in (await _library.GetShelfAsync()).Where(b => !beforeBookIds.Contains(b.Id)))
+                    await _library.RemoveFromShelfAsync(book.Id);
+                await Shelf.SelectShelfAsync(null);
+                await Shelf.RefreshAsync();
+                try { if (Directory.Exists(probeImportDir)) Directory.Delete(probeImportDir, recursive: true); } catch { }
+            }
+        }
+
         File.WriteAllLines(Path.Combine(dir, "diag-shelf.txt"), lines);
     }
 

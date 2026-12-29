@@ -84,7 +84,7 @@ public sealed class ReaderSpeechDoubaoTests : IDisposable
 
     private sealed class NoopDialog : IDialogService
     {
-        public string? PickTxtFile() => null;
+        public IReadOnlyList<string> PickTxtFiles() => [];
     }
 
     private async Task<(ReaderViewModel Reader, SpeechSettingsStore Speech, int[] ServicesCalls)> CreateReaderAsync(

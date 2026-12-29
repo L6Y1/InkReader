@@ -41,6 +41,7 @@ public partial class ShellViewModel : ObservableObject
 
         _messenger.Register<Messages.Toast>(this, (_, message) => ShowToast(message.Text));
         _messenger.Register<Messages.OpenBook>(this, (_, message) => _ = OpenBookAsync(message.FilePath));
+        _messenger.Register<Messages.ImportFiles>(this, (_, message) => _ = RunImportAsync(message.Paths));
         _messenger.Register<Messages.ReaderOpened>(this, (_, message) =>
         {
             WindowTitle = message.WindowTitle;
@@ -242,7 +243,7 @@ public partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void OpenSearch() => OpenDrawer(DrawerTab.Search);
 
-    /// <summary>Ctrl+O：选择并打开一个 TXT 文件。</summary>
+    /// <summary>Ctrl+O：选择并导入一个或多个 TXT 文件。</summary>
     [RelayCommand]
     private void Import() => Shelf.ImportCommand.Execute(null);
 

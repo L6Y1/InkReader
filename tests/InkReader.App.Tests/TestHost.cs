@@ -21,6 +21,7 @@ internal sealed class TestHost : IDisposable
     private readonly List<string> _toasts = [];
     private readonly List<Messages.OpenDrawer> _drawers = [];
     private readonly List<Messages.OpenBook> _openBooks = [];
+    private readonly List<Messages.ImportFiles> _importFiles = [];
     private readonly List<string> _openedTitles = [];
     private readonly List<Messages.Confirm> _confirms = [];
     private int _backToShelf;
@@ -34,6 +35,7 @@ internal sealed class TestHost : IDisposable
         Messenger.Register<Messages.Toast>(this, (_, m) => _toasts.Add(m.Text));
         Messenger.Register<Messages.OpenDrawer>(this, (_, m) => _drawers.Add(m));
         Messenger.Register<Messages.OpenBook>(this, (_, m) => _openBooks.Add(m));
+        Messenger.Register<Messages.ImportFiles>(this, (_, m) => _importFiles.Add(m));
         Messenger.Register<Messages.ReaderOpened>(this, (_, m) => _openedTitles.Add(m.WindowTitle));
         Messenger.Register<Messages.BackToShelf>(this, (_, _) => _backToShelf++);
         Messenger.Register<Messages.Confirm>(this, (_, m) => _confirms.Add(m));
@@ -53,6 +55,7 @@ internal sealed class TestHost : IDisposable
 
     public IReadOnlyList<Messages.OpenDrawer> Drawers => _drawers;
     public IReadOnlyList<Messages.OpenBook> OpenBooks => _openBooks;
+    public IReadOnlyList<Messages.ImportFiles> ImportFiles => _importFiles;
     public IReadOnlyList<string> OpenedTitles => _openedTitles;
     public int BackToShelfCount => _backToShelf;
 

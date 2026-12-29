@@ -9,6 +9,9 @@ using InkReader.Data.Repositories;
 
 namespace InkReader.Data.Services;
 
+/// <summary>单本书静默导入结果。</summary>
+public readonly record struct BookImportResult(long BookId, bool IsNew);
+
 /// <summary>
 /// 书库门面：组合数据库与各仓储，向上暴露书架/打开/进度/设置四类操作。
 /// 打开书籍时优先走章节索引缓存（file_stamp 校验），命中即跳过全文扫描。
@@ -51,6 +54,9 @@ public sealed class LibraryService : IAsyncDisposable
 
     public async Task<List<ShelfRecord>> ListShelvesAsync(CancellationToken ct = default)
         => await _shelves.ListAsync(ct);
+
+    public async Task<ShelfRecord?> FindShelfByNameAsync(string name, CancellationToken ct = default)
+        => await _shelves.FindByNameAsync(name, ct);
 
     /// <summary>校验书架名；返回 null 表示合法，否则返回界面错误文案。</summary>
     public async Task<string?> ValidateShelfNameAsync(string? name, long? excludeId = null, CancellationToken ct = default)
@@ -127,6 +133,36 @@ public sealed class LibraryService : IAsyncDisposable
         await _cache.SaveAsync(bookId, filePath, detected, fresh.Index, ct);
         await _books.TouchLastReadAsync(bookId, ct);
         return (fresh, bookId, FromCache: false);
+    }
+
+    /// <summary>
+    /// 静默导入一本书（不打开阅读、不写入最近阅读时间）：
+    /// 已存在同路径记录时幂等跳过并保留原进度与阅读时间；新书先解析编码与章节索引再写库与缓存。
+    /// </summary>
+    public async Task<BookImportResult> ImportBookAsync(
+        string filePath, CancellationToken ct = default, TocRuleEngine? tocRules = null)
+    {
+        string fullPath = Path.GetFullPath(filePath);
+        var existing = await _books.FindByPathAsync(fullPath, ct);
+        if (existing is not null)
+            return new BookImportResult(existing.Id, IsNew: false);
+
+        if (!File.Exists(fullPath))
+            throw new FileNotFoundException("找不到要导入的 TXT 文件。", fullPath);
+
+        var fi = new FileInfo(fullPath);
+        var rules = tocRules ?? TocRuleEngine.Default;
+        var (detected, fresh) = await Task.Run(() =>
+        {
+            var det = EncodingDetector.Detect(fullPath);
+            var ctx = BookLoader.Open(fullPath, det, null, ct, rules);
+            return (det, ctx);
+        }, ct);
+
+        long bookId = await _books.UpsertAsync(fullPath, fi.Name, fi.Length, fresh.Index.TotalChars,
+            detected.Encoding.WebName, ct, touchLastRead: false);
+        await _cache.SaveAsync(bookId, fullPath, detected, fresh.Index, ct);
+        return new BookImportResult(bookId, IsNew: true);
     }
 
     /// <summary>

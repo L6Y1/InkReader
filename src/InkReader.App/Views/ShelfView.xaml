@@ -379,7 +379,9 @@
                                    HorizontalAlignment="Center" Margin="0,16,0,20"
                                    Text="{Binding EmptyText}"/>
                         <Button x:Name="ImportEmptyButton" Style="{StaticResource PrimaryButton}"
-                                HorizontalAlignment="Center" Command="{Binding ImportCommand}">
+                                HorizontalAlignment="Center"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
+                                Command="{Binding ImportCommand}">
                             <StackPanel Orientation="Horizontal">
                                 <Path Style="{StaticResource IconPath}" Width="18" Height="18"
                                       Data="{StaticResource Ico.Import}"

@@ -50,6 +50,20 @@ public sealed class ShelfRepository(AppDatabase db)
             : null;
     }
 
+    public async Task<ShelfRecord?> FindByNameAsync(string name, CancellationToken ct = default)
+    {
+        string trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return null;
+        await using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT id, name, created_at FROM shelf WHERE name = $name COLLATE NOCASE LIMIT 1;";
+        cmd.Parameters.AddWithValue("$name", trimmed);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        return await reader.ReadAsync(ct).ConfigureAwait(false)
+            ? new ShelfRecord(reader.GetInt64(0), reader.GetString(1),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)))
+            : null;
+    }
+
     /// <summary>校验书架名；返回 null 表示合法，否则返回界面错误文案。</summary>
     public async Task<string?> ValidateNameAsync(string? raw, long? excludeId = null, CancellationToken ct = default)
     {
