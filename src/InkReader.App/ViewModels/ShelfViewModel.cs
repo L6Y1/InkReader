@@ -265,9 +265,13 @@ public partial class ShelfViewModel : ObservableObject
     [RelayCommand]
     private void Import()
     {
-        string? path = _dialog.PickTxtFile();
-        if (path is not null)
-            _messenger.Send(new Messages.OpenBook(path));
+        if (IsBusy) return;
+        var paths = _dialog.PickTxtFiles();
+        if (paths.Count == 0) return;
+        if (paths.Count == 1)
+            _messenger.Send(new Messages.OpenBook(paths[0]));
+        else
+            _messenger.Send(new Messages.ImportFiles(paths));
     }
 
     [RelayCommand]

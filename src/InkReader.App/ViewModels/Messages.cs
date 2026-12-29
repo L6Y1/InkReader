@@ -20,6 +20,9 @@ public static class Messages
     /// <summary>请求打开一本书。</summary>
     public sealed record OpenBook(string FilePath);
 
+    /// <summary>请求批量导入多个 TXT 文件。</summary>
+    public sealed record ImportFiles(IReadOnlyList<string> Paths);
+
     /// <summary>一本书已经打开，阅读页可以显示。参数是窗口标题。</summary>
     public sealed record ReaderOpened(string WindowTitle);
 

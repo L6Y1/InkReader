@@ -70,4 +70,54 @@ public class LibraryServiceTests
         Assert.Equal(6, ctx3.Index.Chapters.Count);
         Assert.Equal(id1, id3);
     }
+
+    [Fact]
+    public async Task ImportBookAsync_CachesNewBookWithoutLastRead_AndSkipsExisting()
+    {
+        using var ws = new TempWorkspace();
+        string path = ws.CreateBook("静默导入.txt", chapters: 4);
+        await using var lib = LibraryService.OpenAt(ws.DbPath);
+
+        var first = await lib.ImportBookAsync(path);
+        Assert.True(first.IsNew);
+
+        var imported = Assert.Single(await lib.GetShelfAsync());
+        Assert.Equal(first.BookId, imported.Id);
+        Assert.Null(imported.LastReadAt);
+        Assert.Null(imported.Progress);
+        Assert.True(imported.TotalChars > 0);
+
+        // 已有进度与阅读时间在重复导入时保持不变
+        var readAt = DateTimeOffset.UtcNow;
+        await lib.SaveProgressAsync(first.BookId, new ProgressSnapshot(1, 20, 25, readAt));
+        var before = (await lib.GetShelfAsync()).Single(b => b.Id == first.BookId);
+
+        var second = await lib.ImportBookAsync(path);
+        Assert.False(second.IsNew);
+        Assert.Equal(first.BookId, second.BookId);
+
+        var after = (await lib.GetShelfAsync()).Single(b => b.Id == first.BookId);
+        Assert.Equal(before.LastReadAt, after.LastReadAt);
+        Assert.Equal(25, after.Progress!.Percent, precision: 6);
+
+        // 首次打开时命中导入阶段写入的章节缓存
+        var (ctx, openId, fromCache) = await lib.OpenBookAsync(path);
+        Assert.True(fromCache);
+        Assert.Equal(first.BookId, openId);
+        Assert.Equal(4, ctx.Index.Chapters.Count);
+    }
+
+    [Fact]
+    public async Task FindShelfByNameAsync_MatchesCaseInsensitively()
+    {
+        using var ws = new TempWorkspace();
+        await using var lib = LibraryService.OpenAt(ws.DbPath);
+
+        var created = await lib.CreateShelfAsync("SciFi");
+        var found = await lib.FindShelfByNameAsync("  scifi  ");
+        Assert.NotNull(found);
+        Assert.Equal(created.Id, found.Id);
+        Assert.Null(await lib.FindShelfByNameAsync("   "));
+        Assert.Null(await lib.FindShelfByNameAsync("不存在"));
+    }
 }

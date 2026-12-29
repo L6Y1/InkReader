@@ -9,6 +9,7 @@
         FontFamily="{StaticResource Ink.UiFont}"
         Foreground="{DynamicResource Ink.Text}"
         Title="{Binding WindowTitle, Mode=OneWay}"
+        DragEnter="OnFileDragOver" DragOver="OnFileDragOver"
         Drop="OnFileDrop" Closing="OnWindowClosing"
         DataContextChanged="OnShellDataContextChanged">
     <!-- 外壳：书架、阅读页、抽屉、提示消息和确认框的容器。

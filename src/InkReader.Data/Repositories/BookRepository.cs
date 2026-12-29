@@ -19,12 +19,12 @@ public sealed class BookRepository(AppDatabase db)
 
     /// <summary>登记或更新书籍元数据，返回书籍 ID（已存在则更新标题/大小/总字符数/编码）。</summary>
     public async Task<long> UpsertAsync(string filePath, string title, long fileSize,
-        long totalChars, string? encodingName, CancellationToken ct = default)
+        long totalChars, string? encodingName, CancellationToken ct = default, bool touchLastRead = true)
     {
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO book (file_path, title, file_size, total_chars, encoding_name, added_at, last_read_at)
-            VALUES ($path, $title, $size, $chars, $enc, $now, $now)
+            VALUES ($path, $title, $size, $chars, $enc, $now, $lastRead)
             ON CONFLICT(file_path) DO UPDATE SET
                 title = excluded.title,
                 file_size = excluded.file_size,
@@ -32,12 +32,14 @@ public sealed class BookRepository(AppDatabase db)
                 encoding_name = excluded.encoding_name
             RETURNING id;
             """;
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         cmd.Parameters.AddWithValue("$path", filePath);
         cmd.Parameters.AddWithValue("$title", title);
         cmd.Parameters.AddWithValue("$size", fileSize);
         cmd.Parameters.AddWithValue("$chars", totalChars);
         cmd.Parameters.AddWithValue("$enc", (object?)encodingName ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        cmd.Parameters.AddWithValue("$now", now);
+        cmd.Parameters.AddWithValue("$lastRead", touchLastRead ? now : DBNull.Value);
         var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return (long)(result ?? throw new InvalidOperationException("书籍登记失败。"));
     }

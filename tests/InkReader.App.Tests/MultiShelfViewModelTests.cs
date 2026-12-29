@@ -12,7 +12,7 @@ public sealed class MultiShelfViewModelTests : IDisposable
 {
     private sealed class NoPickDialog : IDialogService
     {
-        public string? PickTxtFile() => null;
+        public IReadOnlyList<string> PickTxtFiles() => [];
     }
 
     private readonly TestHost _host = TestHost.CreateAsync().GetAwaiter().GetResult();

@@ -11,12 +11,12 @@ public sealed class ShelfViewModelTests : IDisposable
 {
     private sealed class NoPickDialog : IDialogService
     {
-        public string? PickTxtFile() => null;
+        public IReadOnlyList<string> PickTxtFiles() => [];
     }
 
-    private sealed class PickDialog(string path) : IDialogService
+    private sealed class PickDialog(params string[] paths) : IDialogService
     {
-        public string? PickTxtFile() => path;
+        public IReadOnlyList<string> PickTxtFiles() => paths;
     }
 
     private readonly TestHost _host = TestHost.CreateAsync().GetAwaiter().GetResult();
@@ -177,6 +177,34 @@ public sealed class ShelfViewModelTests : IDisposable
         var shelf = CreateShelf();
         shelf.ImportCommand.Execute(null);
         Assert.Empty(_host.OpenBooks);
+        Assert.Empty(_host.ImportFiles);
+    }
+
+    [Fact]
+    public async Task ImportCommand_MultiplePickedFiles_SendsImportFilesMessage()
+    {
+        string a = _host.WriteBook("戊书");
+        string b = _host.WriteBook("己书");
+        var shelf = CreateShelf(new PickDialog(a, b));
+
+        shelf.ImportCommand.Execute(null);
+
+        Assert.Empty(_host.OpenBooks);
+        var message = Assert.Single(_host.ImportFiles);
+        Assert.Equal([a, b], message.Paths);
+    }
+
+    [Fact]
+    public async Task ImportCommand_WhileBusy_DoesNotOpenDialogOrSendMessage()
+    {
+        string a = _host.WriteBook("庚书");
+        var shelf = CreateShelf(new PickDialog(a));
+        shelf.IsBusy = true;
+
+        shelf.ImportCommand.Execute(null);
+
+        Assert.Empty(_host.OpenBooks);
+        Assert.Empty(_host.ImportFiles);
     }
 
     [Fact]

@@ -98,6 +98,10 @@ public partial class TocRulesViewModel : ObservableObject
     /// <summary>当前生效的目录规则快照（本书规则 → 全局规则）。打开书与重建索引用它。</summary>
     public TocRuleEngine Engine { get; private set; } = TocRuleEngine.Default;
 
+    /// <summary>按当前全局目录规则构建只读引擎（批量导入新书时使用，不改动当前已打开书籍状态）。</summary>
+    public TocRuleEngine CreateGlobalEngine()
+        => TocRuleEngine.Create(TocProfiles.ResolveActive(_global, new TocBookProfile()));
+
     public bool IsOpenEditor => Editor.IsOpen;
 
     public bool IsListOpen => !Editor.IsOpen;

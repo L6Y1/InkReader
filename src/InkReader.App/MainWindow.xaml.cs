@@ -60,12 +60,23 @@ public partial class MainWindow : Window
         ConfirmOverlay.BeginAnimation(OpacityProperty, anim);
     }
 
-    /// <summary>拖进窗口的 TXT 文件直接打开。</summary>
+    /// <summary>外部文件或文件夹拖经过窗口时显示可放置光标。</summary>
+    private void OnFileDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    /// <summary>拖进窗口的 TXT 文件或文件夹交给外壳导入。</summary>
     private void OnFileDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths
             && DataContext is ShellViewModel shell)
-            _ = shell.OpenBookAsync(files[0]);
+        {
+            e.Handled = true;
+            _ = shell.ImportDroppedPathsAsync(paths);
+        }
     }
 
     /// <summary>
@@ -114,10 +125,5 @@ public partial class MainWindow : Window
         base.OnClosed(e);
         if (!_shutdownDone && DataContext is ShellViewModel shell)
             _ = shell.ShutdownAsync();
-    }
-
-    private void ToastView_Loaded(object sender, RoutedEventArgs e)
-    {
-
     }
 }

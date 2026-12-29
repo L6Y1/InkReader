@@ -79,4 +79,17 @@ public class BookRepositoryTests
         var books = new BookRepository(db);
         Assert.Null(await books.FindByPathAsync("/nope.txt"));
     }
+
+    [Fact]
+    public async Task Upsert_WithoutTouchingLastRead_LeavesLastReadNull()
+    {
+        using var ws = new TempWorkspace();
+        await using var db = new AppDatabase(ws.DbPath);
+        var books = new BookRepository(db);
+
+        long id = await books.UpsertAsync("/books/new.txt", "新书", 128, 64, "utf-8", touchLastRead: false);
+        var book = await books.FindByIdAsync(id);
+        Assert.NotNull(book);
+        Assert.Null(book.LastReadAt);
+    }
 }

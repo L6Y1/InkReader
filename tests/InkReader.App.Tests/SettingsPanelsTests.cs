@@ -262,7 +262,7 @@ public sealed class SettingsPanelsTests : IDisposable
 
     private sealed class NoopDialog : IDialogService
     {
-        public string? PickTxtFile() => null;
+        public IReadOnlyList<string> PickTxtFiles() => [];
     }
 
     public void Dispose() => _host.Dispose();
