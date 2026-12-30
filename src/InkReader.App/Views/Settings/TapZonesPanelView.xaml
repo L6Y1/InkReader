@@ -6,29 +6,31 @@
         <conv:ResourceKeyToGeometryConverter x:Key="IconKey"/>
         <conv:TapCellMarginConverter x:Key="TapCellMargin"/>
     </UserControl.Resources>
-    <!-- 二级 · 点击区：九宫格编辑器，点一下轮转到下一个动作 -->
+    <!-- 二级 · 点击区：九宫格编辑器，标题行右侧放置 SubActButton「恢复默认」 -->
     <StackPanel x:Name="SubTap">
         <Grid Margin="6,6,6,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Button Grid.Column="0" x:Name="TapBackButton"
                     Style="{StaticResource IconButton}" Width="30" Height="30"
                     ToolTip="返回设置" Command="{Binding BackToHomeCommand}">
                 <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
             </Button>
-            <TextBlock Grid.Column="2" Text="点击区" FontSize="15"
+            <TextBlock Grid.Column="2" Text="点击区" FontSize="16" FontWeight="SemiBold"
                        FontFamily="{StaticResource Ink.DisplayFont}"
                        Foreground="{DynamicResource Ink.Text}"
                        VerticalAlignment="Center"/>
+            <Button Grid.Column="3" x:Name="TapZoneResetButton" Style="{StaticResource SubActButton}"
+                    Content="恢复默认" Command="{Binding TapZones.ResetCommand}"/>
         </Grid>
         <TextBlock FontSize="11" LineHeight="16" TextWrapping="Wrap"
-                   Foreground="{DynamicResource Ink.Text2}" Opacity="0.8"
+                   Foreground="{DynamicResource Ink.Text2}"
                    Margin="6,0,6,8"
                    Text="格子方位对应阅读页的上中下 / 左中右。点格子循环切换：上一页 → 下一页 → 上下边栏 → 添加书签 → 无动作。"/>
-        <!-- 已绑定 = accent-soft 底 + 强调色，空置 = surface 底 + 次要文字；3 列等分，列间 6px 缝 -->
         <ItemsControl x:Name="TapZonePanel" ItemsSource="{Binding TapZones.Cells}" Margin="6,0,6,0">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -39,25 +41,37 @@
                 <DataTemplate>
                     <Button Height="52" Padding="0" Cursor="Hand"
                             Margin="{Binding Index, Converter={StaticResource TapCellMargin}}"
-                            BorderThickness="0"
                             Command="{Binding DataContext.TapZones.CycleCellCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                             CommandParameter="{Binding}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                                <Setter Property="Background" Value="{DynamicResource Ink.Card}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                                <Setter Property="BorderThickness" Value="1"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsBound}" Value="True">
                                         <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
                         <StackPanel VerticalAlignment="Center">
-                            <Path Width="16" Height="16" Style="{StaticResource IconPath}"
-                                  HorizontalAlignment="Center"
-                                  Data="{Binding IconKey, Converter={StaticResource IconKey}, Mode=OneWay}"/>
+                            <Path Width="16" Height="16" HorizontalAlignment="Center"
+                                  Data="{Binding IconKey, Converter={StaticResource IconKey}, Mode=OneWay}">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Stroke" Value="{DynamicResource Ink.Text2}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBound}" Value="True">
+                                                <Setter Property="Stroke" Value="{DynamicResource Ink.Accent}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
                             <TextBlock Text="{Binding Label}" FontSize="10.5"
                                        HorizontalAlignment="Center" Margin="0,4,0,0">
                                 <TextBlock.Style>
@@ -75,10 +89,5 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Button x:Name="TapZoneResetButton" Content="恢复默认"
-                Height="30" FontSize="12"
-                Foreground="{DynamicResource Ink.Accent}"
-                Margin="6,8,6,0" HorizontalAlignment="Right"
-                Command="{Binding TapZones.ResetCommand}"/>
     </StackPanel>
 </UserControl>

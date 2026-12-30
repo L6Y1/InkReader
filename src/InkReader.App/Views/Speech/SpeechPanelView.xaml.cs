@@ -10,27 +10,47 @@ using InkReader.App.ViewModels.Speech;
 namespace InkReader.App.Views;
 
 /// <summary>
-/// 朗读页签（规范 v2.7 §3.12）：状态行、当前段、控制行、三张角色面板与音色选择子页。
-/// 内容与交互全部由视图模型的命令驱动；这里只做视觉层的事——互斥两页切换时的滚动与焦点、
-/// 组内搜索清除按钮的焦点归还、Esc 逐级退出（先收子页，再清搜索词）。
-/// 约束：只读写视图模型的属性、调用视图模型的命令，不引用数据层。
+/// 朗读页签：主视图与音色选择子页互斥切换时的滚动与焦点管理、组内搜索与 Esc 逐级退出。
 /// </summary>
 public partial class SpeechPanelView : UserControl
 {
     private SpeechPanelViewModel? _speech;
     private bool _isPicking;
 
-    // 进入子页前角色列表页的滚动位置，返回时恢复
     private double _homeOffset;
     private double _fixedOffset;
     private double _tempOffset;
-
-    // 进入子页的角色名，返回后把焦点还给这一行
     private string? _returnSpeaker;
+
+    // 转发子控件命名元素，保持 UiProbe.Speech.cs 既有访问契约
+    internal ScrollViewer SpeechFixedListScroller => FixedGroupCard.ListScroller;
+    internal TextBlock SpeechFixedCountLabel => FixedGroupCard.CountLabel;
+    internal TextBox SpeechFixedSearchInput => FixedGroupCard.SearchInput;
+    internal ItemsControl SpeechFixedPresentList => FixedGroupCard.PresentList;
+    internal ItemsControl SpeechFixedMissingList => FixedGroupCard.MissingList;
+    internal Grid SpeechFixedDivider => FixedGroupCard.MissingDivider;
+    internal TextBlock SpeechFixedEmpty => FixedGroupCard.EmptyLabel;
+
+    internal ScrollViewer SpeechTempListScroller => TempGroupCard.ListScroller;
+    internal TextBlock SpeechTempCountLabel => TempGroupCard.CountLabel;
+    internal TextBox SpeechTempSearchInput => TempGroupCard.SearchInput;
+    internal ItemsControl SpeechTempList => TempGroupCard.PresentList;
+    internal TextBlock SpeechTempEmpty => TempGroupCard.EmptyLabel;
+
+    internal ScrollViewer SpeechPickScroll => PickSubPage.PickScroll;
+    internal Button SpeechPickBack => PickSubPage.PickBack;
+    internal TextBlock SpeechPickName => PickSubPage.PickName;
+    internal TextBlock SpeechPickSub => PickSubPage.PickSub;
+    internal VoicePickerView SpeechPickPicker => PickSubPage.PickPicker;
+    internal TextBlock SpeechPickNote => PickSubPage.PickNote;
 
     public SpeechPanelView()
     {
         InitializeComponent();
+        FixedGroupCard.ListScrollChanged += (_, _) => { if (!_isPicking) _fixedOffset = FixedGroupCard.ListScroller.VerticalOffset; };
+        TempGroupCard.ListScrollChanged += (_, _) => { if (!_isPicking) _tempOffset = TempGroupCard.ListScroller.VerticalOffset; };
+        FixedGroupCard.ListBoundaryWheel += ForwardWheelToHome;
+        TempGroupCard.ListBoundaryWheel += ForwardWheelToHome;
         DataContextChanged += (_, e) => Attach(e.NewValue as ReaderViewModel);
     }
 
@@ -50,8 +70,6 @@ public partial class SpeechPanelView : UserControl
         _isPicking = _speech.IsPickingVoice;
     }
 
-    // ---- 角色列表页 ↔ 音色选择子页 ----
-
     private void OnSpeechPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(SpeechPanelViewModel.IsPickingVoice)) return;
@@ -62,7 +80,6 @@ public partial class SpeechPanelView : UserControl
         else LeavePickPage();
     }
 
-    /// <summary>进入子页：记住角色列表页的滚动位置与来源角色，子页从顶栏开始显示、焦点落在返回按钮。</summary>
     private void EnterPickPage()
     {
         _homeOffset = SpeechHomeScroll.VerticalOffset;
@@ -78,10 +95,6 @@ public partial class SpeechPanelView : UserControl
         }));
     }
 
-    /// <summary>
-    /// 返回角色列表：恢复进入前的滚动位置，并把焦点还给来源角色行（该行不在列表里时落到第一个可聚焦元素）。
-    /// 离开朗读页签 / 切档导致的强制关闭不抢焦点。
-    /// </summary>
     private void LeavePickPage()
     {
         string? speaker = _returnSpeaker;
@@ -111,21 +124,7 @@ public partial class SpeechPanelView : UserControl
         SpeechTempListScroller.ScrollToVerticalOffset(_tempOffset);
     }
 
-    private void FixedList_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        if (!_isPicking) _fixedOffset = SpeechFixedListScroller.VerticalOffset;
-    }
-
-    private void TempList_ScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        if (!_isPicking) _tempOffset = SpeechTempListScroller.VerticalOffset;
-    }
-
-    // ---- 组内搜索 ----
-
-    /// <summary>输入或清空搜索词后本组回到顶部；列表本身就地更新，不影响其它内容的滚动位置。</summary>
     private void OnFixedResetScroll() => ResetListScroll(SpeechFixedListScroller);
-
     private void OnTempResetScroll() => ResetListScroll(SpeechTempListScroller);
 
     private void ResetListScroll(ScrollViewer scroller)
@@ -134,20 +133,6 @@ public partial class SpeechPanelView : UserControl
             if (_isPicking) return;
             scroller.ScrollToTop();
         }));
-
-    private void FixedClear_Click(object sender, RoutedEventArgs e) => FocusSearchInput(SpeechFixedSearchInput);
-
-    private void TempClear_Click(object sender, RoutedEventArgs e) => FocusSearchInput(SpeechTempSearchInput);
-
-    private void FocusSearchInput(TextBox input)
-        => Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
-        {
-            if (!input.IsVisible) return;
-            input.Focus();
-            input.CaretIndex = input.Text.Length;
-        }));
-
-    // ---- Esc：子页内返回角色列表，搜索框内清空（不关闭抽屉），其余交给抽屉的逐级退出 ----
 
     private void SpeechPanel_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -175,24 +160,14 @@ public partial class SpeechPanelView : UserControl
         }
     }
 
-    /// <summary>组内列表滚到边界后把滚轮交还给抽屉内容，避免指针停在列表上时整页滚不动。</summary>
-    private void GroupList_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    private void ForwardWheelToHome(object? sender, MouseWheelEventArgs e)
     {
-        if (sender is not ScrollViewer scroller) return;
-        bool atTop = scroller.VerticalOffset <= 0;
-        bool atBottom = scroller.VerticalOffset >= scroller.ScrollableHeight - 0.5;
-        if ((e.Delta > 0 && atTop) || (e.Delta < 0 && atBottom))
+        SpeechHomeScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
         {
-            SpeechHomeScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
-            {
-                RoutedEvent = MouseWheelEvent,
-                Source = SpeechHomeScroll,
-            });
-            e.Handled = true;
-        }
+            RoutedEvent = MouseWheelEvent,
+            Source = SpeechHomeScroll,
+        });
     }
-
-    // ---- 焦点落点查找 ----
 
     private Button? FindRoleRow(string? speaker)
     {

@@ -91,6 +91,7 @@
         </Rectangle>
 
         <Border x:Name="DrawerPanel" Width="322" HorizontalAlignment="Left"
+                CornerRadius="0,0,14,0"
                 Background="{DynamicResource Ink.Surface}"
                 BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,1,0"
                 Effect="{DynamicResource Ink.Shadow2}">
@@ -232,9 +233,7 @@
                                DataContext="{Binding Reader}"
                                Visibility="{Binding DataContext.IsSearchPanelVisible, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Bool2Vis}}">
                         <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
-                            <Border Height="32" CornerRadius="8"
-                                    Background="{DynamicResource Ink.Surface}"
-                                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                            <Border Height="32" Style="{StaticResource InputFieldBorder}">
                                 <Grid Margin="12,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="15"/>

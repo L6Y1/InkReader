@@ -223,6 +223,7 @@ public partial class ShelfView
             CopyTargetPopup.PlacementTarget = BookBatchCopy;
             RunWhenLoaded(() =>
             {
+                CopyTargetPopup.PlacementTarget = BookBatchCopy;
                 var first = Containers(CopyTargetList.ItemContainerGenerator)
                     .Select(c => FindVisualChild<Button>(c)).FirstOrDefault();
                 (first ?? (FrameworkElement)CopyTargetCancel).Focus();

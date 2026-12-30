@@ -122,10 +122,8 @@
     </UserControl.Resources>
 
     <StackPanel>
-        <!-- 搜索框（.searchbox）：30 高、7 圆角、Field 令牌底 -->
-        <Border Height="30" CornerRadius="7" Margin="0,0,0,6"
-                Background="{DynamicResource Ink.Field}"
-                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+        <!-- 搜索框：复用全局 InputFieldBorder（30 高、8 圆角、field 底、聚焦描边） -->
+        <Border Style="{StaticResource InputFieldBorder}" Margin="0,0,0,6">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -205,45 +203,55 @@
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <Border.InputBindings>
-                                    <MouseBinding MouseAction="LeftClick"
-                                                  Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  CommandParameter="{Binding}"/>
-                                </Border.InputBindings>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="3"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Rectangle Grid.Column="0" Width="3" RadiusX="1.5" RadiusY="1.5"
                                                Margin="0,8" VerticalAlignment="Stretch"
                                                Fill="{DynamicResource Ink.Accent}"
                                                Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                    <Grid Grid.Column="1" Margin="5,0,6,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="14"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Path Grid.Column="0" Style="{StaticResource IconPath}"
-                                              Width="14" Height="14" VerticalAlignment="Center"
-                                              Stroke="{DynamicResource Ink.Accent}" StrokeThickness="2.2"
-                                              Data="{StaticResource Ico.Check}"
-                                              Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
-                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource Ink.Text}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Description}" FontSize="11" Margin="0,2,0,0"
-                                                       Foreground="{DynamicResource Ink.Text2}"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                        <Button Grid.Column="2" x:Name="AuditionButton" Content="试听"
-                                                Style="{StaticResource AuditionButton}"
-                                                VerticalAlignment="Center"
-                                                Command="{Binding DataContext.TrialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"/>
-                                    </Grid>
+                                    <Button Grid.Column="1"
+                                            Background="Transparent" BorderThickness="0" Padding="5,0,4,0"
+                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                            FocusVisualStyle="{StaticResource InkFocusVisual}"
+                                            AutomationProperties.Name="{Binding Name}"
+                                            Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="14"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                                  Width="14" Height="14" VerticalAlignment="Center"
+                                                  Stroke="{DynamicResource Ink.Accent}" StrokeThickness="2.2"
+                                                  Data="{StaticResource Ico.Check}"
+                                                  Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+                                            <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Ink.Text}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Description}" FontSize="11" Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource Ink.Text2}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="2" x:Name="AuditionButton" Content="试听"
+                                            Style="{StaticResource AuditionButton}"
+                                            Margin="0,0,6,0" VerticalAlignment="Center"
+                                            Command="{Binding DataContext.TrialCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"/>
                                 </Grid>
                             </Border>
                         </DataTemplate>

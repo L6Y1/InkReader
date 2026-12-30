@@ -195,19 +195,8 @@
         <Setter Property="Effect" Value="{DynamicResource Ink.Shadow1}"/>
     </Style>
 
-    <!-- 「更多」弹层内的单行搜索框外框 -->
-    <Style x:Key="ShelfSearchInputBorder" TargetType="Border">
-        <Setter Property="Height" Value="30"/>
-        <Setter Property="CornerRadius" Value="7"/>
-        <Setter Property="Background" Value="{DynamicResource Ink.Field}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Style.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-            </Trigger>
-        </Style.Triggers>
-    </Style>
+    <!-- 「更多」弹层内的单行搜索框外框：复用全局 InputFieldBorder -->
+    <Style x:Key="ShelfSearchInputBorder" TargetType="Border" BasedOn="{StaticResource InputFieldBorder}"/>
 
     <!-- 排序字段行（Tag 绑定 IsSelected） -->
     <Style x:Key="ShelfSortOptionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -242,26 +231,27 @@
         </Style.Triggers>
     </Style>
 
-    <!-- 升序 / 降序轨道分段按钮（Tag 绑定 IsSelected）：
-         选中项用强调软底 + 1px 强调描边 + 加粗，避免夜间主题下 Surface 与 Surface2 几乎同色导致选中态难辨。 -->
+    <!-- 升序 / 降序轨道分段按钮（Tag 绑定 IsSelected）：与全局 SegRadio 同风格，
+         选中项 surface 浮起 + 0.5px 边框 + shadow-1 + accent 文字 + 加粗。 -->
     <Style x:Key="SortSegButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
         <Setter Property="Width" Value="62"/>
         <Setter Property="Height" Value="24"/>
-        <Setter Property="FontSize" Value="12.5"/>
-        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="Margin" Value="1,0"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="6" Background="{TemplateBinding Background}"
+                    <Border x:Name="Bd" CornerRadius="6.5" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
                         <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -269,16 +259,17 @@
         </Setter>
         <Style.Triggers>
             <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-                <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                <Setter Property="BorderThickness" Value="0.5"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Effect" Value="{DynamicResource Ink.Shadow1}"/>
             </DataTrigger>
         </Style.Triggers>
     </Style>
 
-    <!-- 书架管理 / 书籍菜单项 -->
+    <!-- 书架管理 / 书籍菜单项：悬停与键盘聚焦统一用 Surface2 + Text -->
     <Style x:Key="ShelfMenuButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
         <Setter Property="Height" Value="34"/>
@@ -297,12 +288,44 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
                             <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
                             <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 正向确认菜单按钮（如「复制到书架」确认）：实心 accent-fill + on-fill -->
+    <Style x:Key="ShelfMenuPrimaryButton" TargetType="Button" BasedOn="{StaticResource ShelfMenuButton}">
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.AccentFill}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.OnFill}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.9"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.78"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -383,23 +406,16 @@
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsMoreShelvesBatchMode}" Value="True">
                 <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
             </DataTrigger>
         </Style.Triggers>
     </Style>
 
-    <!-- 命名对话框输入框外框（聚焦 Accent，错误 Danger） -->
-    <Style x:Key="ShelfDialogInputBorder" TargetType="Border">
+    <!-- 命名对话框输入框外框（复用 InputFieldBorder：聚焦 Accent，错误 Danger） -->
+    <Style x:Key="ShelfDialogInputBorder" TargetType="Border" BasedOn="{StaticResource InputFieldBorder}">
         <Setter Property="Height" Value="36"/>
-        <Setter Property="CornerRadius" Value="8"/>
-        <Setter Property="Background" Value="{DynamicResource Ink.Field}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-        <Setter Property="BorderThickness" Value="1"/>
         <Style.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-            </Trigger>
             <DataTrigger Binding="{Binding HasError}" Value="True">
                 <Setter Property="BorderBrush" Value="{DynamicResource Ink.Danger}"/>
             </DataTrigger>
@@ -417,8 +433,8 @@
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsBatchSelected}" Value="True">
                 <!-- 浅色描边把勾选框与朱砂 / 赭石等暖色封面分开 -->
-                <Setter Property="Background" Value="{DynamicResource Ink.Accent}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Surface}"/>
+                <Setter Property="Background" Value="{DynamicResource Ink.AccentFill}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Ink.OnFill}"/>
                 <Setter Property="BorderThickness" Value="2"/>
             </DataTrigger>
         </Style.Triggers>
@@ -433,7 +449,9 @@
 
     <Style x:Key="ShelfBookBatchBarPrimary" TargetType="Button" BasedOn="{StaticResource ShelfBookBatchBarButton}">
         <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 

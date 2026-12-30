@@ -120,7 +120,7 @@
 
         <!-- ── 顶栏：居中悬浮胶囊 · 自动隐藏 ── -->
         <Border x:Name="ChromeTop" VerticalAlignment="Top" HorizontalAlignment="Center"
-                Margin="0,14,0,0" CornerRadius="23" Padding="10,0"
+                Margin="0,16,0,0" CornerRadius="23" Padding="10,0"
                 Background="{DynamicResource Ink.Surface}"
                 BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
                 Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
@@ -184,7 +184,7 @@
              版面宽度的比例算（见 UpdateBottomBarMetrics），随窗口缩放。 -->
         <Border x:Name="ChromeBottom" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                 Margin="24,0,24,14"
-                CornerRadius="12" Padding="20,10"
+                CornerRadius="14" Padding="20,10"
                 Background="{DynamicResource Ink.Surface}"
                 BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
                 Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
@@ -222,7 +222,8 @@
                 <TextBlock Grid.Column="1" x:Name="PageInfo" FontSize="12.5"
                            Foreground="{DynamicResource Ink.Text2}"
                            Width="120" TextTrimming="CharacterEllipsis"
-                           TextAlignment="Center" HorizontalAlignment="Center"
+                           TextAlignment="Left" HorizontalAlignment="Left"
+                           Typography.NumeralAlignment="Tabular"
                            VerticalAlignment="Center" Margin="18,0,0,0"
                            Text="{Binding PageInfoText, Mode=OneWay}"/>
             </Grid>
@@ -237,15 +238,15 @@
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd" CornerRadius="17" Height="34" Padding="13,0"
-                            Background="{DynamicResource Ink.Accent}"
+                            Background="{DynamicResource Ink.AccentFill}"
                             BorderThickness="0"
                             Effect="{DynamicResource Ink.Shadow2}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path x:Name="Ico" Style="{StaticResource IconPath}"
                                   Width="14" Height="14" Data="{StaticResource Ico.Speaker}"
-                                  Stroke="{DynamicResource Ink.OnAccent}" Margin="0,0,7,0"/>
+                                  Stroke="{DynamicResource Ink.OnFill}" Margin="0,0,7,0"/>
                             <TextBlock Text="从这里开始听" FontSize="12.5"
-                                       Foreground="{DynamicResource Ink.OnAccent}"
+                                       Foreground="{DynamicResource Ink.OnFill}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>

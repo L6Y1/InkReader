@@ -58,7 +58,7 @@
                     <MouseBinding MouseAction="LeftClick" Command="{Binding ConfirmCancelCommand}"/>
                 </Rectangle.InputBindings>
             </Rectangle>
-            <Border x:Name="ConfirmCard" Width="284" CornerRadius="12" Padding="20"
+            <Border x:Name="ConfirmCard" Width="284" CornerRadius="14" Padding="20"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource Ink.Surface}"
                     BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"

@@ -2,13 +2,9 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- 目录规则与替换净化两个面板共用的卡片、分段、复选、规则行、按钮样式（规范 §3.16） -->
     <!-- 卡片（规范 §3.15 B / §3.16 B：宽 286、surface/card 底、1px border、圆角 10、内边距 12） -->
-        <Style x:Key="RuleCard" TargetType="Border">
+        <Style x:Key="RuleCard" TargetType="Border" BasedOn="{StaticResource InkCard}">
             <Setter Property="Margin" Value="6,0,6,12"/>
             <Setter Property="Padding" Value="12"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-            <Setter Property="Background" Value="{DynamicResource Ink.Card}"/>
         </Style>
 
         <Style x:Key="CardTitle" TargetType="TextBlock">
@@ -35,12 +31,6 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="LineHeight" Value="16"/>
             <Setter Property="Margin" Value="0,5,0,0"/>
-        </Style>
-
-        <Style x:Key="SegTrack" TargetType="Border">
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="3"/>
-            <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
         </Style>
 
         <!-- 两段分段控件（复用 SegRadio，禁用时整段变淡） -->
@@ -117,7 +107,7 @@
             </Setter>
         </Style>
 
-        <!-- 候选项小按钮（启用）：26 高、accent-soft 底 + accent 字 -->
+        <!-- 候选项小按钮（启用）：26 高、accent-soft 底 + text 字 -->
         <Style x:Key="RuleMini" TargetType="Button">
             <Setter Property="Height" Value="26"/>
             <Setter Property="Padding" Value="9,0"/>
@@ -125,17 +115,19 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
-            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" CornerRadius="7" Background="{DynamicResource Ink.AccentSoft}"
+                                BorderBrush="Transparent" BorderThickness="1"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Border}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -253,5 +245,23 @@
 
         <Style x:Key="RuleDanger" TargetType="Button" BasedOn="{StaticResource RuleLink}">
             <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="7" Background="Transparent"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.DangerSoft}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 </ResourceDictionary>

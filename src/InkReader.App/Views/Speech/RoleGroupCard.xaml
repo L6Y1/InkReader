@@ -1,0 +1,130 @@
+<UserControl x:Class="InkReader.App.Views.Speech.RoleGroupCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 角色组卡片（固定角色 / 临时角色共用）：标题 + 计数胶囊 + 组内搜索框 + 固定高 176 滚动列表 -->
+    <UserControl.Resources>
+        <ResourceDictionary Source="SpeechStyles.xaml"/>
+    </UserControl.Resources>
+    <Border Style="{StaticResource InkCard}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="36"/>
+                <RowDefinition Height="176"/>
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Padding="10,0,6,0"
+                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" x:Name="TitleLabel"
+                               Text="{Binding Title, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                               FontSize="12" FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource Ink.Text2}"/>
+                    <Border Grid.Column="1" Height="18" MinWidth="18" Padding="5,0"
+                            Margin="6,0,0,0" CornerRadius="9"
+                            Background="{DynamicResource Ink.Surface2}"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="CountLabel" Text="{Binding CountText}"
+                                   FontSize="10.5" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Ink.Text2}"/>
+                    </Border>
+                    <Border x:Name="SearchBox" Grid.Column="3"
+                            Width="124" Height="26" Padding="7,0,6,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource InputFieldBorder}"
+                            Visibility="{Binding HasMembers, Converter={StaticResource Bool2Vis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="13"/>
+                                <ColumnDefinition Width="5"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Path Grid.Column="0" Data="{StaticResource Ico.Search}"
+                                  Width="13" Height="13" Stretch="Uniform" Fill="Transparent"
+                                  Stroke="{DynamicResource Ink.Text2}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                            <TextBox x:Name="SearchInput" Grid.Column="2"
+                                     Style="{StaticResource BareTextBox}" FontSize="11.5"
+                                     VerticalContentAlignment="Center"
+                                     Foreground="{DynamicResource Ink.Text}"
+                                     AutomationProperties.Name="{Binding SearchAutomationName, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                     Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock Grid.Column="2" Text="搜索角色" FontSize="11.5"
+                                       VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource Ink.Text2}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=SearchInput}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button x:Name="ClearButton" Grid.Column="3"
+                                    Style="{StaticResource SearchClearButton}"
+                                    Command="{Binding ClearQueryCommand}"
+                                    Click="ClearButton_Click"
+                                    ToolTip="清空搜索" AutomationProperties.Name="清空搜索"
+                                    Visibility="{Binding HasQuery, Converter={StaticResource Bool2Vis}}">
+                                <Path Data="{StaticResource Ico.Close}" Width="9" Height="9"
+                                      Stretch="Uniform" Fill="Transparent"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"
+                                      StrokeThickness="2.2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+            <Grid Grid.Row="1" Height="176">
+                <ScrollViewer x:Name="ListScroller"
+                              Style="{StaticResource OverlayScrollViewer}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              PreviewMouseWheel="ListScroller_PreviewMouseWheel"
+                              ScrollChanged="ListScroller_ScrollChanged">
+                    <StackPanel Margin="4">
+                        <ItemsControl x:Name="PresentList"
+                                      ItemsSource="{Binding Present}"
+                                      Tag="{Binding Keyword}"
+                                      ItemTemplate="{StaticResource RoleRowTemplate}"/>
+                        <Grid x:Name="MissingDivider" Height="24" Margin="4,0,4,0"
+                              Visibility="{Binding ShowDivider, Converter={StaticResource Bool2Vis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding DividerText}"
+                                       FontSize="10.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Ink.Text2}"/>
+                            <Rectangle Grid.Column="1" Height="1" Margin="6,4,0,0"
+                                       VerticalAlignment="Center"
+                                       Fill="{DynamicResource Ink.Border}"/>
+                        </Grid>
+                        <ItemsControl x:Name="MissingList"
+                                      ItemsSource="{Binding Missing}"
+                                      Tag="{Binding Keyword}"
+                                      ItemTemplate="{StaticResource RoleRowTemplate}"/>
+                    </StackPanel>
+                </ScrollViewer>
+                <TextBlock x:Name="EmptyLabel" Text="{Binding EmptyText}"
+                           FontSize="11.5" LineHeight="19" Margin="14,0"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Ink.Text2}"
+                           Visibility="{Binding ShowEmpty, Converter={StaticResource Bool2Vis}}"/>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

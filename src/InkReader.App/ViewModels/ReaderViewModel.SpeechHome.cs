@@ -193,6 +193,10 @@ public partial class ReaderViewModel
 
     public string SpeechBookTitle => BookTitle;
 
+    public string SpeechBookCoverTitle => BookTitle;
+
+    public System.Windows.Media.Brush SpeechBookCoverBrush => ShelfViewModel.CoverBrushFor(_bookId);
+
     public string SpeechBookChapter => ChapterTitle;
 
     public string SpeechBookMeta
@@ -268,6 +272,8 @@ public partial class ReaderViewModel
         OnPropertyChanged(nameof(SpeechChecklistLeft));
         OnPropertyChanged(nameof(SpeechChecklistHead));
         OnPropertyChanged(nameof(SpeechBookTitle));
+        OnPropertyChanged(nameof(SpeechBookCoverTitle));
+        OnPropertyChanged(nameof(SpeechBookCoverBrush));
         OnPropertyChanged(nameof(SpeechBookChapter));
         OnPropertyChanged(nameof(SpeechBookMeta));
         OnPropertyChanged(nameof(SpeechBookProgress));

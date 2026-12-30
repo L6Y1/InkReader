@@ -4,10 +4,12 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Tokens.xaml"/>
                 <ResourceDictionary Source="Themes/Icons.xaml"/>
-                <ResourceDictionary Source="Themes/Styles.xaml"/>
-                <ResourceDictionary Source="Views/settings/RulePanelStyles.xaml"/>
-                <ResourceDictionary Source="Views/shelf/ShelfStyles.xaml"/>
+                <ResourceDictionary Source="Themes/Primitives.xaml"/>
+                <ResourceDictionary Source="Themes/ListAndMenus.xaml"/>
+                <ResourceDictionary Source="Views/Settings/RulePanelStyles.xaml"/>
+                <ResourceDictionary Source="Views/Shelf/ShelfStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

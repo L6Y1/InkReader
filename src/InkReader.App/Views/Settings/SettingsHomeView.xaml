@@ -17,41 +17,47 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel Margin="0,0,10,0" Cursor="Hand" Background="Transparent">
-                            <StackPanel.InputBindings>
-                                <MouseBinding MouseAction="LeftClick"
-                                              Command="{Binding DataContext.SelectThemeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                              CommandParameter="{Binding}"/>
-                            </StackPanel.InputBindings>
-                            <Border Height="44" CornerRadius="8" BorderThickness="2"
-                                    Cursor="Hand" Background="Transparent">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <Border CornerRadius="4" Margin="6" Background="{Binding ChipBrush}"/>
-                            </Border>
-                            <TextBlock Text="{Binding Name}" FontSize="11.5"
-                                       HorizontalAlignment="Center" Margin="0,5,0,0">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
+                        <Button Margin="0,0,10,0" Padding="0" Height="NaN"
+                                Background="Transparent" BorderThickness="0"
+                                FocusVisualStyle="{StaticResource InkFocusVisual}"
+                                AutomationProperties.Name="{Binding Name}"
+                                Command="{Binding DataContext.SelectThemeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <StackPanel Background="Transparent">
+                                        <Border x:Name="Swatch" Height="44" CornerRadius="8" BorderThickness="2"
+                                                Background="Transparent">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Border CornerRadius="4" Margin="6" Background="{Binding ChipBrush}"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                   HorizontalAlignment="Center" Margin="0,5,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -64,7 +70,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="50"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="52"/>
+                    <ColumnDefinition Width="46"/>
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="34"/>
@@ -79,6 +85,7 @@
                         Value="{Binding FontSize, Mode=TwoWay}"/>
                 <TextBlock Grid.Row="0" Grid.Column="2" x:Name="FontSizeLabel"
                            FontSize="11" TextAlignment="Right"
+                           Typography.NumeralAlignment="Tabular"
                            VerticalAlignment="Center"
                            Text="{Binding FontSizeText}"
                            Foreground="{DynamicResource Ink.Text}"/>
@@ -91,6 +98,7 @@
                         Value="{Binding LineSpacingSlider, Mode=TwoWay}"/>
                 <TextBlock Grid.Row="1" Grid.Column="2" x:Name="LineSpacingLabel"
                            FontSize="11" TextAlignment="Right"
+                           Typography.NumeralAlignment="Tabular"
                            VerticalAlignment="Center"
                            Text="{Binding LineSpacingText}"
                            Foreground="{DynamicResource Ink.Text}"/>
@@ -116,9 +124,9 @@
                         <TextBlock Text="页眉页脚 · 正文边距 · 字体与间距" FontSize="11"
                                    Foreground="{DynamicResource Ink.Text2}" Margin="0,2,0,0"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="1" Text="›" FontSize="14"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Center"/>
+                    <Path Grid.Column="1" Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Ico.ChevR}" Stroke="{DynamicResource Ink.Text2}"
+                          VerticalAlignment="Center"/>
                 </Grid>
             </Button>
             <Button x:Name="SetLinkVoice" Style="{StaticResource SetLinkButton}"
@@ -134,9 +142,9 @@
                         <TextBlock Text="语音平台 · 默认音色 · 缓存" FontSize="11"
                                    Foreground="{DynamicResource Ink.Text2}" Margin="0,2,0,0"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="1" Text="›" FontSize="14"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Center"/>
+                    <Path Grid.Column="1" Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Ico.ChevR}" Stroke="{DynamicResource Ink.Text2}"
+                          VerticalAlignment="Center"/>
                 </Grid>
             </Button>
             <Button x:Name="SetLinkToc" Style="{StaticResource SetLinkButton}"
@@ -152,9 +160,9 @@
                         <TextBlock Text="章节 · 卷 · 正则规则" FontSize="11"
                                    Foreground="{DynamicResource Ink.Text2}" Margin="0,2,0,0"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="1" Text="›" FontSize="14"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Center"/>
+                    <Path Grid.Column="1" Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Ico.ChevR}" Stroke="{DynamicResource Ink.Text2}"
+                          VerticalAlignment="Center"/>
                 </Grid>
             </Button>
             <Button x:Name="SetLinkReplace" Style="{StaticResource SetLinkButton}"
@@ -179,9 +187,9 @@
                         <TextBlock Text="待确认" FontSize="10"
                                    Foreground="{DynamicResource Ink.Warn}"/>
                     </Border>
-                    <TextBlock Grid.Column="2" Text="›" FontSize="14"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Center"/>
+                    <Path Grid.Column="2" Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Ico.ChevR}" Stroke="{DynamicResource Ink.Text2}"
+                          VerticalAlignment="Center"/>
                 </Grid>
             </Button>
             <Button x:Name="SetLinkTap" Style="{StaticResource SetLinkButton}"
@@ -197,9 +205,9 @@
                         <TextBlock Text="九宫格动作映射" FontSize="11"
                                    Foreground="{DynamicResource Ink.Text2}" Margin="0,2,0,0"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="1" Text="›" FontSize="14"
-                               Foreground="{DynamicResource Ink.Text2}"
-                               VerticalAlignment="Center"/>
+                    <Path Grid.Column="1" Style="{StaticResource IconPath}" Width="14" Height="14"
+                          Data="{StaticResource Ico.ChevR}" Stroke="{DynamicResource Ink.Text2}"
+                          VerticalAlignment="Center"/>
                 </Grid>
             </Button>
         </StackPanel>

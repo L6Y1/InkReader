@@ -271,6 +271,11 @@ public partial class DrawerView : UserControl
             {
                 done = _tocScrollAttempt >= TocScrollMaxAttempts;
             }
+            else if (wanted <= 0.5)
+            {
+                // 已停在列表最顶（上方无未实现行引起的虚拟化漂移），避免高 DPI 下 ListBox 1px 内边距把 offset=0 推偏为 1
+                done = true;
+            }
             else if (_tocAlignItem is { } item
                      && ChapterList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row)
             {

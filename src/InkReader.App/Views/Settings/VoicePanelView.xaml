@@ -35,22 +35,6 @@
             <Setter Property="SnapsToDevicePixels" Value="True"/>
         </Style>
 
-        <!-- 小分段槽（.lh-seg）：surface2 轨道 + 3 内边距 + 9 圆角 -->
-        <Style x:Key="SegTrack" TargetType="Border">
-            <Setter Property="CornerRadius" Value="9"/>
-            <Setter Property="Padding" Value="3"/>
-            <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
-        </Style>
-
-        <!-- 输入框外壳（.mini-input）：30 高、7 圆角、surface2 底 + 1px 描边 -->
-        <Style x:Key="FieldBorder" TargetType="Border">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="CornerRadius" Value="7"/>
-            <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-        </Style>
-
         <!-- 设置行标签（.set-row label）：宽 66、12.5 号 ·text-2 -->
         <Style x:Key="RowLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12.5"/>
@@ -58,13 +42,9 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
-        <!-- 手风琴槽卡片（.slot）：卡片底 + 1px 描边 + 10 圆角；目录不可用时降到 0.6 不透明度 -->
-        <Style x:Key="SlotCard" TargetType="Border">
+        <!-- 手风琴槽卡片：复用 InkCard 12px 圆角 -->
+        <Style x:Key="SlotCard" TargetType="Border" BasedOn="{StaticResource InkCard}">
             <Setter Property="Margin" Value="0,0,0,8"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Background" Value="{DynamicResource Ink.Card}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Ink.Border}"/>
-            <Setter Property="BorderThickness" Value="1"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsEnabled}" Value="False">
                     <Setter Property="Opacity" Value="0.6"/>
@@ -96,7 +76,7 @@
                     ToolTip="返回设置" Command="{Binding BackToHomeCommand}">
                 <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
             </Button>
-            <TextBlock Grid.Column="2" Text="朗读设置" FontSize="15"
+            <TextBlock Grid.Column="2" Text="朗读设置" FontSize="16" FontWeight="SemiBold"
                        FontFamily="{StaticResource Ink.DisplayFont}"
                        Foreground="{DynamicResource Ink.Text}"
                        VerticalAlignment="Center"/>
@@ -105,11 +85,11 @@
         <!-- 两个二级页签（.seg-tabs）：语音服务 / 音色与缓存；默认落在「语音服务」 -->
         <Border x:Name="VoiceTabsHost" Margin="6,0,6,10" Style="{StaticResource SegTrack}">
             <UniformGrid Rows="1">
-                <RadioButton x:Name="VoiceTabService" GroupName="VoiceTabs" Style="{StaticResource LhRadio}"
-                             Height="30" FontSize="12.5" Content="语音服务"
+                <RadioButton x:Name="VoiceTabService" GroupName="VoiceTabs" Style="{StaticResource SubTabRadio}"
+                             Content="语音服务"
                              IsChecked="{Binding IsVoiceServiceTab, Mode=TwoWay}"/>
-                <RadioButton x:Name="VoiceTabVoices" GroupName="VoiceTabs" Style="{StaticResource LhRadio}"
-                             Height="30" FontSize="12.5" Content="音色与缓存"
+                <RadioButton x:Name="VoiceTabVoices" GroupName="VoiceTabs" Style="{StaticResource SubTabRadio}"
+                             Content="音色与缓存"
                              IsChecked="{Binding IsVoiceVoicesTab, Mode=TwoWay}"/>
             </UniformGrid>
         </Border>
@@ -175,7 +155,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="接口地址" Style="{StaticResource RowLabel}"/>
-                    <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                    <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                         <TextBox x:Name="AiBaseBox" Style="{StaticResource BareTextBox}"
                                  FontSize="12" Margin="8,0" VerticalContentAlignment="Center"
                                  ToolTip="接口地址，例如 https://api.deepseek.com/v1"
@@ -190,7 +170,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="模型" Style="{StaticResource RowLabel}"/>
-                    <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                    <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                         <TextBox x:Name="AiModelBox" Style="{StaticResource BareTextBox}"
                                  FontSize="12" Margin="8,0" VerticalContentAlignment="Center"
                                  ToolTip="模型名，例如 deepseek-chat"
@@ -205,7 +185,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="AI 密钥" Style="{StaticResource RowLabel}"/>
-                    <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                    <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                         <PasswordBox x:Name="AiKeyBox" FontSize="12" Margin="8,0"
                                      Background="Transparent" BorderThickness="0"
                                      VerticalContentAlignment="Center"
@@ -246,7 +226,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="SecretId" Style="{StaticResource RowLabel}"/>
-                        <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                        <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                             <PasswordBox x:Name="TencentIdBox" FontSize="12" Margin="8,0"
                                          Background="Transparent" BorderThickness="0"
                                          VerticalContentAlignment="Center" ToolTip="SecretId"/>
@@ -261,7 +241,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="SecretKey" Style="{StaticResource RowLabel}"/>
-                        <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                        <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                             <PasswordBox x:Name="TencentKeyBox" FontSize="12" Margin="8,0"
                                          Background="Transparent" BorderThickness="0"
                                          VerticalContentAlignment="Center" ToolTip="SecretKey"/>
@@ -279,7 +259,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="API Key" Style="{StaticResource RowLabel}"/>
-                        <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                        <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                             <PasswordBox x:Name="DoubaoApiKeyBox" FontSize="12" Margin="8,0"
                                          Background="Transparent" BorderThickness="0"
                                          VerticalContentAlignment="Center" ToolTip="豆包 3.0 的 API Key（语音合成）"/>
@@ -294,7 +274,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="AccessKey" Style="{StaticResource RowLabel}"/>
-                        <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                        <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                             <PasswordBox x:Name="VolcAccessKeyBox" FontSize="12" Margin="8,0"
                                          Background="Transparent" BorderThickness="0"
                                          VerticalContentAlignment="Center" ToolTip="火山引擎 AccessKey（拉取音色列表）"/>
@@ -309,7 +289,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="SecretKey" Style="{StaticResource RowLabel}"/>
-                        <Border Grid.Column="1" Style="{StaticResource FieldBorder}">
+                        <Border Grid.Column="1" Style="{StaticResource InputFieldBorder}">
                             <PasswordBox x:Name="VolcSecretKeyBox" FontSize="12" Margin="8,0"
                                          Background="Transparent" BorderThickness="0"
                                          VerticalContentAlignment="Center" ToolTip="火山引擎 SecretKey（拉取音色列表）"/>
@@ -326,10 +306,9 @@
                         Style="{StaticResource PrimaryButton}" Margin="6,12,6,0"
                         HorizontalAlignment="Stretch" Click="OnSaveServiceClick"/>
 
-                <!-- 目录状态卡（仅豆包平台，规范 v2.9 决策 4·B）：圆点 + 主文 + 副文 + 弱操作「刷新 / 重试」 -->
-                <Border x:Name="DoubaoDirectoryCard" Margin="6,10,6,0" CornerRadius="8" Padding="8,8,10,8"
-                        Background="{DynamicResource Ink.Surface2}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                <!-- 目录状态卡（仅豆包平台）：圆点区分 ok / warn / danger + 弱操作 QuietButton -->
+                <Border x:Name="DoubaoDirectoryCard" Margin="6,10,6,0" Padding="10,9"
+                        Style="{StaticResource InkCard}"
                         Visibility="{Binding VoicePanel.ShowDirectoryCard, Converter={StaticResource Bool2Vis}}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -346,8 +325,11 @@
                                          VerticalAlignment="Top">
                                     <Ellipse.Style>
                                         <Style TargetType="Ellipse">
-                                            <Setter Property="Fill" Value="{DynamicResource Ink.Text2}"/>
+                                            <Setter Property="Fill" Value="{DynamicResource Ink.Ok}"/>
                                             <Style.Triggers>
+                                                <DataTrigger Binding="{Binding VoicePanel.DirectoryIsMuted}" Value="True">
+                                                    <Setter Property="Fill" Value="{DynamicResource Ink.Warn}"/>
+                                                </DataTrigger>
                                                 <DataTrigger Binding="{Binding VoicePanel.DirectoryIsError}" Value="True">
                                                     <Setter Property="Fill" Value="{DynamicResource Ink.Danger}"/>
                                                 </DataTrigger>
@@ -380,8 +362,7 @@
                         </StackPanel>
                         <Button Grid.Column="1" x:Name="DirectoryActionButton"
                                 Content="{Binding VoicePanel.DirectoryActionText}"
-                                Height="30" Padding="10,0" FontSize="11.5"
-                                Foreground="{DynamicResource Ink.Text2}"
+                                Style="{StaticResource QuietButton}"
                                 Margin="8,0,0,0" VerticalAlignment="Center"
                                 Command="{Binding VoicePanel.RefreshDoubaoCommand}"
                                 IsEnabled="{Binding VoicePanel.DirectoryActionEnabled}"
@@ -442,6 +423,7 @@
                             Value="{Binding Voice.Rate, Mode=TwoWay}"/>
                     <TextBlock Grid.Column="2" x:Name="TtsRateLabel"
                                FontSize="11" TextAlignment="Right"
+                               Typography.NumeralAlignment="Tabular"
                                VerticalAlignment="Center"
                                Text="{Binding Voice.RateText}"
                                Foreground="{DynamicResource Ink.Text}"/>
@@ -459,14 +441,27 @@
                         <DataTemplate>
                             <Border Style="{StaticResource SlotCard}">
                                 <StackPanel>
-                                    <!-- 槽头 44 高：槽名 + 当前音色（右对齐、省略）+ 箭头（展开旋转 180°） -->
-                                    <Border x:Name="SlotHead" Height="44" Padding="12,0"
-                                            Background="Transparent" Cursor="Hand">
-                                        <Border.InputBindings>
-                                            <MouseBinding MouseAction="LeftClick"
-                                                          Command="{Binding DataContext.VoicePanel.ToggleDefaultVoicePickerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                          CommandParameter="{Binding}"/>
-                                        </Border.InputBindings>
+                                    <!-- 槽头 44 高：改为 Button 支持键盘 Tab 聚焦、Enter/Space 展开与悬停背景 -->
+                                    <Button x:Name="SlotHead" Height="44" Padding="12,0"
+                                            HorizontalContentAlignment="Stretch"
+                                            Background="Transparent" BorderThickness="0"
+                                            FocusVisualStyle="{StaticResource InkFocusVisual}"
+                                            AutomationProperties.Name="{Binding Label}"
+                                            Command="{Binding DataContext.VoicePanel.ToggleDefaultVoicePickerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" CornerRadius="11" Padding="{TemplateBinding Padding}"
+                                                        Background="{TemplateBinding Background}">
+                                                    <ContentPresenter VerticalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -515,7 +510,7 @@
                                                 </Path.Style>
                                             </Path>
                                         </Grid>
-                                    </Border>
+                                    </Button>
 
                                     <!-- 槽体：音色选择器（紧凑形态）+ 已选说明 -->
                                     <Border Visibility="{Binding IsExpanded, Converter={StaticResource Bool2Vis}}"
@@ -543,9 +538,7 @@
 
             <!-- 语音缓存（.cache-blk）：已用容量 + 清空后需重新合成 + 危险文字按钮；槽展开时整组暂时收起 -->
             <StackPanel Margin="6,0,6,10" Style="{StaticResource CacheGroup}">
-                <Border CornerRadius="10" Padding="12,10,10,10"
-                        Background="{DynamicResource Ink.Card}"
-                        BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1">
+                <Border Padding="12,10,10,10" Style="{StaticResource InkCard}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

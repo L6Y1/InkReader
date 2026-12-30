@@ -1,0 +1,212 @@
+<UserControl x:Class="InkReader.App.Views.Settings.TocRulesPanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="clr-namespace:InkReader.App.Views.Settings">
+    <!-- 设置 › 目录规则：列表态与三级编辑态互斥；全局/本书复用同一条规则行模板 -->
+    <UserControl.Resources>
+        <DataTemplate x:Key="TocRuleRowTemplate">
+            <Grid>
+                <Button Style="{StaticResource RuleRow}"
+                        Command="{Binding DataContext.Toc.EditRuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}">
+                    <StackPanel Margin="0,0,42,0">
+                        <WrapPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" FontSize="13" Margin="0,0,5,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                                                <Setter Property="FontWeight" Value="Normal"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Border CornerRadius="4" Padding="5,1" Margin="0,0,4,0" VerticalAlignment="Center"
+                                    Background="{DynamicResource Ink.Surface2}"
+                                    Visibility="{Binding ShowBuiltinTag, Converter={StaticResource Bool2Vis}}">
+                                <TextBlock Text="内置" FontSize="10" FontWeight="Medium"
+                                           Foreground="{DynamicResource Ink.Text2}"/>
+                            </Border>
+                            <Border CornerRadius="4" Padding="5,1" Margin="0,0,4,0" VerticalAlignment="Center"
+                                    Background="{DynamicResource Ink.OkSoft}"
+                                    Visibility="{Binding ShowCustomTag, Converter={StaticResource Bool2Vis}}">
+                                <TextBlock Text="自建" FontSize="10" FontWeight="Medium"
+                                           Foreground="{DynamicResource Ink.Ok}"/>
+                            </Border>
+                            <Border CornerRadius="4" Padding="5,1" Margin="0,0,4,0" VerticalAlignment="Center"
+                                    Background="{DynamicResource Ink.AccentSoft}"
+                                    Visibility="{Binding ShowBookTag, Converter={StaticResource Bool2Vis}}">
+                                <TextBlock Text="仅本书" FontSize="10" FontWeight="Medium"
+                                           Foreground="{DynamicResource Ink.Text}"/>
+                            </Border>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding Meta}" FontSize="11" Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource Ink.Text2}"/>
+                    </StackPanel>
+                </Button>
+                <ToggleButton Style="{StaticResource ToggleSwitch}"
+                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                              Margin="0,0,6,0"
+                              ToolTip="{Binding Name}"
+                              AutomationProperties.Name="{Binding Name}"
+                              IsChecked="{Binding IsEnabled, Mode=TwoWay}"/>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="SubToc">
+        <!-- ================= 列表态 ================= -->
+        <StackPanel Visibility="{Binding Toc.IsListOpen, Converter={StaticResource Bool2Vis}}">
+            <Grid Margin="6,6,6,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" x:Name="TocBackButton"
+                        Style="{StaticResource IconButton}" Width="30" Height="30"
+                        ToolTip="返回设置" Command="{Binding BackToHomeCommand}">
+                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
+                </Button>
+                <TextBlock Grid.Column="2" Text="目录规则" FontSize="16" FontWeight="SemiBold"
+                           FontFamily="{StaticResource Ink.DisplayFont}"
+                           Foreground="{DynamicResource Ink.Text}"
+                           VerticalAlignment="Center"/>
+            </Grid>
+
+            <Border x:Name="TocTabHost" Style="{StaticResource SegTrack}" Margin="6,0,6,10">
+                <UniformGrid Rows="1">
+                    <RadioButton x:Name="TocTabGlobal" GroupName="TocTab"
+                                 Style="{StaticResource SubTabRadio}" Content="全局规则"
+                                 IsChecked="{Binding Toc.IsGlobalTab, Mode=TwoWay}"/>
+                    <RadioButton x:Name="TocTabBook" GroupName="TocTab"
+                                 Style="{StaticResource SubTabRadio}" Content="本书规则"
+                                 IsChecked="{Binding Toc.IsBookTab, Mode=TwoWay}"/>
+                </UniformGrid>
+            </Border>
+
+            <TextBlock Text="对所有书籍生效；内置规则保持现有识别行为。"
+                       FontSize="11" Foreground="{DynamicResource Ink.Text2}"
+                       Margin="6,0,6,10" TextWrapping="Wrap" LineHeight="16"
+                       Visibility="{Binding Toc.IsGlobalTab, Converter={StaticResource Bool2Vis}}"/>
+            <TextBlock Text="{Binding Toc.BookScopeHintText}"
+                       FontSize="11" Foreground="{DynamicResource Ink.Text2}"
+                       Margin="6,0,6,10" TextWrapping="Wrap" LineHeight="16"
+                       Visibility="{Binding Toc.IsBookTab, Converter={StaticResource Bool2Vis}}"/>
+
+            <StackPanel x:Name="TocBookBlock" Margin="6,0,6,12"
+                        Visibility="{Binding Toc.ShowBookBlock, Converter={StaticResource Bool2Vis}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="当前书" FontSize="11"
+                               Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Toc.BookTitle}" FontSize="11"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               TextTrimming="CharacterEllipsis" MaxWidth="140"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                               ToolTip="{Binding Toc.BookTitle}"/>
+                </Grid>
+                <TextBlock x:Name="TocBookSummary" Text="{Binding Toc.BookSummaryText}" FontSize="11"
+                           Foreground="{DynamicResource Ink.Text2}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <!-- 全局规则页签 -->
+            <StackPanel Visibility="{Binding Toc.IsGlobalTab, Converter={StaticResource Bool2Vis}}">
+                <Grid Margin="12,0,12,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="规则" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Toc.EnabledCountText}"
+                               FontSize="11" Foreground="{DynamicResource Ink.Text2}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Margin="0,0,8,0"/>
+                    <Button Grid.Column="2" x:Name="TocNewRuleButton" Style="{StaticResource RuleNew}"
+                            Command="{Binding Toc.NewRuleCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                  Data="{StaticResource Ico.Plus}" Stroke="{DynamicResource Ink.Accent}"
+                                  Margin="0,0,4,0"/>
+                            <TextBlock Text="新建" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <TextBlock Text="{Binding Toc.RulesEmptyText}" FontSize="11.5"
+                           Foreground="{DynamicResource Ink.Text2}" HorizontalAlignment="Center"
+                           Margin="0,14,0,10"
+                           Visibility="{Binding Toc.ShowRulesEmpty, Converter={StaticResource Bool2Vis}}"/>
+
+                <ItemsControl x:Name="TocGlobalRuleList" ItemsSource="{Binding Toc.GlobalRules}"
+                              ItemTemplate="{StaticResource TocRuleRowTemplate}" Margin="6,0,6,0"/>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,2"
+                            Visibility="{Binding Toc.ShowResetBuiltins, Converter={StaticResource Bool2Vis}}">
+                    <Button x:Name="TocResetBuiltinsButton" Style="{StaticResource RuleLink}"
+                            Content="恢复内置规则默认"
+                            Command="{Binding Toc.ResetBuiltinsCommand}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 本书规则页签 -->
+            <StackPanel Visibility="{Binding Toc.IsBookTab, Converter={StaticResource Bool2Vis}}">
+                <Border x:Name="TocBookTabHint" Style="{StaticResource RuleCard}"
+                        Visibility="{Binding Toc.ShowBookTabHint, Converter={StaticResource Bool2Vis}}">
+                    <TextBlock Text="打开一本书后可配置本书规则；本书规则只对当前书生效，并在匹配时优先于全局规则。"
+                               FontSize="11.5" Foreground="{DynamicResource Ink.Text2}"
+                               TextWrapping="Wrap" LineHeight="17"/>
+                </Border>
+
+                <StackPanel Visibility="{Binding Toc.ShowRulesList, Converter={StaticResource Bool2Vis}}">
+                    <Grid Margin="12,0,12,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="规则" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Toc.EnabledCountText}"
+                                   FontSize="11" Foreground="{DynamicResource Ink.Text2}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Margin="0,0,8,0"/>
+                        <Button Grid.Column="2" x:Name="TocNewBookRuleButton" Style="{StaticResource RuleNew}"
+                                Command="{Binding Toc.NewRuleCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}" Width="12" Height="12"
+                                      Data="{StaticResource Ico.Plus}" Stroke="{DynamicResource Ink.Accent}"
+                                      Margin="0,0,4,0"/>
+                                <TextBlock Text="新建" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <TextBlock Text="{Binding Toc.RulesEmptyText}" FontSize="11.5"
+                               Foreground="{DynamicResource Ink.Text2}" HorizontalAlignment="Center"
+                               Margin="0,14,0,10"
+                               Visibility="{Binding Toc.ShowRulesEmpty, Converter={StaticResource Bool2Vis}}"/>
+
+                    <ItemsControl x:Name="TocBookRuleList" ItemsSource="{Binding Toc.BookRules}"
+                                  ItemTemplate="{StaticResource TocRuleRowTemplate}" Margin="6,0,6,0"/>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- ================= 规则编辑态（三级视图） ================= -->
+        <settings:TocRuleEditorView x:Name="EditorView"
+                                    Visibility="{Binding Toc.IsOpenEditor, Converter={StaticResource Bool2Vis}}"/>
+    </StackPanel>
+</UserControl>

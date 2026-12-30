@@ -1,0 +1,377 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:InkReader.App.Controls">
+    <!-- 朗读页签专用样式与模板（角色行、清单行、服务卡、播放主按钮、组内搜索框） -->
+
+    <Style x:Key="RoleRowHitButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Ring" CornerRadius="7" Background="Transparent"
+                            BorderBrush="Transparent" BorderThickness="2">
+                        <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Ring" Property="Opacity" Value="0.7"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="RolePinButton" TargetType="Button">
+        <Setter Property="Width" Value="26"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="ToolTipService.InitialShowDelay" Value="420"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="7" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SearchClearButton" TargetType="Button">
+        <Setter Property="Width" Value="18"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource InkFocusVisual}"/>
+        <Setter Property="ToolTipService.InitialShowDelay" Value="420"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="9" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SvcCard" TargetType="Border" BasedOn="{StaticResource InkCard}">
+        <Setter Property="Margin" Value="6,0,6,0"/>
+        <Setter Property="Padding" Value="10,12"/>
+    </Style>
+
+    <Style x:Key="CtlMainButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Width" Value="36"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+        <Setter Property="ToolTipService.InitialShowDelay" Value="420"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="10"
+                            Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.86"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="BookTrackBar" TargetType="ProgressBar">
+        <Setter Property="Height" Value="5"/>
+        <Setter Property="Minimum" Value="0"/>
+        <Setter Property="Maximum" Value="100"/>
+        <Setter Property="Background" Value="{DynamicResource Ink.Track}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.AccentFill}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid>
+                        <Border x:Name="PART_Track" Height="5" CornerRadius="3"
+                                Background="{TemplateBinding Background}"/>
+                        <Border x:Name="PART_Indicator" Height="5" CornerRadius="3"
+                                HorizontalAlignment="Left"
+                                Background="{TemplateBinding Foreground}"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate x:Key="ChecklistRowTemplate">
+        <Border BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,1,0,0" Padding="0,9">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Ellipse Grid.Column="0" Width="7" Height="7" Margin="0,0,9,0" VerticalAlignment="Center">
+                    <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                            <Setter Property="Fill" Value="{DynamicResource Ink.Warn}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsOkDot}" Value="True">
+                                    <Setter Property="Fill" Value="{DynamicResource Ink.Ok}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsMuteDot}" Value="True">
+                                    <Setter Property="Fill" Value="{DynamicResource Ink.Text2}"/>
+                                    <Setter Property="Opacity" Value="0.5"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Ellipse.Style>
+                </Ellipse>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Ink.Text}"/>
+                    <TextBlock Text="{Binding Subtitle}" FontSize="11" LineHeight="15.5" Margin="0,1,0,0"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Ink.Text2}"/>
+                </StackPanel>
+                <Button Grid.Column="2" Content="{Binding ActionText}" Margin="8,0,0,0"
+                        VerticalAlignment="Center" Style="{StaticResource QuietButton}"
+                        Command="{Binding DataContext.GoSpeechSettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Visibility="{Binding HasAction, Converter={StaticResource Bool2Vis}}"/>
+                <TextBlock Grid.Column="2" Text="{Binding WaitText}" FontSize="11" Margin="8,0,0,0"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Ink.Text2}"
+                           Visibility="{Binding HasWaitText, Converter={StaticResource Bool2Vis}}"/>
+            </Grid>
+        </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="RoleRowTemplate">
+        <Border x:Name="RowRoot" Height="40" CornerRadius="7" Margin="0,0,0,2"
+                SnapsToDevicePixels="True">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding IsCurrent}" Value="False"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                        </MultiDataTrigger>
+                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource Ink.AccentSoft}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Rectangle Grid.Column="0" Width="2" RadiusX="1" RadiusY="1"
+                           Fill="{DynamicResource Ink.Accent}" Margin="0,9,0,9"
+                           Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+
+                <Grid Grid.Column="1" Margin="4,0,4,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0" Width="26" Height="26" VerticalAlignment="Center">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Opacity" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                        <Setter Property="Opacity" Value="0.6"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMissing}" Value="True"/>
+                                            <Condition Binding="{Binding IsMouseOver, ElementName=RowRoot}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Opacity" Value="1"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMissing}" Value="True"/>
+                                            <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=RowRoot}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Opacity" Value="1"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Border CornerRadius="13">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Ink.Surface}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <TextBlock Text="{Binding Initial}" FontSize="11.5"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=RowRoot}" Value="True">
+                                            <Setter Property="Opacity" Value="0"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=RowRoot}" Value="True">
+                                            <Setter Property="Opacity" Value="0"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Border CornerRadius="13" Background="{DynamicResource Ink.Surface}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=RowRoot}" Value="True">
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=RowRoot}" Value="True">
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Path Data="{StaticResource Ico.Pencil}" Width="13" Height="13"
+                                  Stretch="Uniform" Fill="Transparent"
+                                  Stroke="{DynamicResource Ink.Accent}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"/>
+                        </Border>
+                    </Grid>
+
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <controls:HighlightTextBlock
+                            SourceText="{Binding Speaker}"
+                            Keyword="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}, FallbackValue=''}"
+                            FontSize="12.5" TextTrimming="CharacterEllipsis">
+                            <controls:HighlightTextBlock.Style>
+                                <Style TargetType="controls:HighlightTextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource Ink.Accent}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </controls:HighlightTextBlock.Style>
+                        </controls:HighlightTextBlock>
+                        <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="3" Text="{Binding StateLabel}" FontSize="11"
+                               Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Ink.Accent}"
+                               Visibility="{Binding IsCurrent, Converter={StaticResource Bool2Vis}}"/>
+
+                    <Button Grid.Column="4" x:Name="PinButton"
+                            Style="{StaticResource RolePinButton}"
+                            Command="{Binding DataContext.Reader.Speech.ToggleFixedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding}"
+                            ToolTip="{Binding PinTooltip}"
+                            AutomationProperties.Name="{Binding PinTooltip}"
+                            Visibility="{Binding HasPin, Converter={StaticResource Bool2Vis}}">
+                        <Grid Width="14" Height="14">
+                            <Path Data="{StaticResource Ico.Pin}" Fill="Transparent">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Width" Value="14"/>
+                                        <Setter Property="Height" Value="14"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFixed}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <Path Data="{StaticResource Ico.PinOff}" Fill="Transparent">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                        <Setter Property="Width" Value="14"/>
+                                        <Setter Property="Height" Value="14"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFixed}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Grid>
+                    </Button>
+
+                    <Button Grid.Column="0" Grid.ColumnSpan="4"
+                            Style="{StaticResource RoleRowHitButton}"
+                            Command="{Binding DataContext.Reader.Speech.OpenRolePickerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding}"
+                            Tag="{Binding Speaker}"
+                            AutomationProperties.Name="{Binding Speaker}"/>
+                </Grid>
+            </Grid>
+        </Border>
+    </DataTemplate>
+</ResourceDictionary>
