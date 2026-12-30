@@ -19,7 +19,7 @@ public sealed class VoiceTierTests : IDisposable
     {
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         speech.Load(values);
         var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, speech);
         return (settings.VoicePanel!, speech);

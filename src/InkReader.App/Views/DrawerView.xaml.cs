@@ -24,6 +24,7 @@ public partial class DrawerView : UserControl
     private ShellViewModel? _vm;
     private bool _wasOpen;
     private double[] _tocRowTops = [0];
+    private double _tocDpiScale;
     private bool _tocLayoutDirty = true;
     private bool _stickyUpdateQueued;
     private double? _tocScrollTarget;
@@ -139,13 +140,23 @@ public partial class DrawerView : UserControl
 
         // 卷头底边对齐视口底边：offset = 卷头顶部 + 卷头高 − 视口高；
         // 夹在 [0, 列表总高 − 视口高] 内，不超出内容范围，也就不产生空白。
+        double groupH = RoundTocHeight(TocGroupHeight);
         double total = _tocRowTops[^1];
         double maxOffset = Math.Max(0, total - viewport);
-        double target = Math.Clamp(_tocRowTops[pos] + TocGroupHeight - viewport, 0, maxOffset);
+        double rawTarget = _tocRowTops[pos] + groupH - viewport;
+        double target = Math.Clamp(rawTarget, 0, maxOffset);
 
         _tocScrollTarget = target;
         _tocScrollAttempt = 0;
-        _tocAlignItem = null;
+        if (rawTarget > 0.5)
+        {
+            _tocAlignItem = group;
+            _tocAlignY = TocViewportBottomInList(scroller) - groupH;
+        }
+        else
+        {
+            _tocAlignItem = null;
+        }
         ApplyTocScrollTarget(scroller);
         QueueStickyUpdate();
     }
@@ -202,7 +213,7 @@ public partial class DrawerView : UserControl
             int pos = items.IndexOf(chapter);
             if (pos >= 0)
             {
-                ScrollTocRowIntoView(scroller, pos, stickyHeight: group is null ? 0 : TocGroupHeight, chapter);
+                ScrollTocRowIntoView(scroller, pos, stickyHeight: group is null ? 0 : RoundTocHeight(TocGroupHeight), chapter);
             }
             else if (group is not null)
             {
@@ -264,8 +275,8 @@ public partial class DrawerView : UserControl
                      && ChapterList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row)
             {
                 double delta = row.TranslatePoint(new Point(0, 0), ChapterList).Y - _tocAlignY;
-                // 容器坐标含列表边框（约 1px）与像素取整误差，2px 以内视为已对齐
-                if (Math.Abs(delta) > 2.0 && _tocScrollAttempt < TocScrollMaxAttempts)
+                // 容器坐标含列表边框（约 1px）与像素取整误差，1px 以内视为已对齐
+                if (Math.Abs(delta) > 1.0 && _tocScrollAttempt < TocScrollMaxAttempts)
                 {
                     _tocScrollAttempt++;
                     _tocScrollTarget = target + delta;
@@ -306,10 +317,24 @@ public partial class DrawerView : UserControl
         }), DispatcherPriority.Loaded);
     }
 
+    private double RoundTocHeight(double dip)
+    {
+        double scale = VisualTreeHelper.GetDpi(ChapterList).DpiScaleY;
+        return scale > 0 ? Math.Round(dip * scale) / scale : dip;
+    }
+
+    private double TocViewportBottomInList(ScrollViewer scroller)
+        => FindDescendant<ScrollContentPresenter>(scroller) is { } scp
+            ? scp.TranslatePoint(new Point(0, scp.ActualHeight), ChapterList).Y
+            : ChapterList.ActualHeight;
+
     private void EnsureTocLayout(ReaderViewModel reader)
     {
         var items = reader.TocItems;
-        if (!_tocLayoutDirty && _tocRowTops.Length == items.Count + 1) return;
+        double scale = VisualTreeHelper.GetDpi(ChapterList).DpiScaleY;
+        if (!_tocLayoutDirty && _tocRowTops.Length == items.Count + 1 && Math.Abs(_tocDpiScale - scale) < 0.001) return;
+        double groupH = RoundTocHeight(TocGroupHeight);
+        double chapterH = RoundTocHeight(TocChapterHeight);
         var tops = new double[items.Count + 1];
         double y = 0;
         for (int i = 0; i < items.Count; i++)
@@ -317,12 +342,13 @@ public partial class DrawerView : UserControl
             tops[i] = y;
             y += items[i] switch
             {
-                TocGroupVm => TocGroupHeight,
-                _ => TocChapterHeight,
+                TocGroupVm => groupH,
+                _ => chapterH,
             };
         }
         tops[items.Count] = y;
         _tocRowTops = tops;
+        _tocDpiScale = scale;
         _tocLayoutDirty = false;
     }
 

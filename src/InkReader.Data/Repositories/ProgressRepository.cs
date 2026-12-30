@@ -8,6 +8,7 @@ public sealed class ProgressRepository(AppDatabase db)
 {
     public async Task SaveAsync(long bookId, ProgressSnapshot progress, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO reading_progress (book_id, chapter_index, chapter_char_offset, percent, updated_at)
@@ -28,6 +29,7 @@ public sealed class ProgressRepository(AppDatabase db)
 
     public async Task<ProgressSnapshot?> LoadAsync(long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             SELECT chapter_index, chapter_char_offset, percent, updated_at

@@ -157,7 +157,7 @@ public sealed class ReaderSpeechStartTests : IDisposable
         var tts = new RecordingTts();
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library,
+        var speech = new SpeechSettingsStore(store,
             () => new SpeechServices(tts, analysis, new NoCache()));
         speech.Load(values);
         await speech.SetTencentSecretAsync("secret-id", "secret-key");

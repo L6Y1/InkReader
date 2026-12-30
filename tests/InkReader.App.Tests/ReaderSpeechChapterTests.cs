@@ -229,7 +229,7 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         analysis ??= new FakeAnalysis();
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library,
+        var speech = new SpeechSettingsStore(store,
             () => new SpeechServices(tts, analysis, new MemoryCache()));
         speech.Load(values);
         await speech.SetTencentSecretAsync("secret-id", "secret-key");
@@ -436,7 +436,7 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         async Task<IReadOnlyList<FixedRoleVoice>> SavedAsync()
         {
             var store = _host.CreateStore();
-            var check = new SpeechSettingsStore(store, _host.Library);
+            var check = new SpeechSettingsStore(store);
             check.Load(await store.LoadAsync());
             return await check.GetFixedRolesAsync(bookId);
         }
@@ -512,7 +512,7 @@ public sealed class ReaderSpeechChapterTests : IDisposable
         var player = new ManualPlayer();
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library,
+        var speech = new SpeechSettingsStore(store,
             () => new SpeechServices(tts, analysis, new MemoryCache()));
         speech.Load(values);
         await speech.SetTencentSecretAsync("secret-id", "secret-key");

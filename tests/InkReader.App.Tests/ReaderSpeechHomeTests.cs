@@ -22,7 +22,7 @@ public sealed class ReaderSpeechHomeTests : IDisposable
     {
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        _speech = new SpeechSettingsStore(store, _host.Library);
+        _speech = new SpeechSettingsStore(store);
         _speech.Load(values);
         var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, _speech);
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, _speech);

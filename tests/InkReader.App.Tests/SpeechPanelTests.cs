@@ -23,7 +23,7 @@ public sealed class SpeechPanelTests : IDisposable
     {
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        _speech = new SpeechSettingsStore(store, _host.Library);
+        _speech = new SpeechSettingsStore(store);
         _speech.Load(values);
         var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, _speech);
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, _speech);
@@ -51,7 +51,7 @@ public sealed class SpeechPanelTests : IDisposable
     private async Task<IReadOnlyList<FixedRoleVoice>> SavedFixedAsync()
     {
         var store = _host.CreateStore();
-        var check = new SpeechSettingsStore(store, _host.Library);
+        var check = new SpeechSettingsStore(store);
         check.Load(await store.LoadAsync());
         return await check.GetFixedRolesAsync(_bookId);
     }

@@ -18,7 +18,7 @@ public sealed class ReaderSpeechTests : IDisposable
     {
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library, servicesFactory);
+        var speech = new SpeechSettingsStore(store, servicesFactory);
         speech.Load(values);
         var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, speech);
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, speech, player);
@@ -196,7 +196,7 @@ public sealed class ReaderSpeechTests : IDisposable
         await store.SaveAsync(SettingsStore.KeyTtsMode, "cloud");
         await store.SaveAsync(SettingsStore.KeyTtsProvider, TencentVoiceCatalog.ProviderId);
 
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         var settings = new SettingsViewModel(store, new TtsService(), _host.Messenger, speech);
         var reader = new ReaderViewModel(_host.Library, settings, new TtsService(), _host.Messenger, speech);
         Assert.False(reader.IsCloudMode);

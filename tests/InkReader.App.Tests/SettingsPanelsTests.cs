@@ -21,7 +21,7 @@ public sealed class SettingsPanelsTests : IDisposable
     private SpeechSettingsStore CreateSpeechStore()
     {
         var store = _host.CreateStore();
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         speech.Load(new SettingsStore.Values());
         return speech;
     }
@@ -80,7 +80,7 @@ public sealed class SettingsPanelsTests : IDisposable
     public async Task 抽屉导航voice与voices直达对应二级页签()
     {
         var store = _host.CreateStore();
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         var shell = new ShellViewModel(_host.Library, store, _tts, speech, new NoopDialog(), _host.Messenger);
         await shell.InitializeAsync();
 

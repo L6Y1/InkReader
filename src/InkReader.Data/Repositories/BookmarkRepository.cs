@@ -18,6 +18,7 @@ public sealed class BookmarkRepository(AppDatabase db)
     public async Task<long> AddAsync(long bookId, int chapterIndex, long charOffset,
         string? excerpt, string? note, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO bookmark (book_id, chapter_index, char_offset, excerpt, note, created_at)
@@ -37,6 +38,7 @@ public sealed class BookmarkRepository(AppDatabase db)
     public async Task<List<BookmarkRecord>> ListAsync(long bookId, CancellationToken ct = default)
     {
         var list = new List<BookmarkRecord>();
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             SELECT id, book_id, chapter_index, char_offset, excerpt, note, created_at
@@ -63,6 +65,7 @@ public sealed class BookmarkRepository(AppDatabase db)
     public async Task UpdatePositionAsync(long bookmarkId, int chapterIndex, long charOffset,
         CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "UPDATE bookmark SET chapter_index = $ch, char_offset = $off WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", bookmarkId);
@@ -73,6 +76,7 @@ public sealed class BookmarkRepository(AppDatabase db)
 
     public async Task RemoveAsync(long bookmarkId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "DELETE FROM bookmark WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", bookmarkId);

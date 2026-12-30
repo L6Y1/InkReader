@@ -302,4 +302,18 @@ public class OpenAiProviderTests
         Assert.Single(handler.Requests);
         Assert.Equal(SpeechScript.NarratorSpeaker, Assert.Single(script.Segments).Speaker);
     }
+
+    [Fact]
+    public void 未注入HttpClient时默认复用共享实例()
+    {
+        var opts = new OpenAiCompatibleOptions("https://example.com/v1/", "sk-test", "test-model");
+        var first = new OpenAiCompatibleAnalysisProvider(opts);
+        var second = new OpenAiCompatibleAnalysisProvider(opts);
+        using var customHttp = new HttpClient();
+        var custom = new OpenAiCompatibleAnalysisProvider(opts, customHttp);
+
+        Assert.Same(first.HttpClient, second.HttpClient);
+        Assert.Same(customHttp, custom.HttpClient);
+        Assert.NotSame(first.HttpClient, custom.HttpClient);
+    }
 }

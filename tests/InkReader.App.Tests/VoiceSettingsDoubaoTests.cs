@@ -48,7 +48,6 @@ public sealed class VoiceSettingsDoubaoTests : IDisposable
         var values = await store.LoadAsync();
         var speech = new SpeechSettingsStore(
             store,
-            _host.Library,
             doubaoFetch: fetch ?? (_ => Task.FromResult(DoubaoVoices())),
             utcNow: utcNow ?? (() => FetchedUtc));
         speech.Load(values);

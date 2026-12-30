@@ -41,14 +41,18 @@ public sealed class OpenAiCompatibleAnalysisProvider : ITextAnalysisProvider
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(120) };
+
     private readonly OpenAiCompatibleOptions _options;
     private readonly HttpClient _http;
 
     public OpenAiCompatibleAnalysisProvider(OpenAiCompatibleOptions options, HttpClient? http = null)
     {
         _options = options;
-        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        _http = http ?? SharedHttp;
     }
+
+    internal HttpClient HttpClient => _http;
 
     /// <summary>
     /// 含模型名与提示词版本，任一变化缓存自然失效。
