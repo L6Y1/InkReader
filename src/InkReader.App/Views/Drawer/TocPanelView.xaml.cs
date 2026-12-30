@@ -4,25 +4,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using InkReader.App.ViewModels;
 
-namespace InkReader.App.Views;
+namespace InkReader.App.Views.Drawer;
 
 /// <summary>
-/// 抽屉视图：目录、书签、搜索、朗读和设置五个页签的内容全部由视图模型驱动，
-/// 这里只负责抽屉推入推出和遮罩淡入淡出的动画、目录卷头吸顶与滚动定位，以及把键盘焦点交还给阅读区。
-/// 约束：只读写视图模型的属性、调用视图模型的命令，不引用数据层的类型。
+/// 抽屉 · 目录页签：混合行高列表（卷头 34 / 章节 38）、卷头吸顶、折叠定位与像素滚动校正。
 /// </summary>
-public partial class DrawerView : UserControl
+public partial class TocPanelView : UserControl
 {
     private const double TocGroupHeight = 34;
     private const double TocChapterHeight = 38;
     private const int TocScrollMaxAttempts = 6;
 
-    private ShellViewModel? _vm;
-    private bool _wasOpen;
+    private ReaderViewModel? _reader;
     private double[] _tocRowTops = [0];
     private double _tocDpiScale;
     private bool _tocLayoutDirty = true;
@@ -33,7 +29,7 @@ public partial class DrawerView : UserControl
     private double _tocAlignY;
     private readonly HashSet<TocGroupVm> _hookedGroups = [];
 
-    public DrawerView()
+    public TocPanelView()
     {
         InitializeComponent();
         ChapterList.ItemContainerStyleSelector = new TocItemStyleSelector
@@ -42,8 +38,7 @@ public partial class DrawerView : UserControl
             GroupStyle = (Style)FindResource("TocGroupRow"),
         };
         ChapterList.SizeChanged += (_, _) => QueueStickyUpdate();
-        DataContextChanged += (_, _) => Attach(DataContext as ShellViewModel);
-        // 目录跟随当前章滚动到可见范围（列表已可见时，例如在抽屉里点选其它章）
+        DataContextChanged += (_, _) => Attach(DataContext as ReaderViewModel);
         ChapterList.SelectionChanged += (_, e) =>
         {
             if (e.AddedItems.Count > 0 && e.AddedItems[0] is ChapterItemVm && ChapterList.IsVisible)
@@ -54,51 +49,31 @@ public partial class DrawerView : UserControl
         ChapterList.PreviewMouseLeftButtonDown += OnTocPreviewMouseLeftButtonDown;
     }
 
-    private ReaderViewModel? ReaderVm => _vm?.Reader;
-
-    private void Attach(ShellViewModel? vm)
+    private void Attach(ReaderViewModel? reader)
     {
-        if (ReferenceEquals(vm, _vm)) return;
-        if (_vm is not null)
-        {
-            _vm.PropertyChanged -= OnShellPropertyChanged;
-            _vm.Reader.TocItems.CollectionChanged -= OnTocItemsChanged;
-        }
-        foreach (var group in _hookedGroups) group.PropertyChanged -= OnTocGroupPropertyChanged;
+        if (ReferenceEquals(reader, _reader)) return;
+        if (_reader is not null)
+            _reader.TocItems.CollectionChanged -= OnTocItemsChanged;
+        foreach (var group in _hookedGroups)
+            group.PropertyChanged -= OnTocGroupPropertyChanged;
         _hookedGroups.Clear();
-        _vm = vm;
-        if (vm is not null)
-        {
-            vm.PropertyChanged += OnShellPropertyChanged;
-            vm.Reader.TocItems.CollectionChanged += OnTocItemsChanged;
-        }
+        _reader = reader;
+        if (reader is not null)
+            reader.TocItems.CollectionChanged += OnTocItemsChanged;
         _tocLayoutDirty = true;
     }
 
-    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    internal void ScheduleScrollToCurrent()
     {
-        if (_vm is null) return;
-        switch (e.PropertyName)
-        {
-            case nameof(ShellViewModel.IsDrawerOpen):
-                if (_vm.IsDrawerOpen) AnimateOpen();
-                else AnimateClose();
-                break;
-            case nameof(ShellViewModel.IsSearchTab):
-                if (_vm.IsSearchTab) FocusSearchBox();
-                break;
-            // 目录面板从 Collapsed 变为可见（打开抽屉进目录、或从其它页签切到目录）：
-            // 面板隐藏期间当前章更新时滚动不会生效，等布局完成后补一次定位
-            case nameof(ShellViewModel.IsTocPanelVisible):
-                if (_vm.IsTocPanelVisible) ScheduleScrollTocToCurrent();
-                break;
-        }
+        _tocScrollTarget = null;
+        _tocScrollAttempt = 0;
+        Dispatcher.BeginInvoke(new Action(ScrollTocToCurrent), DispatcherPriority.Loaded);
     }
 
     private void OnTocItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         _tocLayoutDirty = true;
-        if (ReaderVm is { } reader) HookTocGroups(reader);
+        if (_reader is { } reader) HookTocGroups(reader);
         QueueStickyUpdate();
     }
 
@@ -109,51 +84,39 @@ public partial class DrawerView : UserControl
                 group.PropertyChanged += OnTocGroupPropertyChanged;
     }
 
-    /// <summary>
-    /// 收起某一卷后，把该卷卷头定位到视口底部：上方保留列表里排在它前面的章节 /
-    /// 未展开卷卷头（最近的前一卷展开时由它的章节填满页面；前面还有收起的卷时，
-    /// 它们依次排在 x 上方），再由吸顶兜住视口顶部所属卷。
-    /// 等列表行移除与布局完成后再算目标偏移；不补任何留白行，前序内容不足一屏或
-    /// 全部收起时目标夹在列表可滚动范围内（通常为 0），页面上下都不会出现空白。
-    /// </summary>
     private void OnTocGroupPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(TocGroupVm.IsExpanded)) return;
         if (sender is not TocGroupVm group || group.IsExpanded) return;
-        Dispatcher.BeginInvoke(new Action(() => PositionCollapsedGroupAtBottom(group)),
+        if (!ChapterList.IsVisible) return;
+        var reader = _reader;
+        if (reader is null) return;
+        Dispatcher.BeginInvoke(new Action(() => AlignCollapsedGroupToBottom(reader, group)),
             DispatcherPriority.Loaded);
     }
 
-    private void PositionCollapsedGroupAtBottom(TocGroupVm group)
+    private void AlignCollapsedGroupToBottom(ReaderViewModel reader, TocGroupVm group)
     {
-        if (group.IsExpanded || !ChapterList.IsVisible) return;
-        var reader = ReaderVm;
-        if (reader is null) return;
+        if (!ChapterList.IsVisible || group.IsExpanded) return;
         var scroller = FindDescendant<ScrollViewer>(ChapterList);
         if (scroller is null) return;
+        int groupIndex = reader.TocItems.IndexOf(group);
+        if (groupIndex < 0) return;
 
         EnsureTocLayout(reader);
-        int pos = reader.TocItems.IndexOf(group);
-        if (pos < 0 || _tocRowTops.Length == 0) return;
-        double viewport = scroller.ViewportHeight;
-        if (double.IsNaN(viewport) || viewport <= 0) return;
-
-        // 卷头底边对齐视口底边：offset = 卷头顶部 + 卷头高 − 视口高；
-        // 夹在 [0, 列表总高 − 视口高] 内，不超出内容范围，也就不产生空白。
-        double groupH = RoundTocHeight(TocGroupHeight);
-        double total = _tocRowTops[^1];
-        double maxOffset = Math.Max(0, total - viewport);
-        double rawTarget = _tocRowTops[pos] + groupH - viewport;
-        double target = Math.Clamp(rawTarget, 0, maxOffset);
-
+        double viewportBottom = TocViewportBottomInList(scroller);
+        double max = Math.Max(0, _tocRowTops[^1] - scroller.ViewportHeight);
+        double target = Math.Clamp(_tocRowTops[groupIndex + 1] - viewportBottom, 0, max);
+        double groupHeight = _tocRowTops[groupIndex + 1] - _tocRowTops[groupIndex];
         _tocScrollTarget = target;
         _tocScrollAttempt = 0;
-        if (rawTarget > 0.5)
+        _tocAlignItem = target > 0.5 && target < max - 0.5 ? group : null;
+        _tocAlignY = viewportBottom - groupHeight;
+        if (Math.Abs(scroller.VerticalOffset - target) > 0.5)
         {
-            _tocAlignItem = group;
-            _tocAlignY = TocViewportBottomInList(scroller) - groupH;
+            scroller.ScrollToVerticalOffset(target);
         }
-        else
+        else if (_tocAlignItem is null)
         {
             _tocAlignItem = null;
         }
@@ -165,7 +128,6 @@ public partial class DrawerView : UserControl
     {
         if (_stickyUpdateQueued) return;
         _stickyUpdateQueued = true;
-        // 等集合变更与布局完成后再重算吸顶卷头
         Dispatcher.BeginInvoke(new Action(() =>
         {
             _stickyUpdateQueued = false;
@@ -173,22 +135,10 @@ public partial class DrawerView : UserControl
         }), DispatcherPriority.Loaded);
     }
 
-    private void ScheduleScrollTocToCurrent()
-    {
-        _tocScrollTarget = null;
-        _tocScrollAttempt = 0;
-        // 低优先级排在数据绑定与布局之后执行，避免在面板尚未真正显示时滚动
-        Dispatcher.BeginInvoke(new Action(ScrollTocToCurrent), DispatcherPriority.Loaded);
-    }
-
-    /// <summary>
-    /// 打开 / 切回目录：把当前章定位到吸顶卷头正下方（完整可见）；
-    /// 当前章所在卷已收起时定位到该卷卷头。首屏已经完整容纳当前章时保持顶部不动。
-    /// </summary>
     private void ScrollTocToCurrent()
     {
         if (!ChapterList.IsVisible) return;
-        var reader = ReaderVm;
+        var reader = _reader;
         if (reader is null) return;
         var scroller = FindDescendant<ScrollViewer>(ChapterList);
         if (scroller is null) return;
@@ -245,12 +195,6 @@ public partial class DrawerView : UserControl
         ApplyTocScrollTarget(scroller);
     }
 
-    /// <summary>
-    /// 虚拟化列表按像素滚动时，可滚动高度先按已实现的行估算，滚到未实现区域后才会被修正；
-    /// 而且混合行高（卷头 34 / 章节 38）下未实现的卷头会按章节行高估算，实际落点会偏移几像素。
-    /// 因此定位后等布局完成再核对：未到达目标偏移就重试；到达后再按对齐条目的真实容器位置
-    /// 校正一次；目标超出可滚动范围时滚到末尾结束（最多 6 次）。
-    /// </summary>
     private void ApplyTocScrollTarget(ScrollViewer scroller)
     {
         if (_tocScrollTarget is not { } target || !ChapterList.IsVisible)
@@ -280,7 +224,6 @@ public partial class DrawerView : UserControl
                      && ChapterList.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem row)
             {
                 double delta = row.TranslatePoint(new Point(0, 0), ChapterList).Y - _tocAlignY;
-                // 容器坐标含列表边框（约 1px）与像素取整误差，1px 以内视为已对齐
                 if (Math.Abs(delta) > 1.0 && _tocScrollAttempt < TocScrollMaxAttempts)
                 {
                     _tocScrollAttempt++;
@@ -345,11 +288,7 @@ public partial class DrawerView : UserControl
         for (int i = 0; i < items.Count; i++)
         {
             tops[i] = y;
-            y += items[i] switch
-            {
-                TocGroupVm => groupH,
-                _ => chapterH,
-            };
+            y += items[i] is TocGroupVm ? groupH : chapterH;
         }
         tops[items.Count] = y;
         _tocRowTops = tops;
@@ -357,13 +296,9 @@ public partial class DrawerView : UserControl
         _tocLayoutDirty = false;
     }
 
-    /// <summary>
-    /// 吸顶卷头：视口顶部落在某卷章节内（或真实卷头已滚上去一部分）时显示该卷卷头；
-    /// 真实卷头正好在视口顶部时隐藏吸顶层，由真实卷头接管。
-    /// </summary>
     private void UpdateTocSticky()
     {
-        var reader = ReaderVm;
+        var reader = _reader;
         if (reader is null || !ChapterList.IsVisible)
         {
             HideStickyHeader();
@@ -385,11 +320,10 @@ public partial class DrawerView : UserControl
         }
 
         double offset = scroller.VerticalOffset;
-        int index = FindTopTocIndex(reader, items, offset);
+        int index = FindTopTocIndex(items, offset);
         TocGroupVm? group = null;
         if (items[index] is TocGroupVm header)
         {
-            // 用真实容器位置判断卷头是否已滚进吸顶区：恰好贴顶时隐藏吸顶层，由真实卷头接管
             double headerY = ContainerTop(header) ?? (offset - _tocRowTops[index]);
             if (headerY < -0.5) group = header;
         }
@@ -406,7 +340,6 @@ public partial class DrawerView : UserControl
         }
         if (!ReferenceEquals(TocStickyHeader.Content, group))
             TocStickyHeader.Content = group;
-        // 真实卷头还在视口内时，吸顶层只是盖在它上面的视觉副本，不让它再占一个 Tab 位
         TocStickyHeader.IsTabStop = !IsRealHeaderInView(reader, group, scroller);
         TocStickyHeader.Visibility = Visibility.Visible;
     }
@@ -427,11 +360,7 @@ public partial class DrawerView : UserControl
             TocStickyHeader.Content = null;
     }
 
-    /// <summary>
-    /// 视口顶部所在条目：优先用已实现容器的真实位置（虚拟化估算可能让累计行高与实际差几像素），
-    /// 再从逻辑估算下标附近向两侧找覆盖视口顶部的行；找不到时退回逻辑下标。
-    /// </summary>
-    private int FindTopTocIndex(ReaderViewModel reader, System.Collections.IList items, double offset)
+    private int FindTopTocIndex(System.Collections.IList items, double offset)
     {
         int count = items.Count;
         int guess = TopRowIndex(count, offset);
@@ -468,18 +397,12 @@ public partial class DrawerView : UserControl
         return lo;
     }
 
-    /// <summary>
-    /// 点击列表内卷头：直接切换该组折叠并吃掉按下事件，避免列表把卷头行选为当前项。
-    /// 键盘触发的点击走按钮命令，不经过这里。
-    /// </summary>
     private void OnTocPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is not DependencyObject source) return;
         var button = FindAncestor<Button>(source, ChapterList);
         if (button?.DataContext is not TocGroupVm group) return;
-        var reader = ReaderVm;
-        if (reader is null) return;
-        reader.ToggleTocGroupCommand.Execute(group);
+        _reader?.ToggleTocGroupCommand.Execute(group);
         e.Handled = true;
     }
 
@@ -505,44 +428,5 @@ public partial class DrawerView : UserControl
             if (FindDescendant<T>(child) is { } deeper) return deeper;
         }
         return null;
-    }
-
-    private ReaderView? Reader => Window.GetWindow(this)?.FindName("ReaderView") as ReaderView;
-
-    private void AnimateOpen()
-    {
-        if (!_wasOpen)
-        {
-            _wasOpen = true;
-            Scrim.Visibility = Visibility.Visible;
-            Scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(200)));
-            var slide = new DoubleAnimation(0, TimeSpan.FromMilliseconds(250))
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-            DrawerTransform.BeginAnimation(TranslateTransform.XProperty, slide);
-        }
-        Reader?.ShowChrome();
-    }
-
-    private void AnimateClose()
-    {
-        if (!_wasOpen) return;
-        _wasOpen = false;
-        Scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
-        DrawerTransform.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(-330, TimeSpan.FromMilliseconds(220))
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } });
-        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(230) };
-        t.Tick += (_, _) => { t.Stop(); if (!_wasOpen) Scrim.Visibility = Visibility.Collapsed; };
-        t.Start();
-        var reader = Reader;
-        if (reader is null) return;
-        reader.ShowChrome(ReaderView.ChromeWakeGrace);   // 关抽屉回到阅读态，边栏多留一会儿再收
-        reader.FocusReader();
-    }
-
-    private void FocusSearchBox()
-    {
-        SearchBox.Focus();
-        SearchBox.SelectAll();
     }
 }

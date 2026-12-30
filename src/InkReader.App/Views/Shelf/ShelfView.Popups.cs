@@ -76,18 +76,6 @@ public partial class ShelfView
         }
     }
 
-    private void OnMoreShelfItemClick(object sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        if (sender is Button { DataContext: ShelfTabVm tab })
-        {
-            if (Vm.IsMoreShelvesBatchMode)
-                Vm.ToggleBatchSelectionCommand.Execute(tab);
-            else
-                Vm.SelectShelfTabCommand.Execute(tab);
-        }
-    }
-
     private void OnMoreShelfItemKeyDown(object sender, KeyEventArgs e)
     {
         var items = GetMoreShelfButtons();
@@ -148,15 +136,6 @@ public partial class ShelfView
         {
             if (back) MoreShelvesBatchCancel.Focus();
             else MoreShelfSearch.Focus();
-        }
-    }
-
-    private void OnMoreShelfItemRightClick(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is Button { DataContext: ShelfTabVm tab } button)
-        {
-            e.Handled = true;
-            OpenShelfMenuFromTab(button, tab, e.GetPosition(button));
         }
     }
 

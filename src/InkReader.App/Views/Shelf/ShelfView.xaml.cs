@@ -48,6 +48,18 @@ public partial class ShelfView : UserControl
     internal Button ShelfNameCancel => ShelfNameDialogHost.CancelButton;
     internal Button ShelfNameConfirm => ShelfNameDialogHost.ConfirmButton;
 
+    internal TextBlock MoreShelvesTitle => MoreShelvesContent.MoreShelvesTitle;
+    internal TextBox MoreShelfSearch => MoreShelvesContent.MoreShelfSearch;
+    internal ScrollViewer MoreShelfScroll => MoreShelvesContent.MoreShelfScroll;
+    internal ItemsControl MoreShelfList => MoreShelvesContent.MoreShelfList;
+    internal Button MoreShelvesBatchCancel => MoreShelvesContent.MoreShelvesBatchCancel;
+    internal Button MoreShelvesBatchDelete => MoreShelvesContent.MoreShelvesBatchDelete;
+
+    internal ItemsControl CopyTargetList => CopyTargetContent.CopyTargetList;
+    internal Button CopyTargetNew => CopyTargetContent.CopyTargetNew;
+    internal Button CopyTargetCancel => CopyTargetContent.CopyTargetCancel;
+    internal Button CopyTargetOk => CopyTargetContent.CopyTargetOk;
+
     public ShelfView()
     {
         InitializeComponent();
@@ -66,6 +78,7 @@ public partial class ShelfView : UserControl
         MoreShelfSearch.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfSearchKeyDown));
         MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelfItemKeyDown));
         MoreShelvesPopup.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnMoreShelvesPopupKeyDown));
+        MoreShelvesContent.ItemRightClicked += (btn, tab, pos) => OpenShelfMenuFromTab(btn, tab, pos);
         InitBookBatch();
     }
 

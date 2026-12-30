@@ -158,7 +158,7 @@ route_smart() {
       src/InkReader.App/Diagnostics/*|src/InkReader.App/Themes/*|src/InkReader.App/Converters/*|\
       src/InkReader.App/App.xaml*|src/InkReader.App/MainWindow.xaml*|\
       src/InkReader.App/Controls/PageView.cs|src/InkReader.App/Text/*|\
-      src/InkReader.App/Views/DrawerView.xaml*|src/InkReader.App/Views/ReaderView*|\
+      src/InkReader.App/Views/Drawer/*|src/InkReader.App/Views/Reader/*|\
       src/InkReader.App/ViewModels/ShellViewModel.cs|src/InkReader.App/ViewModels/ReaderViewModel.cs|\
       src/InkReader.App/ViewModels/ReaderSession.cs|src/InkReader.App/ViewModels/Settings/SettingsViewModel.cs|\
       src/InkReader.App/Services/SettingsStore.cs|src/InkReader.App/Services/ThemeService.cs|\

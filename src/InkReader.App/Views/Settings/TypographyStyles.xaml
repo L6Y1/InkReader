@@ -1,0 +1,97 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 排版面板共用样式（正文页签与页面页签共享） -->
+    <Style x:Key="TypoCard" TargetType="Border" BasedOn="{StaticResource InkCard}">
+        <Setter Property="Margin" Value="6,0,6,8"/>
+        <Setter Property="Padding" Value="10,8,8,8"/>
+    </Style>
+
+    <Style x:Key="ToggleGroupCard" TargetType="Border" BasedOn="{StaticResource TypoCard}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Running.IsHeadShown}" Value="False">
+                <Setter Property="Background" Value="Transparent"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ToggleFootCard" TargetType="Border" BasedOn="{StaticResource TypoCard}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Running.IsFootShown}" Value="False">
+                <Setter Property="Background" Value="Transparent"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="CardTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="ToggleHeadTitle" TargetType="TextBlock" BasedOn="{StaticResource CardTitle}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Running.IsHeadShown}" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ToggleFootTitle" TargetType="TextBlock" BasedOn="{StaticResource CardTitle}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Running.IsFootShown}" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="RowLabel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="Margin" Value="4,0,0,4"/>
+    </Style>
+
+    <Style x:Key="SliderLabel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="SliderValue" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+        <Setter Property="TextAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+
+    <Style x:Key="SubSec" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="HintText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="LineHeight" Value="16"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+    </Style>
+
+    <Style x:Key="SwLabel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="MiniInputBorder" TargetType="Border" BasedOn="{StaticResource InputFieldBorder}"/>
+
+    <Style x:Key="FieldPlaceholder" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="Visibility" Value="Collapsed"/>
+    </Style>
+</ResourceDictionary>
