@@ -146,8 +146,12 @@ public partial class ReaderView
                        - ChromeBottom.Margin.Left - ChromeBottom.Margin.Right;
         if (avail <= 0) return;
 
-        ProgressSlider.Width = Math.Clamp(Math.Round(avail * BottomProgressRatio),
-                                          BottomProgressMin, BottomProgressMax);
+        double sliderWidth = Math.Clamp(Math.Round(avail * BottomProgressRatio),
+                                        BottomProgressMin, BottomProgressMax);
+        ProgressSlider.Width = sliderWidth;
+        ChromeTop.Width = ChromeBottom.BorderThickness.Left + ChromeBottom.BorderThickness.Right
+                          + ChromeBottom.Padding.Left + ChromeBottom.Padding.Right
+                          + sliderWidth + PageInfo.Margin.Left + BottomSlotWidth;
     }
 
     private void OnRootMouseLeave(object sender, MouseEventArgs e)

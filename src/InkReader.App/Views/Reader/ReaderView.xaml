@@ -120,62 +120,69 @@
 
         <!-- ── 顶栏：居中悬浮胶囊 · 自动隐藏 ── -->
         <Border x:Name="ChromeTop" VerticalAlignment="Top" HorizontalAlignment="Center"
-                Margin="0,16,0,0" CornerRadius="23" Padding="10,0"
+                Margin="0,16,0,0" CornerRadius="14" Padding="10,0"
                 Background="{DynamicResource Ink.Surface}"
                 BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
                 Effect="{DynamicResource Ink.Shadow2}" Opacity="0">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="ChromeTopShift"/>
             </Border.RenderTransform>
-            <StackPanel Orientation="Horizontal" Height="46">
-                <Button x:Name="DrawerButton" Style="{StaticResource IconButton}"
-                        ToolTip="目录 (Ctrl+D)"
-                        Command="{Binding DataContext.ToggleDrawerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Menu}"/>
-                </Button>
-                <Button x:Name="BackButton" Style="{StaticResource IconButton}"
-                        ToolTip="返回书架 (Esc)" Command="{Binding BackToShelfCommand}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
-                </Button>
-                <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
-                <TextBlock x:Name="ReaderTitle" FontSize="13" MaxWidth="280"
-                           VerticalAlignment="Center" Padding="10,0"
+            <Grid Height="46">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <Button x:Name="DrawerButton" Style="{StaticResource IconButton}"
+                            ToolTip="目录 (Ctrl+D)"
+                            Command="{Binding DataContext.ToggleDrawerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Menu}"/>
+                    </Button>
+                    <Button x:Name="BackButton" Style="{StaticResource IconButton}"
+                            ToolTip="返回书架 (Esc)" Command="{Binding BackToShelfCommand}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
+                    </Button>
+                </StackPanel>
+                <TextBlock x:Name="ReaderTitle" Grid.Column="1" FontSize="13"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" Padding="12,0"
                            TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding BookTitleLabel, Mode=OneWay}" Foreground="{DynamicResource Ink.Text2}"/><Run Text="{Binding ChapterTitle, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Ink.Text}"/>
                 </TextBlock>
-                <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
-                <Button x:Name="BookmarkButton" Style="{StaticResource IconButton}"
-                        ToolTip="书签" Command="{Binding OpenBookmarksCommand}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Bookmark}"/>
-                </Button>
-                <Button x:Name="SearchButton" Style="{StaticResource IconButton}"
-                        ToolTip="全文搜索 (Ctrl+F)" Command="{Binding OpenSearchCommand}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Search}"/>
-                </Button>
-                <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
-                <Button x:Name="FontMinusButton" Style="{StaticResource IconButton}"
-                        ToolTip="减小字号 (-)" Command="{Binding Settings.DecreaseFontCommand}">
-                    <TextBlock Text="A−" FontFamily="{StaticResource Ink.DisplayFont}"
-                               FontSize="13"
-                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-                <Button x:Name="FontPlusButton" Style="{StaticResource IconButton}"
-                        ToolTip="增大字号 (+)" Command="{Binding Settings.IncreaseFontCommand}">
-                    <TextBlock Text="A+" FontFamily="{StaticResource Ink.DisplayFont}"
-                               FontSize="17" FontWeight="Bold"
-                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-                <ToggleButton x:Name="TtsButton" Style="{StaticResource IconToggle}"
-                              ToolTip="朗读当前页"
-                              IsChecked="{Binding IsTtsActive, Mode=TwoWay}"
-                              Command="{Binding ToggleTtsCommand}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Speaker}"/>
-                </ToggleButton>
-                <Button x:Name="SettingsButton" Style="{StaticResource IconButton}"
-                        ToolTip="设置" Command="{Binding OpenSettingsCommand}">
-                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Settings}"/>
-                </Button>
-            </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="BookmarkButton" Style="{StaticResource IconButton}"
+                            ToolTip="书签" Command="{Binding OpenBookmarksCommand}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Bookmark}"/>
+                    </Button>
+                    <Button x:Name="SearchButton" Style="{StaticResource IconButton}"
+                            ToolTip="全文搜索 (Ctrl+F)" Command="{Binding OpenSearchCommand}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Search}"/>
+                    </Button>
+                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
+                    <Button x:Name="FontMinusButton" Style="{StaticResource IconButton}"
+                            ToolTip="减小字号 (-)" Command="{Binding Settings.DecreaseFontCommand}">
+                        <TextBlock Text="A−" FontFamily="{StaticResource Ink.DisplayFont}"
+                                   FontSize="13"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Button>
+                    <Button x:Name="FontPlusButton" Style="{StaticResource IconButton}"
+                            ToolTip="增大字号 (+)" Command="{Binding Settings.IncreaseFontCommand}">
+                        <TextBlock Text="A+" FontFamily="{StaticResource Ink.DisplayFont}"
+                                   FontSize="17" FontWeight="Bold"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Button>
+                    <ToggleButton x:Name="TtsButton" Style="{StaticResource IconToggle}"
+                                  ToolTip="朗读当前页"
+                                  IsChecked="{Binding IsTtsActive, Mode=TwoWay}"
+                                  Command="{Binding ToggleTtsCommand}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Speaker}"/>
+                    </ToggleButton>
+                    <Button x:Name="SettingsButton" Style="{StaticResource IconButton}"
+                            ToolTip="设置" Command="{Binding OpenSettingsCommand}">
+                        <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Settings}"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
         </Border>
 
         <!-- ── 底栏：贴内容的悬浮胶囊 · 自动隐藏 ──
@@ -222,7 +229,7 @@
                 <TextBlock Grid.Column="1" x:Name="PageInfo" FontSize="12.5"
                            Foreground="{DynamicResource Ink.Text2}"
                            Width="120" TextTrimming="CharacterEllipsis"
-                           TextAlignment="Left" HorizontalAlignment="Left"
+                           TextAlignment="Right" HorizontalAlignment="Right"
                            Typography.NumeralAlignment="Tabular"
                            VerticalAlignment="Center" Margin="18,0,0,0"
                            Text="{Binding PageInfoText, Mode=OneWay}"/>

@@ -280,6 +280,19 @@ internal sealed partial class UiProbe
                       + $"{(actual == c.Expect ? "OK" : "FAIL")}");
         }
 
+        double topW = ReaderView.ChromeTop.ActualWidth;
+        double botW = ReaderView.ChromeBottom.ActualWidth;
+        bool widthFixed = !double.IsNaN(ReaderView.ChromeTop.Width) && Math.Abs(topW - botW) < 1;
+        lines.Add($"顶栏等宽底栏: top={topW:0} bottom={botW:0} fixed={!double.IsNaN(ReaderView.ChromeTop.Width)} "
+                  + $"{(widthFixed ? "OK" : "FAIL")}");
+        bool titleInStarCol = ReaderView.ReaderTitle.Parent is System.Windows.Controls.Grid g
+                              && g.ColumnDefinitions.Count >= 3
+                              && g.ColumnDefinitions[1].Width.IsStar;
+        lines.Add($"标题列定宽弹性: {titleInStarCol} {(titleInStarCol ? "OK" : "FAIL")}");
+        bool sameRadius = ReaderView.ChromeTop.CornerRadius == ReaderView.ChromeBottom.CornerRadius;
+        lines.Add($"顶底圆角一致: top={ReaderView.ChromeTop.CornerRadius.TopLeft:0} bottom={ReaderView.ChromeBottom.CornerRadius.TopLeft:0} "
+                  + $"{(sameRadius ? "OK" : "FAIL")}");
+
         File.WriteAllLines(Path.Combine(dir, "diag-chrome.txt"), lines);
     }
 
