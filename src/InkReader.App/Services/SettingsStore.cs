@@ -26,6 +26,9 @@ public sealed class SettingsStore : IAsyncDisposable
     /// <summary>各书架独立排序选择（JSON 对象：键为 "all" 或书架 id，值为 ShelfSort.ToStorage()）。</summary>
     public const string KeyShelfSorts = "shelf.sorts";
 
+    /// <summary>各书架独立书卡宽度（JSON 对象：键为 "all" 或书架 id，值为像素宽度）。</summary>
+    public const string KeyShelfCardWidths = "shelf.card_widths";
+
     // ---- 朗读（云端分角色，v2.4） ----
     public const string KeyTtsMode = "reader.tts_mode";
     public const string KeyTtsProvider = "reader.tts_provider";

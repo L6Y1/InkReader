@@ -36,6 +36,9 @@
     <Geometry x:Key="Ico.Check">M5 12.6l4.5 4.4L19 7.4</Geometry>
     <!-- 三点管理按钮（24 网格 · 1.8 描边） -->
     <Geometry x:Key="Ico.More">M5 12h.01M12 12h.01M19 12h.01</Geometry>
+    <Geometry x:Key="Ico.GridSize">M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z</Geometry>
+    <Geometry x:Key="Ico.Info">M12 21a9 9 0 1 1 0-18a9 9 0 0 1 0 18zM12 11v5M12 8h.01</Geometry>
+    <Geometry x:Key="Ico.CheckSquare">M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 12.2l2.8 2.8L16.5 9.2</Geometry>
 
     <!-- 图标 Path 通用样式：描边随所在按钮/容器的 Foreground -->
     <Style x:Key="IconPath" TargetType="Path">

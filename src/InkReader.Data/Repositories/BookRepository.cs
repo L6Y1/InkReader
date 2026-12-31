@@ -9,7 +9,8 @@ public sealed class BookRepository(AppDatabase db)
 {
     internal const string SelectColumns =
         "b.id, b.file_path, b.title, b.file_size, b.total_chars, b.encoding_name, " +
-        "b.added_at, b.last_read_at, p.chapter_index, p.chapter_char_offset, p.percent, p.updated_at";
+        "b.added_at, b.last_read_at, p.chapter_index, p.chapter_char_offset, p.percent, p.updated_at, " +
+        "b.author, b.description, b.cover_path";
 
     private const string SelectSql = $"""
         SELECT {SelectColumns}
@@ -84,6 +85,30 @@ public sealed class BookRepository(AppDatabase db)
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>更新用户自定义的作者与简介（null 表示清空）。</summary>
+    public async Task UpdateMetadataAsync(long bookId, string? author, string? description,
+        CancellationToken ct = default)
+    {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
+        await using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE book SET author = $author, description = $description WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$author", (object?)author ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$description", (object?)description ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$id", bookId);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>更新用户自定义封面路径（null 表示恢复默认封面）。</summary>
+    public async Task UpdateCoverPathAsync(long bookId, string? coverPath, CancellationToken ct = default)
+    {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
+        await using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE book SET cover_path = $cover WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$cover", (object?)coverPath ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$id", bookId);
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>从书架移除（级联删除进度、书签、章节缓存）。源文件不受影响。</summary>
     public async Task RemoveAsync(long bookId, CancellationToken ct = default)
     {
@@ -120,6 +145,9 @@ public sealed class BookRepository(AppDatabase db)
             EncodingName: r.IsDBNull(5) ? null : r.GetString(5),
             AddedAt: DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(6)),
             LastReadAt: r.IsDBNull(7) ? null : DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(7)),
-            Progress: progress);
+            Progress: progress,
+            Author: r.IsDBNull(12) ? null : r.GetString(12),
+            Description: r.IsDBNull(13) ? null : r.GetString(13),
+            CoverPath: r.IsDBNull(14) ? null : r.GetString(14));
     }
 }

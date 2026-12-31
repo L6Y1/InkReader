@@ -17,8 +17,8 @@ public static class Messages
     /// <summary>显示确认框；用户点击确认 / 取消后分别执行 OnOk / OnCancel。</summary>
     public sealed record Confirm(string Title, string Body, string OkText, Action OnOk, Action? OnCancel = null);
 
-    /// <summary>请求打开一本书。</summary>
-    public sealed record OpenBook(string FilePath);
+    /// <summary>请求打开一本书；可选指定直达的章节下标（从该章开头打开）。</summary>
+    public sealed record OpenBook(string FilePath, int? ChapterIndex = null);
 
     /// <summary>请求批量导入多个 TXT 文件。</summary>
     public sealed record ImportFiles(IReadOnlyList<string> Paths);
@@ -28,6 +28,12 @@ public static class Messages
 
     /// <summary>请求从阅读页返回书架。</summary>
     public sealed record BackToShelf;
+
+    /// <summary>请求打开书籍详情页。</summary>
+    public sealed record OpenBookDetail(Data.Models.BookRecord Book);
+
+    /// <summary>请求关闭书籍详情页，返回书架。</summary>
+    public sealed record CloseBookDetail;
 
     /// <summary>
     /// 试听一个音色。播放器归阅读页所有（设置 · 朗读里的试听按钮发这条消息），

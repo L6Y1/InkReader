@@ -125,7 +125,8 @@
                  强制不出现水平偏移，避免标题行贴边裁切 -->
             <ScrollViewer x:Name="ShelfScrollViewer" Style="{StaticResource OverlayScrollViewer}"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          ScrollChanged="OnShelfScrollChanged" Focusable="False">
+                          ScrollChanged="OnShelfScrollChanged" PreviewMouseWheel="OnShelfPreviewMouseWheel"
+                          Focusable="False">
                 <StackPanel x:Name="ShelfBody" Margin="40,24,40,48">
 
                     <!-- ── 书架切换条：单行定高；标签按宽度折叠进「更多」；新建书架常驻最右 ── -->
@@ -170,14 +171,31 @@
                             </Grid.ColumnDefinitions>
 
                             <Border Grid.Column="0" x:Name="ContinueCover" Width="64" Height="92"
-                                    CornerRadius="6" VerticalAlignment="Center"
+                                    CornerRadius="6" ClipToBounds="True" VerticalAlignment="Center"
                                     Background="{Binding Continue.CoverBrush}">
-                                <controls:VerticalText x:Name="ContinueCoverTitle"
-                                                       Text="{Binding Continue.CoverTitle}"
-                                                       Foreground="#F3EEE2"
-                                                       FontFamily="{StaticResource Ink.DisplayFont}"
-                                                       FontSize="15" Pitch="17"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Grid>
+                                    <controls:VerticalText x:Name="ContinueCoverTitle"
+                                                           Text="{Binding Continue.CoverTitle}"
+                                                           Foreground="#F3EEE2"
+                                                           FontFamily="{StaticResource Ink.DisplayFont}"
+                                                           FontSize="15" Pitch="17"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <controls:VerticalText.Style>
+                                            <Style TargetType="controls:VerticalText">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Continue.HasCustomCover}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </controls:VerticalText.Style>
+                                    </controls:VerticalText>
+                                    <Image Source="{Binding Continue.CoverImage}"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding Continue.HasCustomCover, Converter={StaticResource Bool2Vis}}"/>
+                                </Grid>
                             </Border>
 
                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
@@ -219,7 +237,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- ── 主体标题行：当前书架 · N 本 · 管理 / 排序 ── -->
+                    <!-- ── 主体标题行：当前书架 · N 本 · 管理 / 尺寸 / 排序 ── -->
                     <Grid Margin="0,0,0,16">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -228,6 +246,8 @@
                             <ColumnDefinition Width="8"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="6"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" x:Name="CurrentShelfTitle"
@@ -248,7 +268,36 @@
                                   Data="{StaticResource Ico.More}" StrokeThickness="2.4"
                                   Stroke="{DynamicResource Ink.Text}"/>
                         </Button>
-                        <Button Grid.Column="6" x:Name="SortButton" Style="{StaticResource SortTriggerButton}"
+                        <Button Grid.Column="6" x:Name="CardSizeButton" Style="{StaticResource SortTriggerButton}"
+                                ToolTip="书卡大小（也可按住 Ctrl + 滚轮缩放）"
+                                Command="{Binding ToggleCardSizePopupCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="14" Height="14" Data="{StaticResource Ico.GridSize}" Margin="0,0,6,0">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCardSizePopupOpen}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource Ink.Accent}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <TextBlock Text="{Binding CardSizeButtonText}" VerticalAlignment="Center"/>
+                                <Path Width="14" Height="14" Data="{StaticResource Ico.ChevD}" Margin="5,0,0,0">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource IconPath}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCardSizePopupOpen}" Value="True">
+                                                    <Setter Property="Stroke" Value="{DynamicResource Ink.Accent}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="8" x:Name="SortButton" Style="{StaticResource SortTriggerButton}"
                                 ToolTip="排序方式"
                                 Command="{Binding ToggleSortPopupCommand}">
                             <StackPanel Orientation="Horizontal">
@@ -268,12 +317,12 @@
                         </Button>
                     </Grid>
 
-                    <!-- ── 书籍卡片网格：等价 CSS auto-fill minmax(150px,1fr) ── -->
+                    <!-- ── 书籍卡片网格：卡宽随当前书架 CardWidth 实时缩放 ── -->
                     <ItemsControl x:Name="BookGrid" HorizontalAlignment="Left" MaxWidth="1180"
                                   ItemsSource="{Binding Books}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <controls:AutoFillPanel MinItemWidth="150"
+                                <controls:AutoFillPanel MinItemWidth="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                         ColumnSpacing="24" RowSpacing="28"/>
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
@@ -281,9 +330,15 @@
                             <DataTemplate>
                                 <Button Style="{StaticResource BookCardButton}"
                                         Tag="{Binding Book.Id}"
-                                        ToolTip="打开阅读 · 右键管理书架 · 拖动加入书架 · 长按多选">
+                                        ToolTip="点击阅读 · 长按或右键查看详情 · 拖动加入书架">
                                     <Grid>
-                                        <!-- 长按多选：左上角勾选框 -->
+                                        <!-- 方案 A：非多选态悬停时淡入左上角勾选框，直接点击进入多选 -->
+                                        <Button x:Name="HoverSelectButton"
+                                                Style="{StaticResource ShelfHoverSelectButton}"
+                                                HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                Margin="6,6,0,0" Panel.ZIndex="3"
+                                                ToolTip="选择多本书籍"/>
+                                        <!-- 多选态：左上角勾选框常驻 -->
                                         <Border Style="{StaticResource ShelfBatchCheckBorder}"
                                                 HorizontalAlignment="Left" VerticalAlignment="Top"
                                                 Margin="6,6,0,0" IsHitTestVisible="False" Panel.ZIndex="2"
@@ -296,7 +351,7 @@
                                                   Visibility="{Binding IsBatchSelected, Converter={StaticResource Bool2Vis}}"/>
                                         </Border>
                                         <StackPanel>
-                                            <!-- 2:3 封面：渐变 + 书脊 + 竖排书名 + 竖排字数 -->
+                                            <!-- 2:3 封面：内部按 150×225 基准等比缩放 -->
                                             <controls:AspectBox Ratio="1.5">
                                                 <Border CornerRadius="8" ClipToBounds="True"
                                                         Background="{Binding CoverBrush}">
@@ -314,34 +369,52 @@
                                                         </Style>
                                                     </Border.Style>
                                                     <Grid>
-                                                        <Rectangle Width="9" HorizontalAlignment="Left">
-                                                            <Rectangle.Fill>
-                                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                                    <GradientStop Color="#48000000" Offset="0"/>
-                                                                    <GradientStop Color="#1FFFFFFF" Offset="0.55"/>
-                                                                    <GradientStop Color="#1E000000" Offset="1"/>
-                                                                </LinearGradientBrush>
-                                                            </Rectangle.Fill>
-                                                        </Rectangle>
-                                                        <controls:VerticalText Text="{Binding VerticalTitle}"
-                                                                               Foreground="#F5F1E6"
-                                                                               FontFamily="{StaticResource Ink.DisplayFont}"
-                                                                               FontSize="17" FontWeight="SemiBold" Pitch="21"
-                                                                               MaxHeight="147"
-                                                                               HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                                               Margin="0,20,22,0">
-                                                            <controls:VerticalText.Effect>
-                                                                <DropShadowEffect BlurRadius="2" ShadowDepth="1"
-                                                                                  Direction="270" Opacity="0.3"
-                                                                                  Color="Black" RenderingBias="Performance"/>
-                                                            </controls:VerticalText.Effect>
-                                                        </controls:VerticalText>
-                                                        <controls:VerticalText Text="{Binding CoverSubtitle}"
-                                                                               Foreground="#F5F1E6" Opacity="0.75"
-                                                                               FontSize="10.5" Pitch="12.5"
-                                                                               HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                                               Margin="0,0,22,12"/>
-                                                        <!-- 选中态封面描边（不占布局） -->
+                                                        <Viewbox Stretch="Uniform">
+                                                            <Viewbox.Style>
+                                                                <Style TargetType="Viewbox">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasCustomCover}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Viewbox.Style>
+                                                            <Grid Width="150" Height="225">
+                                                                <Rectangle Width="9" HorizontalAlignment="Left">
+                                                                    <Rectangle.Fill>
+                                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                            <GradientStop Color="#48000000" Offset="0"/>
+                                                                            <GradientStop Color="#1FFFFFFF" Offset="0.55"/>
+                                                                            <GradientStop Color="#1E000000" Offset="1"/>
+                                                                        </LinearGradientBrush>
+                                                                    </Rectangle.Fill>
+                                                                </Rectangle>
+                                                                <controls:VerticalText Text="{Binding VerticalTitle}"
+                                                                                       Foreground="#F5F1E6"
+                                                                                       FontFamily="{StaticResource Ink.DisplayFont}"
+                                                                                       FontSize="17" FontWeight="SemiBold" Pitch="21"
+                                                                                       MaxHeight="147"
+                                                                                       HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                                       Margin="0,20,22,0">
+                                                                    <controls:VerticalText.Effect>
+                                                                        <DropShadowEffect BlurRadius="2" ShadowDepth="1"
+                                                                                          Direction="270" Opacity="0.3"
+                                                                                          Color="Black" RenderingBias="Performance"/>
+                                                                    </controls:VerticalText.Effect>
+                                                                </controls:VerticalText>
+                                                                <controls:VerticalText Text="{Binding CoverSubtitle}"
+                                                                                       Foreground="#F5F1E6" Opacity="0.75"
+                                                                                       FontSize="10.5" Pitch="12.5"
+                                                                                       HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                                       Margin="0,0,22,12"/>
+                                                            </Grid>
+                                                        </Viewbox>
+                                                        <Image Source="{Binding CoverImage}"
+                                                               Stretch="UniformToFill"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               Visibility="{Binding HasCustomCover, Converter={StaticResource Bool2Vis}}"/>
+                                                        <!-- 选中态封面描边（不占布局，保持在 Viewbox 外避免线条失真） -->
                                                         <Border CornerRadius="8" BorderThickness="2"
                                                                 BorderBrush="{DynamicResource Ink.Accent}"
                                                                 IsHitTestVisible="False"
@@ -422,6 +495,69 @@
             <!-- 长按书籍启动多选后的底部操作栏 -->
             <shelf:ShelfBatchBar x:Name="BookBatchBarHost" Panel.ZIndex="48"
                                  VerticalAlignment="Bottom" HorizontalAlignment="Center"/>
+
+            <!-- 书卡大小弹层（方案 1：快捷档位 + 连续滑杆 + Ctrl 滚轮提示） -->
+            <Popup x:Name="CardSizePopup" StaysOpen="True" AllowsTransparency="True"
+                   Placement="Custom" PlacementTarget="{Binding ElementName=CardSizeButton}"
+                   CustomPopupPlacementCallback="SortPopup_PlacementCallback"
+                   IsOpen="{Binding IsCardSizePopupOpen}">
+                <Border Style="{StaticResource ShelfPopoverBorder}" Width="232" Padding="14,12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="书卡大小" FontSize="11.5"
+                                       Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding CardSizeValueText}" FontSize="11.5"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource Ink.Accent}"
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <Border Style="{StaticResource SegTrack}" Margin="0,0,0,12">
+                            <UniformGrid Rows="1" Columns="3">
+                                <Button x:Name="CardSizeSmallButton" Style="{StaticResource SortSegButton}"
+                                        Content="小" Tag="{Binding IsCardSizeSmall}"
+                                        Command="{Binding SetCardSizePresetCommand}"
+                                        CommandParameter="{x:Static vm:ShelfViewModel.SmallCardWidth}"/>
+                                <Button x:Name="CardSizeMediumButton" Style="{StaticResource SortSegButton}"
+                                        Content="中" Tag="{Binding IsCardSizeMedium}"
+                                        Command="{Binding SetCardSizePresetCommand}"
+                                        CommandParameter="{x:Static vm:ShelfViewModel.MediumCardWidth}"/>
+                                <Button x:Name="CardSizeLargeButton" Style="{StaticResource SortSegButton}"
+                                        Content="大" Tag="{Binding IsCardSizeLarge}"
+                                        Command="{Binding SetCardSizePresetCommand}"
+                                        CommandParameter="{x:Static vm:ShelfViewModel.LargeCardWidth}"/>
+                            </UniformGrid>
+                        </Border>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="小" FontSize="11"
+                                       Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                            <Slider Grid.Column="2" x:Name="CardSizeSlider"
+                                    Minimum="110" Maximum="240"
+                                    SmallChange="10" LargeChange="20"
+                                    TickFrequency="10" IsSnapToTickEnabled="True"
+                                    Value="{Binding CardWidth, Mode=TwoWay}"
+                                    AutomationProperties.Name="书卡宽度滑杆"/>
+                            <TextBlock Grid.Column="4" Text="大" FontSize="11"
+                                       Foreground="{DynamicResource Ink.Text2}" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <TextBlock Text="按住 Ctrl + 滚轮也可缩放" FontSize="11"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- 排序弹层 -->
             <Popup x:Name="SortPopup" StaysOpen="True" AllowsTransparency="True"
@@ -529,6 +665,37 @@
                    IsOpen="{Binding IsBookMenuOpen}">
                 <Border Style="{StaticResource ShelfPopoverBorder}" MinWidth="208" CornerRadius="8">
                     <StackPanel>
+                        <Button x:Name="BookDetailMenuItem" Style="{StaticResource ShelfMenuButton}"
+                                Command="{Binding OpenBookDetailCommand}"
+                                CommandParameter="{Binding MenuBook}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.Info}"
+                                      Stroke="{DynamicResource Ink.Accent}"/>
+                                <TextBlock Grid.Column="2" Text="书籍详情…"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="BookBatchSelectMenuItem" Style="{StaticResource ShelfMenuButton}"
+                                Command="{Binding EnterBookBatchFromMenuCommand}"
+                                CommandParameter="{Binding MenuBook}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Width="16" Height="16" Data="{StaticResource Ico.CheckSquare}"
+                                      Stroke="{DynamicResource Ink.Accent}"/>
+                                <TextBlock Grid.Column="2" Text="多选…"/>
+                            </Grid>
+                        </Button>
+                        <Border Height="1" Background="{DynamicResource Ink.Border}" Margin="4,6"/>
                         <Button x:Name="BookOwnershipButton" Style="{StaticResource ShelfMenuButton}"
                                 Click="OnBookOwnershipClick" PreviewKeyDown="OnBookOwnershipKeyDown"
                                 AutomationProperties.Name="书架归属，展开子菜单">

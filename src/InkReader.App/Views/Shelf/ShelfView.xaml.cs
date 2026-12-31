@@ -194,6 +194,15 @@ public partial class ShelfView : UserControl
             scroll.ScrollToHorizontalOffset(0);
     }
 
+    private void OnShelfPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control) return;
+        if (Vm.IsAnyPopupOpen) return;
+        e.Handled = true;
+        int delta = e.Delta > 0 ? (int)ShelfViewModel.CardWidthStep : -(int)ShelfViewModel.CardWidthStep;
+        Vm.AdjustCardWidthCommand.Execute(delta);
+    }
+
     private double MeasureTabWidth(ShelfTabVm tab)
     {
         var probe = new Button

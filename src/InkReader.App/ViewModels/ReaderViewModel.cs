@@ -423,8 +423,9 @@ public partial class ReaderViewModel : ObservableObject
 
     /// <summary>
     /// 打开一本书并显示阅读页。打开过程中如果有新的操作，旧书的打开结果会被丢弃。
+    /// 若指定 <paramref name="targetChapterIndex"/>，则直接从该章开头打开而非恢复上次进度。
     /// </summary>
-    public async Task<bool> OpenBookAsync(string path)
+    public async Task<bool> OpenBookAsync(string path, int? targetChapterIndex = null)
     {
         StopTts();
         Speech.Clear();
@@ -497,15 +498,23 @@ public partial class ReaderViewModel : ObservableObject
         IsBookOpen = true;
         _messenger.Send(new Messages.ReaderOpened($"{Path.GetFileName(path)} - 墨阅 InkReader"));
 
-        // 恢复上次进度：文件被修改时，按偏移查找章节会自动落在合法的章内
-        var saved = await _library.LoadProgressAsync(_bookId);
-        if (!Session.IsOpen) return false;
-        if (saved is not null)
+        // 指定目标章时直接从该章开头打开；否则恢复上次进度
+        if (targetChapterIndex is { } chIdx && Session.Chapters.Count > 0)
         {
-            var chapters = Session.Chapters;
-            int index = Math.Clamp(saved.ChapterIndex, 0, Math.Max(0, chapters.Count - 1));
-            long local = Math.Clamp(saved.ChapterCharOffset, 0, chapters[index].CharLength);
-            _resumeOffset = chapters[index].CharOffset + local;
+            int index = Math.Clamp(chIdx, 0, Session.Chapters.Count - 1);
+            _resumeOffset = Session.Chapters[index].CharOffset;
+        }
+        else
+        {
+            var saved = await _library.LoadProgressAsync(_bookId);
+            if (!Session.IsOpen) return false;
+            if (saved is not null)
+            {
+                var chapters = Session.Chapters;
+                int index = Math.Clamp(saved.ChapterIndex, 0, Math.Max(0, chapters.Count - 1));
+                long local = Math.Clamp(saved.ChapterCharOffset, 0, chapters[index].CharLength);
+                _resumeOffset = chapters[index].CharOffset + local;
+            }
         }
 
         await RepaginateAsync();

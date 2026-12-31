@@ -50,6 +50,8 @@ public partial class ShelfView
         _suppressNextBookClick = false;
         if (e.ChangedButton != MouseButton.Left || Vm.IsAnyPopupOpen) return;
         var origin = e.OriginalSource as DependencyObject ?? e.Source as DependencyObject;
+        if (origin is not null && FindVisualAncestor<Button>(origin) is { Name: "HoverSelectButton" })
+            return;
         if (FindVisualAncestor<Button>(origin) is not { } card
             || card.DataContext is not ShelfItemVm vm) return;
         _longPressOrigin = e.GetPosition(card);
@@ -88,17 +90,25 @@ public partial class ShelfView
         var vm = _longPressVm;
         CancelLongPress();
         if (vm is null) return;
-        // 吞掉长按松手时 Button 必然产生的 Click，既不能进入阅读也不能反选默认勾选的书；
-        // 用一次性标志而非仅时间戳，避免用户按住超过抑制窗口才松手时失效。
+        // 长按打开详情页（方案 A）；吞掉松手 Click，避免同时进入阅读页。
         _suppressNextBookClick = true;
         _suppressBookClickUntil = DateTime.UtcNow.AddMilliseconds(SuppressClickMs);
-        Vm.EnterBookBatchModeCommand.Execute(vm);
+        Vm.OpenBookDetailCommand.Execute(vm);
     }
 
     // ---- 书卡点击分派与键盘 ----
 
     private void OnBookCardClick(object sender, RoutedEventArgs e)
     {
+        if (e.OriginalSource is DependencyObject src
+            && FindVisualAncestor<Button>(src) is { Name: "HoverSelectButton" } hoverBtn
+            && hoverBtn.DataContext is ShelfItemVm hoverVm)
+        {
+            e.Handled = true;
+            _suppressNextBookClick = false;
+            Vm.EnterBookBatchModeCommand.Execute(hoverVm);
+            return;
+        }
         if (FindVisualAncestor<Button>(e.OriginalSource as DependencyObject) is not { } card
             || card.DataContext is not ShelfItemVm vm) return;
         e.Handled = true;

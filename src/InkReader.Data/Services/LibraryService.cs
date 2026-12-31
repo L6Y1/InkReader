@@ -1,4 +1,5 @@
 using System.IO;
+using InkReader.Core.Chaptering;
 using InkReader.Core.EncodingDetection;
 using InkReader.Core.IO;
 using InkReader.Core.Toc;
@@ -42,13 +43,69 @@ public sealed class LibraryService : IAsyncDisposable
     /// <summary>测试注入用。</summary>
     public static LibraryService OpenAt(string dbPath) => new(new AppDatabase(dbPath));
 
+    /// <summary>自定义封面托管目录（与数据库同级，测试库自动隔离）。</summary>
+    public string CoversDirectory => Path.Combine(
+        Path.GetDirectoryName(_db.DatabasePath) ?? ".", "covers");
+
     // ---- 书架 ----
 
     public async Task<List<BookRecord>> GetShelfAsync(CancellationToken ct = default)
         => await _books.ListAsync(ct);
 
+    public async Task<BookRecord?> FindBookByIdAsync(long bookId, CancellationToken ct = default)
+        => await _books.FindByIdAsync(bookId, ct);
+
+    public async Task UpdateBookMetadataAsync(long bookId, string? author, string? description,
+        CancellationToken ct = default)
+        => await _books.UpdateMetadataAsync(bookId, author, description, ct);
+
+    public async Task UpdateBookCoverAsync(long bookId, string? coverPath, CancellationToken ct = default)
+        => await _books.UpdateCoverPathAsync(bookId, coverPath, ct);
+
     public async Task RemoveFromShelfAsync(long bookId, CancellationToken ct = default)
-        => await _books.RemoveAsync(bookId, ct);
+    {
+        var existing = await _books.FindByIdAsync(bookId, ct);
+        await _books.RemoveAsync(bookId, ct);
+        TryDeleteManagedCoverFile(existing?.CoverPath);
+    }
+
+    private void TryDeleteManagedCoverFile(string? coverPath)
+    {
+        if (string.IsNullOrWhiteSpace(coverPath)) return;
+        try
+        {
+            string dir = Path.GetFullPath(CoversDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                         + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(coverPath);
+            if (full.StartsWith(dir, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                File.Delete(full);
+        }
+        catch
+        {
+            // 清理托管封面失败不阻塞删书主流程，绝不碰源 TXT
+        }
+    }
+
+    /// <summary>
+    /// 详情页加载书籍目录：优先读缓存，未命中则后台识别并写缓存；不修改最近阅读时间。
+    /// </summary>
+    public async Task<ChapterIndex> LoadOrBuildChapterIndexAsync(
+        long bookId, string filePath, TocRuleEngine tocRules, CancellationToken ct = default)
+    {
+        var cached = await _cache.TryGetAsync(bookId, filePath, tocRules.Fingerprint, ct);
+        if (cached.HasValue)
+            return cached.Value.Index;
+
+        var (detected, fresh) = await Task.Run(() =>
+        {
+            var det = EncodingDetector.Detect(filePath);
+            var ctx = BookLoader.Open(filePath, det, null, ct, tocRules);
+            return (det, ctx);
+        }, ct);
+
+        await _cache.SaveAsync(bookId, filePath, detected, fresh.Index, ct);
+        return fresh.Index;
+    }
 
     // ---- 自定义书架与归属 ----
 

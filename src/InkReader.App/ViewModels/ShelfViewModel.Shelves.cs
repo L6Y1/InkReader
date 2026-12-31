@@ -136,6 +136,7 @@ public partial class ShelfViewModel
         CurrentShelfId = shelfId;
         Filter = string.Empty;
         ApplyCurrentSort();
+        ApplyCurrentCardWidth();
         NotifyCurrentShelf();
         _entries = await _library.GetShelfEntriesAsync(CurrentShelfId);
         SortEntries();
@@ -186,6 +187,58 @@ public partial class ShelfViewModel
     {
         try { await store.SaveAsync(key, value); }
         catch (Exception ex) { App.WriteCrashLog("ShelfSorts", ex); }
+    }
+
+    // ---- 书卡大小按书架持久化 ----
+
+    private async Task LoadCardWidthsAsync()
+    {
+        _shelfCardWidths.Clear();
+        string? raw = _store is null ? null : await _store.GetSettingAsync<string>(SettingsStore.KeyShelfCardWidths);
+        if (string.IsNullOrWhiteSpace(raw)) return;
+        try
+        {
+            var map = JsonSerializer.Deserialize<Dictionary<string, double>>(raw);
+            if (map is null) return;
+            foreach (var (key, value) in map)
+            {
+                if ((key == "all" || long.TryParse(key, out _)) && double.IsFinite(value))
+                    _shelfCardWidths[key] = Math.Clamp(Math.Round(value), MinCardWidth, MaxCardWidth);
+            }
+        }
+        catch (JsonException)
+        {
+            // 损坏配置回退默认大小，不阻塞启动
+        }
+    }
+
+    private Task SaveCardWidthsAsync()
+    {
+        if (_store is null) return Task.CompletedTask;
+        var valid = new Dictionary<string, double>
+        {
+            ["all"] = _shelfCardWidths.TryGetValue("all", out double allW) ? allW : DefaultCardWidth,
+        };
+        foreach (var tab in ShelfTabs)
+        {
+            if (tab.Id is { } id)
+            {
+                string key = id.ToString();
+                if (_shelfCardWidths.TryGetValue(key, out double w))
+                    valid[key] = w;
+            }
+        }
+        return SaveSafelyAsync(_store, SettingsStore.KeyShelfCardWidths, JsonSerializer.Serialize(valid));
+    }
+
+    private void ApplyCurrentCardWidth()
+    {
+        double target = _shelfCardWidths.TryGetValue(SortKey(CurrentShelfId), out double w)
+            ? w
+            : DefaultCardWidth;
+        _suppressCardWidthSave = true;
+        try { CardWidth = target; }
+        finally { _suppressCardWidthSave = false; }
     }
 
     private void ApplyCurrentSort()
@@ -240,6 +293,7 @@ public partial class ShelfViewModel
     private void ClosePopups()
     {
         IsSortPopupOpen = false;
+        IsCardSizePopupOpen = false;
         IsShelfMenuOpen = false;
         IsBookMenuOpen = false;
         IsBookSubmenuOpen = false;

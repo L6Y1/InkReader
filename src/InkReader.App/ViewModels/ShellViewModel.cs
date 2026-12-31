@@ -37,14 +37,23 @@ public partial class ShellViewModel : ObservableObject
 
         Settings = new SettingsViewModel(store, tts, messenger, speech);
         Shelf = new ShelfViewModel(library, dialog, messenger, store);
+        BookDetail = new BookDetailViewModel(library, Settings, dialog, messenger, () => Shelf.RefreshAsync());
         Reader = new ReaderViewModel(library, Settings, tts, messenger, speech);
 
         _messenger.Register<Messages.Toast>(this, (_, message) => ShowToast(message.Text));
-        _messenger.Register<Messages.OpenBook>(this, (_, message) => _ = OpenBookAsync(message.FilePath));
+        _messenger.Register<Messages.OpenBook>(this, (_, message) => _ = OpenBookAsync(message.FilePath, message.ChapterIndex));
+        _messenger.Register<Messages.OpenBookDetail>(this, (_, message) => _ = OpenBookDetailAsync(message.Book));
+        _messenger.Register<Messages.CloseBookDetail>(this, (_, _) =>
+        {
+            if (!IsDetailOpen) return;
+            IsDetailOpen = false;
+            if (!IsReaderOpen) WindowTitle = DefaultWindowTitle;
+        });
         _messenger.Register<Messages.ImportFiles>(this, (_, message) => _ = RunImportAsync(message.Paths));
         _messenger.Register<Messages.ReaderOpened>(this, (_, message) =>
         {
             WindowTitle = message.WindowTitle;
+            IsDetailOpen = false;
             IsReaderOpen = true;
             _ = Shelf.RefreshAsync();
         });
@@ -57,6 +66,8 @@ public partial class ShellViewModel : ObservableObject
     public const string DefaultWindowTitle = "墨阅 InkReader";
 
     public ShelfViewModel Shelf { get; }
+
+    public BookDetailViewModel BookDetail { get; }
 
     public ReaderViewModel Reader { get; }
 
@@ -75,16 +86,26 @@ public partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     private bool _isReaderOpen;
 
+    /// <summary>正在显示书籍详情页。</summary>
+    [ObservableProperty]
+    private bool _isDetailOpen;
+
+    /// <summary>书架页是否可见（未开阅读页且未开详情页）。</summary>
+    public bool IsShelfVisible => !IsReaderOpen && !IsDetailOpen;
+
+    partial void OnIsReaderOpenChanged(bool value) => OnPropertyChanged(nameof(IsShelfVisible));
+    partial void OnIsDetailOpenChanged(bool value) => OnPropertyChanged(nameof(IsShelfVisible));
+
     [ObservableProperty]
     private string _windowTitle = DefaultWindowTitle;
 
     /// <summary>打开一本书；阅读页在书打开之后显示。</summary>
-    public async Task<bool> OpenBookAsync(string path)
+    public async Task<bool> OpenBookAsync(string path, int? chapterIndex = null)
     {
         Shelf.IsBusy = true;
         try
         {
-            bool opened = await Reader.OpenBookAsync(path);
+            bool opened = await Reader.OpenBookAsync(path, chapterIndex);
             if (opened && Shelf.CurrentShelfId is { } shelfId && Reader.CurrentBookId > 0)
             {
                 await _library.AddBookToShelfAsync(shelfId, Reader.CurrentBookId);
@@ -104,6 +125,18 @@ public partial class ShellViewModel : ObservableObject
         }
     }
 
+    private async Task OpenBookDetailAsync(Data.Models.BookRecord fallbackBook)
+    {
+        var book = await _library.FindBookByIdAsync(fallbackBook.Id) ?? fallbackBook;
+        BookDetail.LoadBook(
+            book,
+            ShelfViewModel.CoverBrushFor(book.Id),
+            ShelfViewModel.DisplayTitle(book.Title),
+            ShelfViewModel.WordCountShort(book.TotalChars));
+        IsDetailOpen = true;
+        WindowTitle = $"{ShelfViewModel.DisplayTitle(book.Title)} · {DefaultWindowTitle}";
+    }
+
     /// <summary>关闭当前的书，回到书架。</summary>
     [RelayCommand]
     private async Task CloseReaderAsync()
@@ -116,9 +149,10 @@ public partial class ShellViewModel : ObservableObject
         await Shelf.RefreshAsync();
     }
 
-    /// <summary>程序退出之前调用：保存阅读位置和尚未写入的设置，释放资源。</summary>
+    /// <summary>程序退出之前调用：保存阅读位置、详情页元数据与尚未写入的设置，释放资源。</summary>
     public async Task ShutdownAsync()
     {
+        if (IsDetailOpen) await BookDetail.FlushPendingMetadataAsync();
         await Reader.ShutdownAsync();
         await _store.FlushAsync();
         _tts.Dispose();
@@ -319,6 +353,15 @@ public partial class ShellViewModel : ObservableObject
         if (IsDrawerOpen && IsSettingsTab && Settings.HandleEscape()) return;
         if (IsDrawerOpen && IsSettingsTab && !Settings.IsHomeOpen) { Settings.CloseSubPage(); return; }
         if (IsDrawerOpen) { CloseDrawer(); return; }
-        if (IsReaderOpen) _ = CloseReaderAsync();
+        if (IsReaderOpen) { _ = CloseReaderAsync(); return; }
+        if (IsDetailOpen)
+        {
+            if (BookDetail.IsCoverPreviewOpen)
+            {
+                BookDetail.CloseCoverPreviewCommand.Execute(null);
+                return;
+            }
+            BookDetail.BackCommand.Execute(null);
+        }
     }
 }
