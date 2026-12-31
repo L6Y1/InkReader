@@ -9,6 +9,7 @@
         FontFamily="{StaticResource Ink.UiFont}"
         Foreground="{DynamicResource Ink.Text}"
         Title="{Binding WindowTitle, Mode=OneWay}"
+        Icon="pack://application:,,,/Assets/app.ico"
         DragEnter="OnFileDragOver" DragOver="OnFileDragOver"
         Drop="OnFileDrop" Closing="OnWindowClosing"
         DataContextChanged="OnShellDataContextChanged">
