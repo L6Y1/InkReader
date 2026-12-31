@@ -31,19 +31,10 @@ public partial class ReaderViewModel : ObservableObject
 
     private readonly LibraryService _library;
     private readonly SettingsViewModel _settings;
-    private readonly TtsService _tts;
     private readonly IMessenger _messenger;
     private readonly DispatcherTimer _progressTimer;
     private readonly SpeechSettingsStore? _speechSettings;
-
-    private CancellationTokenSource? _ttsCts;
-    private bool _ttsActive;
-
-    // 云端分角色朗读
-    private IAudioPlayer? _audioPlayer;
-    private CloudSpeechService? _cloud;
-    private CancellationTokenSource? _cloudCts;
-    private SpokenLine[] _cloudLines = [];
+    private readonly ReadingSpeechCoordinator _speechCoordinator;
 
     private long _bookId;
 
@@ -69,10 +60,9 @@ public partial class ReaderViewModel : ObservableObject
     {
         _library = library;
         _settings = settings;
-        _tts = tts;
         _messenger = messenger;
         _speechSettings = speechSettings;
-        _audioPlayer = audioPlayer;
+        _speechCoordinator = new ReadingSpeechCoordinator(this, tts, speechSettings, messenger, audioPlayer);
 
         Session = new ReaderSession(WpfChapterPager.Create);
         // 净化只在阅读会话加载章节时发生：规则或总开关变化后由 Cleanup.Changed 触发重排
@@ -206,14 +196,8 @@ public partial class ReaderViewModel : ObservableObject
 
     // ---- 朗读 ----
 
-    /// <summary>
-    /// 这一次朗读的起点（全局字符偏移）。null = 从当前页第一句开始（顶栏喇叭的默认行为）；
-    /// 选中文字「从这里开始听」会把它设成选区起点，读起来之后立刻清空，下一次点击仍按默认走。
-    /// </summary>
-    private long? _speechStartGlobal;
-
     /// <summary>最近一次朗读实际使用的起点（测试与探针观察用；默认 = 当前页起点）。</summary>
-    internal long LastSpeechStart { get; private set; }
+    internal long LastSpeechStart => _speechCoordinator.LastSpeechStart;
 
     [ObservableProperty]
     private bool _isTtsActive;
@@ -311,9 +295,7 @@ public partial class ReaderViewModel : ObservableObject
     /// 与错误提示条分开：目录未获取时点「开始朗读」不新增错误条，继续只显示这一条。
     /// </summary>
     public bool ShowCatalogMissing
-        => IsCloudMode
-           && _speechSettings is { IsDoubaoProvider: true } settings
-           && settings.Catalog.Voices.Count == 0;
+        => IsCloudMode && (_speechSettings?.ShowCatalogMissingBanner ?? false);
 
     public string CatalogMissingText { get; } =
         "音色列表未获取：请先到「设置 · 朗读 › 在线服务」填写火山引擎 AccessKey 与 SecretKey 并刷新音色列表。";
@@ -578,9 +560,7 @@ public partial class ReaderViewModel : ObservableObject
     public async Task ShutdownAsync()
     {
         await CloseBookAsync();
-        _tts.Dispose();
-        _audioPlayer?.Dispose();
-        _audioPlayer = null;
+        _speechCoordinator.Dispose();
     }
 
     // ---- 会话变化 ----
@@ -1098,768 +1078,75 @@ public partial class ReaderViewModel : ObservableObject
     public static string CollapseSpaces(string text)
         => Regex.Replace(text ?? string.Empty, @"[ \t\u3000\u00A0]{2,}", " ").Trim();
 
-    // ---- 朗读 ----
+    // ---- 朗读（编排逻辑收口在 ReadingSpeechCoordinator） ----
+
+    /// <summary>正在进行的朗读循环（供测试和探针对齐时序）。</summary>
+    internal Task? PendingSpeechRun => _speechCoordinator.PendingSpeechRun;
 
     [RelayCommand]
-    private Task ToggleTtsAsync()
-    {
-        if (_ttsActive)
-        {
-            StopTts();
-            return Task.CompletedTask;
-        }
-        if (!Session.IsOpen)
-        {
-            // 顶栏是 ToggleButton：按下时它已经把自己的 IsChecked 置为 true，
-            // 没有书可读时要把它推回去，否则按钮看起来是「正在朗读」。
-            IsTtsActive = false;
-            return Task.CompletedTask;
-        }
+    private Task ToggleTtsAsync() => _speechCoordinator.ToggleAsync();
 
-        IsCloudMode = _speechSettings?.Mode == TtsReadMode.Cloud;
-        if (IsCloudMode)
-        {
-            // 云端朗读的进度与音色都在抽屉里，开始朗读时自动切到朗读页签
-            _messenger.Send(new Messages.OpenDrawer(DrawerTab.Tts));
-            PendingSpeechRun = StartCloudReadingAsync();
-            return Task.CompletedTask;
-        }
+    /// <summary>从页面里某个字符位置开始朗读（选中文字 → 右键「从这里开始听」）。</summary>
+    public Task StartSpeechFromAsync(long globalOffset) => _speechCoordinator.StartFromAsync(globalOffset);
 
-        ClearSpeechError();
-        _ttsActive = true;
-        _ttsCts = new CancellationTokenSource();
-        IsTtsActive = true;
-        _messenger.Send(new Messages.Toast("朗读开始"));
-        PendingSpeechRun = RunSystemReadingAsync(_ttsCts.Token);
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// 从页面里某个字符位置开始朗读（选中文字 → 右键「从这里开始听」）。
-    /// 正在读就先停再起一轮；起点交给启动路径消费：系统朗读裁掉页内前半段，
-    /// 云端朗读按句找到包含该位置的句子。下一次点顶栏喇叭仍是「当前页第一句」。
-    /// </summary>
-    public async Task StartSpeechFromAsync(long globalOffset)
-    {
-        if (!Session.IsOpen) return;
-
-        if (_ttsActive) StopTts();
-        _speechStartGlobal = Math.Max(0, globalOffset);
-        await ToggleTtsAsync();
-    }
-
-    /// <summary>按全局起点裁掉页内前半段（系统朗读从选中处开口）。页外或页首返回原文。</summary>
+    /// <summary>按全局起点裁掉页内前半段（系统朗读从选中处开口）。</summary>
     internal static string TrimToStart(string pageText, long pageGlobal, long startGlobal)
-    {
-        if (string.IsNullOrEmpty(pageText)) return pageText;
-        int local = (int)Math.Clamp(startGlobal - pageGlobal, 0, pageText.Length);
-        return pageText[local..];
-    }
+        => ReadingSpeechCoordinator.TrimToStart(pageText, pageGlobal, startGlobal);
 
-    /// <summary>
-    /// 把朗读脚本里的偏移（朗读文本坐标）映射回原文坐标：起点取所在可见段的开头、
-    /// 终点取所在可见段的结尾（被删除 / 折叠的区间不并入）。偏移未知的句子保持 -1。
-    /// </summary>
+    /// <summary>把朗读脚本里的偏移映射回原文坐标。</summary>
     internal static SpokenLine[] MapLinesToRaw(IEnumerable<SpokenLine> lines, SpokenChapterText spoken)
-    {
-        var mapped = new List<SpokenLine>();
-        foreach (var line in lines)
-        {
-            if (line.ChapterOffset < 0)
-            {
-                mapped.Add(line with { ChapterOffset = -1, ChapterEndOffset = -1 });
-                continue;
-            }
-            int start = Math.Clamp(line.ChapterOffset, 0, spoken.Text.Length);
-            int end = Math.Clamp(line.ChapterOffset + line.Text.Length, start, spoken.Text.Length);
-            mapped.Add(line with
-            {
-                ChapterOffset = spoken.RawStartAt(start),
-                ChapterEndOffset = spoken.RawEndAt(end),
-            });
-        }
-        return mapped.ToArray();
-    }
+        => ReadingSpeechCoordinator.MapLinesToRaw(lines, spoken);
 
-    /// <summary>
-    /// 正在进行的朗读循环。命令本身只负责启动和停止，不能 await 整个循环：
-    /// AsyncRelayCommand 在执行期间 CanExecute 为 false，顶栏的朗读按钮会被禁用，
-    /// 用户没法再点一次停止。任务留在这里，供测试和探针对齐时序。
-    /// </summary>
-    internal Task? PendingSpeechRun { get; private set; }
+    /// <summary>朗读跟随只在「这一句已经越过当前页末尾」时翻页，绝不往回拽。</summary>
+    internal static bool ShouldFollowLine(long lineGlobal, long pageEnd)
+        => ReadingSpeechCoordinator.ShouldFollowLine(lineGlobal, pageEnd);
 
-    /// <summary>系统朗读循环。异常与状态回写都收在这里，不向命令冒泡。</summary>
-    private async Task RunSystemReadingAsync(CancellationToken ct)
-    {
-        try
-        {
-            await TtsReadLoopAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-            // 正常停止
-        }
-        catch (Exception ex)
-        {
-            App.WriteCrashLog("Tts", ex);
-            _messenger.Send(new Messages.Toast("朗读中断：" + ex.Message));
-        }
-        finally
-        {
-            // 停止后立刻重新开始朗读时，旧循环可能比新的启动更晚结束。
-            // 只有当前这轮仍是「在用的那一轮」才回写状态，避免把新朗读关掉。
-            if (_ttsCts is { } cts && cts.Token == ct)
-            {
-                _ttsCts = null;
-                cts.Dispose();
-                _ttsActive = false;
-                IsTtsActive = false;
-                IsTtsPaused = false;
-            }
-        }
-    }
-
-    private async Task TtsReadLoopAsync(CancellationToken ct)
-    {
-        // 起点只对第一页生效：顶栏喇叭没有指定起点，就是「当前页第一句」
-        long? startGlobal = _speechStartGlobal;
-        _speechStartGlobal = null;
-        LastSpeechStart = startGlobal ?? Session.Current?.GlobalOffset ?? 0;
-
-        while (!ct.IsCancellationRequested && _ttsActive && Session.IsOpen)
-        {
-            // 只读当前页的可见正文：被删除的片段不在净化文本里，折叠态作者话与折叠条文案不读
-            string text = Session.CurrentPageSpokenText();
-
-            if (startGlobal is { } start && Session.Current is { } page)
-            {
-                // 起点是原文全局偏移；换算成页内可见正文下标再裁掉前半段
-                int local = start <= page.GlobalOffset ? 0 : Session.CurrentPageSpokenOffset(start);
-                text = TrimToLocal(text, local);
-                startGlobal = null;
-            }
-
-            // 整页都是折叠态作者话（只剩折叠条）时没有可读正文，直接翻到下一页
-            if (text.Length > 0)
-                await _tts.SpeakUntilEndAsync(text, ct);
-            if (ct.IsCancellationRequested || !_ttsActive) break;
-
-            HideJumpBack();
-            bool advanced = await Session.NextPageAsync();
-            if (!advanced)
-            {
-                _messenger.Send(new Messages.Toast("全书朗读完毕"));
-                break;
-            }
-        }
-    }
-
-    /// <summary>从页内可见正文的指定下标开始保留（系统朗读从选中处开口）。</summary>
-    internal static string TrimToLocal(string pageText, int localIndex)
-    {
-        if (string.IsNullOrEmpty(pageText)) return pageText;
-        int local = Math.Clamp(localIndex, 0, pageText.Length);
-        return pageText[local..];
-    }
-
-    // ---- 云端分角色朗读 ----
-
-    /// <summary>
-    /// 一章准备好的朗读材料：脚本、角色表、逐句队列，以及生成它们时用的角色映射与档位快照。
-    /// 快照留着是为了在换章时发现「预取之后用户改过音色或档位」，此时按当前设置重建。
-    /// </summary>
-    private sealed record ChapterPlan(
-        int Index,
-        SpeechScript Script,
-        IReadOnlyList<RoleVoice> Roster,
-        SpokenLine[] Lines,
-        IReadOnlyDictionary<string, string> RoleVoices,
-        string TierId,
-        IReadOnlyList<FixedRoleVoice> FixedRoles,
-        SpokenChapterText Spoken);
-
-    /// <summary>
-    /// 把「分析角色表 + 本书固定角色表」合成面板条目：旁白与本章出场角色按分析顺序在前，
-    /// 本章未出场的固定角色按固定表顺序追加在后（只展示、不参与朗读）。
-    /// </summary>
-    private static List<SpeechRoleEntry> BuildRoleEntries(
-        IReadOnlyList<RoleVoice> roster,
-        IReadOnlyList<FixedRoleVoice> fixedRoles)
-    {
-        var fixedNames = fixedRoles.Select(r => r.Speaker).ToHashSet(StringComparer.Ordinal);
-        var presentNames = new HashSet<string>(StringComparer.Ordinal);
-        var entries = new List<SpeechRoleEntry>();
-        foreach (var role in roster)
-        {
-            string speaker = SpeechScriptBuilder.Normalize(role.Speaker);
-            presentNames.Add(speaker);
-            bool narrator = speaker == SpeechScript.NarratorSpeaker;
-            entries.Add(new SpeechRoleEntry(
-                speaker,
-                role.Gender,
-                role.VoiceId,
-                !narrator && fixedNames.Contains(speaker),
-                IsPresent: true));
-        }
-        foreach (var fixedRole in fixedRoles)
-        {
-            if (presentNames.Contains(fixedRole.Speaker)) continue;
-            entries.Add(new SpeechRoleEntry(
-                fixedRole.Speaker,
-                RoleGender.Unknown,
-                fixedRole.VoiceId,
-                IsFixed: true,
-                IsPresent: false));
-        }
-        return entries;
-    }
-
-    /// <summary>两份角色映射是否相同（与遍历顺序无关）。</summary>
-    private static bool SameRoleVoices(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b)
-    {
-        if (a.Count != b.Count) return false;
-        foreach (var (role, voiceId) in a)
-            if (!b.TryGetValue(role, out var other) || !string.Equals(voiceId, other, StringComparison.Ordinal))
-                return false;
-        return true;
-    }
-
-    /// <summary>AI 分角色朗读：按章分析 → 切片 → 逐句合成播放；读完一章自动进入下一章。</summary>
-    private async Task StartCloudReadingAsync()
-    {
-        // 先把起点消费掉：这一轮无论能不能读起来（没开书、没填密钥），都不该把起点留给下一次
-        long? pendingStart = _speechStartGlobal;
-        _speechStartGlobal = null;
-
-        if (_speechSettings is null || Session.Book is not { } book)
-        {
-            IsTtsActive = false;
-            return;
-        }
-
-        if (_speechSettings.IsDoubaoProvider)
-        {
-            // 校验顺序：先 API Key，再音色目录（规范 v2.8 §3.13）
-            if (!_speechSettings.HasDoubaoApiKey)
-            {
-                ShowSpeechError(new SpeechException(SpeechErrorKind.NotConfigured,
-                    "AI 分角色朗读需要先填写火山引擎豆包 3.0 的 API Key，请到「设置 · 朗读」里填写。"));
-                IsTtsActive = false;
-                return;
-            }
-            if (_speechSettings.Catalog.Voices.Count == 0)
-            {
-                // 目录为空 / 未获取：不进入分析、不发任何请求，只保留常驻目录提示条，不新增第二条提示
-                ClearSpeechError();
-                IsTtsActive = false;
-                return;
-            }
-        }
-        else if (!_speechSettings.HasTencentSecret)
-        {
-            ShowSpeechError(new SpeechException(SpeechErrorKind.NotConfigured,
-                "AI 分角色朗读需要先填写腾讯云密钥，请到「设置 · 朗读」里填写。"));
-            IsTtsActive = false;
-            return;
-        }
-
-        ClearSpeechError();
-        _ttsActive = true;
-        IsTtsActive = true;
-        IsTtsPaused = false;
-        IsAnalyzingSpeech = true;
-        _cloudCts = new CancellationTokenSource();
-        var cts = _cloudCts;
-        var ct = cts.Token;
-        CloudSpeechService? cloud = null;
-
-        // 起点与章节在第一个 await 之前取下来：分析/读库要几百毫秒，这期间用户可能又翻了页，
-        // 晚取就会把「上次选中的位置」当成这一轮的起点
-        int startChapter = Session.ChapterIndex;
-        long startGlobal = pendingStart ?? Session.Current?.GlobalOffset ?? 0;
-        LastSpeechStart = startGlobal;
-
-        try
-        {
-            var services = _speechSettings.CreateServices();
-            cloud = new CloudSpeechService(services, EnsurePlayer());
-            cloud.Changed += OnCloudChanged;
-            _cloud = cloud;
-
-            var builder = services.CreateBuilder();
-            var fixedRoles = await _speechSettings.GetFixedRolesAsync(_bookId, ct);
-            IReadOnlyDictionary<string, string> roleVoices =
-                await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
-            var knownRoles = new List<string>();
-            int chapterCount = Session.Chapters.Count;
-
-            // 准备一章：读文本 → 取脚本（未命中缓存时调用分析）→ 角色表与逐句队列。
-            // 只依赖传入的固定角色快照 / 映射与档位、不写库，因此可以在后台提前为下一章调用。
-            async Task<ChapterPlan?> PlanAsync(
-                int index,
-                IReadOnlyList<FixedRoleVoice> fixedSnapshot,
-                IReadOnlyDictionary<string, string> roles,
-                IReadOnlyList<string> known)
-            {
-                if (index < 0 || index >= chapterCount) return null;
-                string raw = await book.LoadChapterTextAsync(index, ct);
-                // 只把可见正文送进脚本：被删除的片段已不在净化文本里，折叠态作者话整段剔除
-                // （折叠条文案不读，展开的作者话照常读）；脚本偏移随后映射回原文坐标
-                var spoken = SpokenChapterText.Create(
-                    _settings.Replacement.CleanChapter(raw), note => Session.IsNoteExpanded(index, note));
-                var script = await services.GetScriptAsync(spoken.Text, known, ct);
-                string tier = _speechSettings.TierId;
-                var roster = builder.BuildRoster(script, roles, tier);
-                var lines = MapLinesToRaw(builder.Build(script, roster), spoken);
-                return new ChapterPlan(index, script, roster, lines, roles, tier, fixedSnapshot, spoken);
-            }
-
-            // 预取下一章：脚本分析（AI 调用）与本章播放并行；第一句的合成等本章最后一句开始播放再做，
-            // 保持「同一时刻只有一个合成请求」。失败先记下来，等真的读到下一章再按正常路径报错。
-            async Task<(ChapterPlan? Plan, Exception? Error)> PrefetchNextAsync(
-                int index,
-                IReadOnlyList<FixedRoleVoice> fixedSnapshot,
-                IReadOnlyDictionary<string, string> roles,
-                IReadOnlyList<string> known,
-                Task lastLinePlaying)
-            {
-                try
-                {
-                    var plan = await PlanAsync(index, fixedSnapshot, roles, known);
-                    if (plan is null || plan.Lines.Length == 0) return (plan, null);
-
-                    await lastLinePlaying.WaitAsync(ct);
-                    var first = plan.Lines[0];
-                    try
-                    {
-                        await services.GetAudioAsync(
-                            first.Text, first.VoiceId, (int)Math.Round(Settings.Voice.Rate),
-                            first.Emotion, first.EmotionIntensity, ct);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        // 停止朗读时正常取消
-                    }
-                    catch (Exception)
-                    {
-                        // 合成失败不在这里报错：正式播放时会按正常路径重试并给出提示
-                    }
-                    return (plan, null);
-                }
-                catch (OperationCanceledException)
-                {
-                    return (null, null);
-                }
-                catch (Exception ex)
-                {
-                    return (null, ex);
-                }
-            }
-
-            Task<(ChapterPlan? Plan, Exception? Error)>? prefetch = null;
-
-            for (int chapter = startChapter; chapter < chapterCount; chapter++)
-            {
-                ct.ThrowIfCancellationRequested();
-
-                ChapterPlan? plan = null;
-                if (prefetch is not null)
-                {
-                    // 预取还没完成（例如从章末起读、下一章的准备没跟上）：进入「分析中」状态，
-                    // 免得这段等待表现成「状态显示在线，却半天没有声音」
-                    if (!prefetch.IsCompleted) IsAnalyzingSpeech = true;
-                    var (prepared, prefetchError) = await prefetch;
-                    prefetch = null;
-                    if (prefetchError is not null) throw prefetchError;
-                    if (prepared is { } fetched)
-                    {
-                        // 预取之后用户可能改了角色音色或档位：与快照不一致就按当前设置重建，
-                        // 否则下一章会沿用改之前的音色
-                        var latest = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
-                        var latestFixed = await _speechSettings.GetFixedRolesAsync(_bookId, ct);
-                        string tierNow = _speechSettings.TierId;
-                        if (tierNow == fetched.TierId && SameRoleVoices(latest, fetched.RoleVoices))
-                        {
-                            plan = fetched;
-                        }
-                        else
-                        {
-                            // 固定表新增 / 删除 / 改了音色、或切过档：按最新快照重建角色表与队列
-                            var roster = builder.BuildRoster(fetched.Script, latest, tierNow);
-                            plan = fetched with
-                            {
-                                Roster = roster,
-                                // 预取时已经把偏移映射回原文，这里重建队列要沿用同一份朗读文本映射
-                                Lines = MapLinesToRaw(builder.Build(fetched.Script, roster), fetched.Spoken),
-                                RoleVoices = latest,
-                                TierId = tierNow,
-                                FixedRoles = latestFixed,
-                            };
-                        }
-                    }
-                }
-                if (plan is null)
-                {
-                    fixedRoles = await _speechSettings.GetFixedRolesAsync(_bookId, ct);
-                    roleVoices = await _speechSettings.GetEffectiveRoleVoicesAsync(_bookId, ct);
-                    plan = await PlanAsync(chapter, fixedRoles, roleVoices, knownRoles);
-                }
-                if (plan is null) break;
-
-                foreach (var role in plan.Script.Roles)
-                    if (!knownRoles.Contains(role.Name)) knownRoles.Add(role.Name);
-
-                // 固定角色沿用保存音色、不参与自动分配；临时角色每章按当前档位、性别与年龄重新分配，
-                // 只在当前章内存里生效，不写入固定表
-                roleVoices = plan.RoleVoices;
-                fixedRoles = plan.FixedRoles;
-                _cloudLines = plan.Lines;
-                Speech.LoadRoster(BuildRoleEntries(plan.Roster, plan.FixedRoles));
-                if (_cloudLines.Length == 0) continue;
-
-                int startLine = 0;
-                if (chapter == startChapter)
-                {
-                    long local = startGlobal - Session.Chapters[chapter].CharOffset;
-                    startLine = FindStartLine(_cloudLines, local);
-                    if (startLine >= _cloudLines.Length) continue;   // 本章已读完，接着读下一章
-                }
-
-                IsAnalyzingSpeech = false;
-                cloud.ChapterIndex = chapter;
-
-                // 本章最后一句真正开始播放时打开闸门，下一章第一句的预取合成从这时才开始
-                var speaker = cloud;
-                var lastLinePlaying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                void OnLinePlaying(object? sender, EventArgs e)
-                {
-                    if (speaker.CurrentIndex >= speaker.LineCount - 1)
-                        lastLinePlaying.TrySetResult();
-                }
-
-                speaker.LinePlaying += OnLinePlaying;
-                try
-                {
-                    if (chapter + 1 < chapterCount)
-                    {
-                        prefetch = PrefetchNextAsync(chapter + 1,
-                            fixedRoles, roleVoices, knownRoles.ToArray(), lastLinePlaying.Task);
-                    }
-
-                    bool completed = await cloud.SpeakAsync(_cloudLines, startLine,
-                        (int)Math.Round(Settings.Voice.Rate), ct);
-                    if (!completed) return;
-                }
-                finally
-                {
-                    speaker.LinePlaying -= OnLinePlaying;
-                }
-            }
-
-            if (!ct.IsCancellationRequested)
-                _messenger.Send(new Messages.Toast("全书朗读完毕"));
-        }
-        catch (OperationCanceledException)
-        {
-            // 正常停止
-        }
-        catch (SpeechException ex)
-        {
-            ShowSpeechError(ex);
-        }
-        catch (Exception ex)
-        {
-            App.WriteCrashLog("CloudTts", ex);
-            ShowSpeechError(new SpeechException(SpeechErrorKind.Server, "朗读失败：" + ex.Message));
-        }
-        finally
-        {
-            if (cloud is not null && ReferenceEquals(_cloud, cloud))
-            {
-                cloud.Changed -= OnCloudChanged;
-                _cloud = null;
-            }
-
-            // 停止后立刻重新开始朗读时，旧的一轮也可能走到这里；
-            // 只有它仍然是当前这一轮，才回写状态。
-            if (ReferenceEquals(_cloudCts, cts))
-            {
-                _cloudCts = null;
-                _ttsActive = false;
-                IsTtsActive = false;
-                IsTtsPaused = false;
-                IsAnalyzingSpeech = false;
-            }
-            cts.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// 起点位置在队列里的位置：第一句「结束位置越过起点」的句子。
-    /// 偏移未知（-1，模型改了字、定位失败）的句子不能当作命中：老写法一遇到 -1 就返回第 0 句，
-    /// 「从这里开始听」于是永远从本章第一句读起（12-14 的线上现象）。
-    /// 起点在第一个已知段之前（含页首）时仍从第一句读——宁可重读，也不要把开头几句跳掉。
-    /// </summary>
-    private static int FindStartLine(IReadOnlyList<SpokenLine> lines, long localOffset)
-    {
-        int firstKnown = -1;
-        for (int i = 0; i < lines.Count; i++)
-        {
-            if (lines[i].ChapterOffset < 0) continue;
-            firstKnown = i;
-            break;
-        }
-
-        // 全章都没有可用位置：只能从第一句读
-        if (firstKnown < 0) return 0;
-        // 起点落在第一个已知段之前：无法证明前面那些未知段在起点之后，从第一句读
-        if (localOffset < lines[firstKnown].ChapterOffset) return 0;
-
-        int reached = firstKnown;
-        for (int i = firstKnown; i < lines.Count; i++)
-        {
-            if (lines[i].ChapterOffset < 0) continue;
-            if (lines[i].EndOffset > localOffset) return i;
-            reached = i + 1;                                // 已知段都在起点之前 → 下一句
-        }
-        return Math.Min(reached, lines.Count);
-    }
-
-    /// <summary>换档后刷新角色行与当前句卡片上的跨档后缀（正在读的那一句照常读，不中断）。</summary>
+    /// <summary>换档后刷新角色行与当前句卡片上的跨档后缀。</summary>
     private void OnTierChanged()
     {
-        Speech.OnTierChanged();
-        if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
+        _speechCoordinator.OnTierChanged();
         NotifySpeechHome();
     }
 
     /// <summary>切换平台或豆包目录变化：刷新朗读页签的角标、角色音色名与常驻目录提示条。</summary>
     private void OnCatalogChanged()
     {
-        Speech.OnCatalogChanged();
+        _speechCoordinator.OnCatalogChanged();
         OnPropertyChanged(nameof(ShowCatalogMissing));
-        if (_cloud?.CurrentLine is { } line) TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
         RebuildSpeechChecklist();
     }
 
-    /// <summary>离开朗读页签或关闭抽屉：收起音色选择子页并清空组内搜索词（规范 v2.7 §3.12 E）。</summary>
+    /// <summary>离开朗读页签或关闭抽屉：收起音色选择子页并清空组内搜索词。</summary>
     public void LeaveSpeechPanel() => Speech.OnLeavingPanel();
 
-    /// <summary>播放进度变化：更新卡片，并把页码跟到当前句所在页（只前进，不回退重读）。</summary>
-    private void OnCloudChanged(object? sender, EventArgs e)
-    {
-        if (_cloud is not { CurrentLine: { } line } cloud) return;
-
-        TtsSpeaker = line.Speaker;
-        TtsVoiceName = Speech.VoiceLabel(line.VoiceId);
-        TtsLinePreview = line.Text.Length <= 40 ? line.Text : line.Text[..40] + "…";
-        TtsLineIndex = cloud.CurrentIndex;
-        TtsLineCount = cloud.LineCount;
-        IsTtsPaused = cloud.IsPaused;
-        Speech.SetCurrentSpeaker(line.Speaker, cloud.IsPaused);
-        _ = FollowLineAsync(cloud.ChapterIndex, line);
-    }
-
-    private async Task FollowLineAsync(int chapter, SpokenLine line)
-    {
-        try
-        {
-            if (line.ChapterOffset < 0) return;
-            if (Session.Current is not { } page) return;
-            if (chapter < 0 || chapter >= Session.Chapters.Count) return;
-
-            // 一律按全书位置比较，不要求当前页和这句同章：换章后的第一句本来就在下一页（下一章），
-            // 当前页还在上一章，按同章判断会把跨章跟随整个挡掉（BUG-12）
-            long global = Session.Chapters[chapter].CharOffset + line.ChapterOffset;
-            // 页末用原文覆盖范围的终点：净化后页内可见字数少了，不能再用可见文本长度当原文终点
-            long pageEnd = page.GlobalEndOffset > page.GlobalOffset
-                ? page.GlobalEndOffset
-                : page.GlobalOffset + page.Slice.Text.Length;
-            if (!ShouldFollowLine(global, pageEnd))
-                return;
-
-            HideJumpBack();
-            await Session.SeekToOffsetAsync(global);
-        }
-        catch (Exception ex)
-        {
-            App.WriteCrashLog("SpeechFollow", ex);
-        }
-    }
-
-    /// <summary>
-    /// 朗读跟随只在「这一句已经越过当前页末尾」时翻页，绝不往回拽。
-    /// 老写法是「这一句不在当前页就跳」——于是用户翻到别的页后，下一句一开口就把页面拉回原处，
-    /// 这时再点顶栏朗读，用的就是被拉回的那一页，看起来像「没有从当前页开始读」（12-14 复验）。
-    /// 越过页末才跟随，同时满足两件事：朗读自己推进时翻页；用户往后或往前翻时页面都留在用户手上。
-    /// </summary>
-    internal static bool ShouldFollowLine(long lineGlobal, long pageEnd)
-        => lineGlobal >= pageEnd;
+    [RelayCommand]
+    private void ToggleTtsPause() => _speechCoordinator.TogglePause();
 
     [RelayCommand]
-    private void ToggleTtsPause()
-    {
-        if (!IsTtsActive) return;
-
-        if (IsCloudMode && _cloud is not null)
-        {
-            if (_cloud.IsPaused) _cloud.Resume();
-            else _cloud.Pause();
-            IsTtsPaused = _cloud.IsPaused;
-            return;
-        }
-
-        if (_tts.IsPaused)
-        {
-            _tts.Resume();
-            IsTtsPaused = false;
-        }
-        else
-        {
-            _tts.Pause();
-            IsTtsPaused = true;
-        }
-    }
+    private void NextSpeechLine() => _speechCoordinator.NextLine();
 
     [RelayCommand]
-    private void NextSpeechLine()
-    {
-        if (_cloud is null) return;
-        _cloud.SkipTo(_cloud.CurrentIndex + 1);
-    }
+    private void PreviousSpeechLine() => _speechCoordinator.PreviousLine();
 
     [RelayCommand]
-    private void PreviousSpeechLine()
-    {
-        if (_cloud is null) return;
-        _cloud.SkipTo(Math.Max(0, _cloud.CurrentIndex - 1));
-    }
+    private Task RetrySpeechAsync() => _speechCoordinator.RetryAsync();
 
-    [RelayCommand]
-    private Task RetrySpeechAsync()
-    {
-        ClearSpeechError();
-        if (IsTtsActive) return Task.CompletedTask;
-        PendingSpeechRun = StartCloudReadingAsync();
-        return Task.CompletedTask;
-    }
+    public Task ApplyRoleVoiceAsync(string speaker, string voiceId)
+        => _speechCoordinator.ApplyRoleVoiceAsync(speaker, voiceId);
 
-    /// <summary>
-    /// 改角色音色（规范 v2.7 §3.12）：旁白写默认音色；固定角色写回本书固定表；
-    /// 临时角色只改当前章内存里的队列，不落库。只影响尚未播放的句子（当前句不打断）。
-    /// </summary>
-    public async Task ApplyRoleVoiceAsync(string speaker, string voiceId)
-    {
-        if (_speechSettings is null) return;
-        if (speaker == SpeechScript.NarratorSpeaker)
-            await _speechSettings.SetDefaultVoiceAsync(VoiceGender.Unspecified, voiceId);
-        else if (await _speechSettings.IsFixedRoleAsync(_bookId, speaker))
-            await _speechSettings.SetFixedRoleVoiceAsync(_bookId, speaker, voiceId);
+    public Task PinFixedRoleAsync(string speaker, string voiceId)
+        => _speechCoordinator.PinFixedRoleAsync(speaker, voiceId);
 
-        _cloud?.SetVoiceForSpeaker(speaker, voiceId);
-    }
+    public Task RemoveFixedRoleAsync(string speaker)
+        => _speechCoordinator.RemoveFixedRoleAsync(speaker);
 
-    /// <summary>临时角色设为固定：把角色名与当前显示的音色按本书保存（当前章队列不变）。</summary>
-    public async Task PinFixedRoleAsync(string speaker, string voiceId)
-    {
-        if (_speechSettings is null) return;
-        await _speechSettings.SetFixedRoleVoiceAsync(_bookId, speaker, voiceId);
-    }
+    public Task TrialVoiceAsync(string voiceId) => _speechCoordinator.TrialVoiceAsync(voiceId);
 
-    /// <summary>删除固定角色：从本书固定表移除；当前章队列不变，下一章按临时角色重新分配。</summary>
-    public async Task RemoveFixedRoleAsync(string speaker)
-    {
-        if (_speechSettings is null) return;
-        await _speechSettings.RemoveFixedRoleAsync(_bookId, speaker);
-    }
+    public Task PreviewVoiceAsync(string voiceId) => _speechCoordinator.PreviewVoiceAsync(voiceId);
 
-    /// <summary>试听一个音色：合成一句样例播放，不改变任何映射。正在云端朗读时先停下。</summary>
-    public async Task TrialVoiceAsync(string voiceId)
-    {
-        if (_speechSettings is null) return;
+    private void ClearSpeechError() => _speechCoordinator.ClearError();
 
-        // 试听要独占播放器：云端朗读还挂在同一句的 PlayAsync 上，不停下来就会两路叠音，
-        // 也分不清听到的是试听还是正文。停下后要不要接着读由用户自己决定。
-        if (_cloud is not null) StopTts();
-
-        try
-        {
-            ClearSpeechError();
-            var services = _speechSettings.CreateServices();
-            int speed = (int)Math.Round(Settings.Voice.Rate);
-            var audio = await services.GetAudioAsync(CloudSpeechService.PreviewText, voiceId, speed);
-            await EnsurePlayer().PlayAsync(audio.Data);
-        }
-        catch (SpeechException ex)
-        {
-            ShowSpeechError(ex);
-        }
-        catch (Exception ex)
-        {
-            App.WriteCrashLog("SpeechTrial", ex);
-        }
-        finally
-        {
-            // 试听结束（播完 / 被下一次试听替换 / 失败）：通知音色选择器收起「试听中」状态
-            _messenger.Send(new Messages.PreviewVoiceEnded(voiceId));
-        }
-    }
-
-    private IAudioPlayer EnsurePlayer() => _audioPlayer ??= new WaveOutAudioPlayer();
-
-    /// <summary>
-    /// 设置 · 朗读里的试听。与页签试听走同一条路径（同样会先停下正在进行的朗读），
-    /// 但设置页看不到朗读页签上的提示条，失败改用 toast 说明原因。
-    /// </summary>
-    public async Task PreviewVoiceAsync(string voiceId)
-    {
-        await TrialVoiceAsync(voiceId);
-        if (HasSpeechError) _messenger.Send(new Messages.Toast(SpeechErrorText));
-    }
-
-    private void ShowSpeechError(SpeechException ex)
-    {
-        HasSpeechError = true;
-        SpeechErrorText = ex.Message;
-        SpeechErrorCanRetry = ex.CanRetry;
-        SpeechErrorCanOpenSettings = ex.CanOpenSettings;
-        if (ex.Detail is { Length: > 0 } detail)
-            App.WriteCrashLog("Speech", new InvalidOperationException($"{ex.Kind}: {detail}"));
-    }
-
-    private void ClearSpeechError()
-    {
-        HasSpeechError = false;
-        SpeechErrorText = string.Empty;
-        SpeechErrorCanRetry = false;
-        SpeechErrorCanOpenSettings = false;
-    }
-
-    private void StopTts()
-    {
-        // 起点是「这一次起读」的，停止就作废：留着会让下一次点顶栏沿用上次选中的位置
-        _speechStartGlobal = null;
-
-        // 先摘下引用再取消：取消会让播放循环立刻走到 finally 并把 _cloud 置空，
-        // 若等取消后才读字段，快速「开始 → 停止」时 cloud 可能已被抢成 null，player.Stop() 就不会被调用
-        var cloud = _cloud;
-        _cloud = null;
-        if (cloud is not null) cloud.Changed -= OnCloudChanged;
-
-        // CTS 由正在跑的那一轮循环在 finally 里释放：这里只取消并断开引用，
-        // 避免在还有 await 挂着的时候就把 CTS 释放掉。
-        _cloudCts?.Cancel();
-        _cloudCts = null;
-
-        cloud?.Stop();
-
-        _ttsActive = false;
-        _ttsCts?.Cancel();
-        _tts.StopAll();
-        IsTtsActive = false;
-        IsTtsPaused = false;
-        IsAnalyzingSpeech = false;
-    }
+    private void StopTts() => _speechCoordinator.Stop();
 
     // ---- 抽屉页签 ----
 

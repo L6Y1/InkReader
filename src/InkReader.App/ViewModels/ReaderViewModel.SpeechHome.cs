@@ -63,15 +63,8 @@ public partial class ReaderViewModel
 
     // ---- 四态判定 ----
 
-    /// <summary>
-    /// AI 分角色是否已具备开始条件：腾讯云要密钥齐全；豆包要 API Key 且音色目录非空
-    /// （与 <see cref="StartCloudReadingAsync"/> 的校验顺序一致：先 API Key，再目录）。
-    /// </summary>
-    private bool IsAiSpeechConfigured
-        => _speechSettings is { } settings
-           && (settings.IsDoubaoProvider
-               ? settings.HasDoubaoApiKey && settings.Catalog.Voices.Count > 0
-               : settings.HasTencentSecret);
+    /// <summary>AI 分角色是否已具备开始条件（由当前平台适配器判定）。</summary>
+    private bool IsAiSpeechConfigured => _speechSettings?.IsReadyToRead ?? false;
 
     public SpeechHomePhase SpeechPhase
         => IsTtsActive
@@ -144,16 +137,7 @@ public partial class ReaderViewModel
                 case SpeechHomePhase.Unconfigured:
                     return $"还需要 {_speechChecklistLeft} 项配置才能开始";
                 case SpeechHomePhase.Ready:
-                {
-                    if (_speechSettings is not { } settings) return string.Empty;
-                    int count = settings.IsDoubaoProvider
-                        ? settings.Catalog.Voices.Count
-                        : settings.Catalog.VoicesIn(settings.TierId).Count;
-                    string tier = settings.IsDoubaoProvider
-                        ? string.Empty
-                        : (settings.Tier?.Name ?? string.Empty) + " · ";
-                    return $"{tier}{count} 个音色可用 · 默认音色已设置";
-                }
+                    return _speechSettings?.FormatReadySubtitle() ?? string.Empty;
                 case SpeechHomePhase.System:
                     return "使用系统自带语音，无需配置";
                 default:
@@ -195,77 +179,23 @@ public partial class ReaderViewModel
         SpeechChecklist.Clear();
         if (_speechSettings is { } settings)
         {
-            if (settings.IsDoubaoProvider)
+            foreach (var entry in settings.BuildChecklist())
             {
-                bool hasKey = settings.HasDoubaoApiKey;
                 SpeechChecklist.Add(new SpeechChecklistItemVm(
-                    "API Key",
-                    hasKey ? settings.DoubaoApiKeyMask ?? "已保存" : "尚未填写",
-                    IsOk: hasKey,
-                    ActionText: hasKey ? string.Empty : "去填写"));
-                SpeechChecklist.Add(BuildDoubaoDirectoryItem(settings));
-            }
-            else
-            {
-                bool ok = settings.HasTencentSecret;
-                SpeechChecklist.Add(new SpeechChecklistItemVm(
-                    "SecretId / SecretKey",
-                    ok ? JoinSecretMasks(settings.TencentSecretId, settings.TencentSecretKey) : "尚未填写",
-                    IsOk: ok,
-                    ActionText: ok ? string.Empty : "去填写"));
+                    entry.Title, entry.Subtitle, entry.IsOk, entry.IsWait, entry.WaitText, entry.ActionText));
             }
         }
         _speechChecklistLeft = SpeechChecklist.Count(i => !i.IsOk);
         NotifySpeechHome();
     }
 
-    private static SpeechChecklistItemVm BuildDoubaoDirectoryItem(SpeechSettingsStore settings)
-    {
-        var dir = settings.DoubaoDirectory;
-        int count = settings.Catalog.Voices.Count;
-        switch (dir.State)
-        {
-            case DoubaoDirectoryState.Loading:
-                return dir.HasCache
-                    ? new SpeechChecklistItemVm("音色目录", "正在更新音色列表…", IsOk: true)
-                    : new SpeechChecklistItemVm("音色目录", "正在获取音色列表…", IsOk: false, IsWait: true, WaitText: "获取中");
-            case DoubaoDirectoryState.Ready:
-                return count > 0
-                    ? new SpeechChecklistItemVm("音色目录", $"已获取 {count} 个音色", IsOk: true)
-                    : new SpeechChecklistItemVm("音色目录", "没有符合条件的音色", IsOk: false, ActionText: "重试");
-            case DoubaoDirectoryState.Failed:
-            {
-                string reason = string.IsNullOrEmpty(dir.FailureMessage) ? "请求失败，请稍后重试" : dir.FailureMessage;
-                return dir.HasCache && count > 0
-                    ? new SpeechChecklistItemVm("音色目录", $"更新失败：{reason}（仍使用上次缓存）", IsOk: true, ActionText: "重试")
-                    : new SpeechChecklistItemVm("音色目录", $"获取失败：{reason}", IsOk: false, ActionText: "重试");
-            }
-            case DoubaoDirectoryState.Idle:
-                return new SpeechChecklistItemVm("音色目录", "已保存密钥，尚未获取音色列表", IsOk: false, ActionText: "去刷新");
-            case DoubaoDirectoryState.Unconfigured:
-            default:
-                return new SpeechChecklistItemVm(
-                    "音色目录",
-                    settings.HasDoubaoApiKey
-                        ? "填写 AccessKey 与 SecretKey 并保存后自动获取"
-                        : "保存 API Key 后自动获取",
-                    IsOk: false,
-                    IsWait: true,
-                    WaitText: "待获取");
-        }
-    }
-
-    /// <summary>两份密钥原文合成「已保存 · ****2d07 / ****9aB4」（只回显末 4 位）。</summary>
-    private static string JoinSecretMasks(string? first, string? second)
-    {
-        static string Tail(string value) => value.Length <= 4 ? $"****{value}" : $"****{value[^4..]}";
-        if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second)) return "尚未填写";
-        return $"已保存 · {Tail(first)} / {Tail(second)}";
-    }
-
     // ---- 就绪态：书籍信息卡 ----
 
     public string SpeechBookTitle => BookTitle;
+
+    public string SpeechBookCoverTitle => BookTitle;
+
+    public System.Windows.Media.Brush SpeechBookCoverBrush => ShelfViewModel.CoverBrushFor(_bookId);
 
     public string SpeechBookChapter => ChapterTitle;
 
@@ -308,7 +238,7 @@ public partial class ReaderViewModel
     [RelayCommand]
     private Task StartSpeechAsync()
     {
-        if (_ttsActive || IsTtsActive) return Task.CompletedTask;
+        if (_speechCoordinator.IsRunning || IsTtsActive) return Task.CompletedTask;
         return ToggleTtsAsync();
     }
 
@@ -316,7 +246,7 @@ public partial class ReaderViewModel
     [RelayCommand]
     private void StopSpeech()
     {
-        if (_ttsActive || IsTtsActive) StopTts();
+        if (_speechCoordinator.IsRunning || IsTtsActive) StopTts();
     }
 
     // ---- 通知 ----
@@ -342,6 +272,8 @@ public partial class ReaderViewModel
         OnPropertyChanged(nameof(SpeechChecklistLeft));
         OnPropertyChanged(nameof(SpeechChecklistHead));
         OnPropertyChanged(nameof(SpeechBookTitle));
+        OnPropertyChanged(nameof(SpeechBookCoverTitle));
+        OnPropertyChanged(nameof(SpeechBookCoverBrush));
         OnPropertyChanged(nameof(SpeechBookChapter));
         OnPropertyChanged(nameof(SpeechBookMeta));
         OnPropertyChanged(nameof(SpeechBookProgress));

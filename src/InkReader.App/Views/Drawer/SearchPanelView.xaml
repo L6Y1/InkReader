@@ -1,0 +1,71 @@
+<UserControl x:Class="InkReader.App.Views.Drawer.SearchPanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InkReader.App.Controls">
+    <!-- 抽屉 · 搜索页签 -->
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Border Height="32" Style="{StaticResource InputFieldBorder}">
+                <Grid Margin="12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="15"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                          Width="15" Height="15" Data="{StaticResource Ico.Search}"
+                          Stroke="{DynamicResource Ink.Text2}"/>
+                    <TextBox Grid.Column="2" x:Name="SearchBox"
+                             Style="{StaticResource BareTextBox}"
+                             ToolTip="全文搜索"
+                             Text="{Binding Search.Keyword, UpdateSourceTrigger=PropertyChanged}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding Search.SearchCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Grid.Column="2" Text="全文搜索，如：灯" IsHitTestVisible="False"
+                               Foreground="{DynamicResource Ink.Text2}" FontSize="13"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Border>
+        </Grid>
+        <TextBlock x:Name="SearchStatus" DockPanel.Dock="Top" FontSize="11.5"
+                   Foreground="{DynamicResource Ink.Text2}" Margin="12,0,12,8"
+                   Text="{Binding Search.StatusText}"/>
+        <ListBox x:Name="SearchList"
+                 ItemContainerStyle="{StaticResource HitRow}"
+                 ItemsSource="{Binding Search.Results}">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel>
+                        <StackPanel.InputBindings>
+                            <MouseBinding MouseAction="LeftDoubleClick"
+                                          Command="{Binding DataContext.JumpToSearchResultCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                          CommandParameter="{Binding}"/>
+                        </StackPanel.InputBindings>
+                        <TextBlock Text="{Binding ChapterTitle}" FontWeight="SemiBold"
+                                   FontSize="12" Margin="0,0,0,3"
+                                   Foreground="{DynamicResource Ink.Text}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <controls:HighlightTextBlock SourceText="{Binding Excerpt}"
+                                                     Keyword="{Binding Keyword}"
+                                                     FontSize="12.5" LineHeight="19"
+                                                     Style="{StaticResource ListSecondaryText}"
+                                                     TextWrapping="Wrap"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>

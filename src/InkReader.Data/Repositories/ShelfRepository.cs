@@ -16,8 +16,10 @@ public sealed class ShelfRepository(AppDatabase db)
     /// <summary>去首尾空白后的名称长度上限（字符）。</summary>
     public const int MaxNameLength = 20;
 
+    private const string JoinedAtColumn = "shelf_added_at";
+
     private const string EntrySelectSql = $"""
-        SELECT {BookRepository.SelectColumns}, sb.added_at
+        SELECT {BookRepository.SelectColumns}, sb.added_at AS {JoinedAtColumn}
         FROM shelf_book sb
         JOIN book b ON b.id = sb.book_id
         LEFT JOIN reading_progress p ON p.book_id = b.id
@@ -26,6 +28,7 @@ public sealed class ShelfRepository(AppDatabase db)
 
     public async Task<List<ShelfRecord>> ListAsync(CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "SELECT id, name, created_at FROM shelf ORDER BY created_at ASC, id ASC;";
         var list = new List<ShelfRecord>();
@@ -40,6 +43,7 @@ public sealed class ShelfRepository(AppDatabase db)
 
     public async Task<ShelfRecord?> FindByIdAsync(long id, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "SELECT id, name, created_at FROM shelf WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
@@ -54,6 +58,7 @@ public sealed class ShelfRepository(AppDatabase db)
     {
         string trimmed = (name ?? string.Empty).Trim();
         if (trimmed.Length == 0) return null;
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "SELECT id, name, created_at FROM shelf WHERE name = $name COLLATE NOCASE LIMIT 1;";
         cmd.Parameters.AddWithValue("$name", trimmed);
@@ -66,6 +71,12 @@ public sealed class ShelfRepository(AppDatabase db)
 
     /// <summary>校验书架名；返回 null 表示合法，否则返回界面错误文案。</summary>
     public async Task<string?> ValidateNameAsync(string? raw, long? excludeId = null, CancellationToken ct = default)
+    {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
+        return await ValidateNameLockedAsync(raw, excludeId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<string?> ValidateNameLockedAsync(string? raw, long? excludeId, CancellationToken ct)
     {
         string name = (raw ?? string.Empty).Trim();
         if (name.Length == 0) return "请输入书架名称";
@@ -89,7 +100,8 @@ public sealed class ShelfRepository(AppDatabase db)
     public async Task<ShelfRecord> CreateAsync(string name, CancellationToken ct = default)
     {
         string trimmed = (name ?? string.Empty).Trim();
-        if (await ValidateNameAsync(trimmed, null, ct) is { } error)
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
+        if (await ValidateNameLockedAsync(trimmed, null, ct).ConfigureAwait(false) is { } error)
             throw new ShelfNameException(error);
 
         await using var cmd = db.Connection.CreateCommand();
@@ -111,7 +123,8 @@ public sealed class ShelfRepository(AppDatabase db)
     public async Task<ShelfRecord?> RenameAsync(long id, string name, CancellationToken ct = default)
     {
         string trimmed = (name ?? string.Empty).Trim();
-        if (await ValidateNameAsync(trimmed, id, ct) is { } error)
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
+        if (await ValidateNameLockedAsync(trimmed, id, ct).ConfigureAwait(false) is { } error)
             throw new ShelfNameException(error);
 
         await using var cmd = db.Connection.CreateCommand();
@@ -131,6 +144,7 @@ public sealed class ShelfRepository(AppDatabase db)
     /// <summary>删除书架及其全部归属（书与阅读数据不受影响）。</summary>
     public async Task DeleteAsync(long id, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "DELETE FROM shelf WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
@@ -140,6 +154,7 @@ public sealed class ShelfRepository(AppDatabase db)
     /// <summary>把书加入书架；已属于时保持不变，返回是否为新增归属。</summary>
     public async Task<bool> AddBookAsync(long shelfId, long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT OR IGNORE INTO shelf_book (shelf_id, book_id, added_at)
@@ -154,6 +169,7 @@ public sealed class ShelfRepository(AppDatabase db)
     /// <summary>取消一本书在某个书架的归属；返回是否确有移除。</summary>
     public async Task<bool> RemoveBookAsync(long shelfId, long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "DELETE FROM shelf_book WHERE shelf_id = $shelfId AND book_id = $bookId;";
         cmd.Parameters.AddWithValue("$shelfId", shelfId);
@@ -163,6 +179,7 @@ public sealed class ShelfRepository(AppDatabase db)
 
     public async Task<bool> ContainsBookAsync(long shelfId, long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "SELECT 1 FROM shelf_book WHERE shelf_id = $shelfId AND book_id = $bookId LIMIT 1;";
         cmd.Parameters.AddWithValue("$shelfId", shelfId);
@@ -172,6 +189,7 @@ public sealed class ShelfRepository(AppDatabase db)
 
     public async Task<int> CountBooksAsync(long shelfId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "SELECT COUNT(*) FROM shelf_book WHERE shelf_id = $shelfId;";
         cmd.Parameters.AddWithValue("$shelfId", shelfId);
@@ -180,15 +198,17 @@ public sealed class ShelfRepository(AppDatabase db)
 
     public async Task<List<ShelfBookEntry>> ListEntriesAsync(long shelfId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = EntrySelectSql;
         cmd.Parameters.AddWithValue("$shelfId", shelfId);
         var list = new List<ShelfBookEntry>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        int joinedOrdinal = reader.GetOrdinal(JoinedAtColumn);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             var book = BookRepository.Map((IDataRecord)reader);
-            long joined = reader.GetInt64(12);
+            long joined = reader.GetInt64(joinedOrdinal);
             list.Add(new ShelfBookEntry(book, DateTimeOffset.FromUnixTimeMilliseconds(joined)));
         }
         return list;
@@ -196,6 +216,7 @@ public sealed class ShelfRepository(AppDatabase db)
 
     public async Task<List<long>> ShelfIdsForBookAsync(long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "SELECT shelf_id FROM shelf_book WHERE book_id = $bookId ORDER BY shelf_id ASC;";
         cmd.Parameters.AddWithValue("$bookId", bookId);

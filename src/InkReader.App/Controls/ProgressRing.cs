@@ -30,6 +30,10 @@ public sealed class ProgressRing : FrameworkElement
         nameof(FillBrush), typeof(Brush), typeof(ProgressRing),
         new FrameworkPropertyMetadata(Brushes.IndianRed, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty TextBrushProperty = DependencyProperty.Register(
+        nameof(TextBrush), typeof(Brush), typeof(ProgressRing),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
     /// <summary>镂空圆心填充色（与面板底色一致，模拟圆环的洞）。</summary>
     public static readonly DependencyProperty HoleBrushProperty = DependencyProperty.Register(
         nameof(HoleBrush), typeof(Brush), typeof(ProgressRing),
@@ -71,6 +75,12 @@ public sealed class ProgressRing : FrameworkElement
     {
         get => (Brush)GetValue(FillBrushProperty);
         set => SetValue(FillBrushProperty, value);
+    }
+
+    public Brush? TextBrush
+    {
+        get => (Brush?)GetValue(TextBrushProperty);
+        set => SetValue(TextBrushProperty, value);
     }
 
     public Brush HoleBrush
@@ -133,7 +143,7 @@ public sealed class ProgressRing : FrameworkElement
             var typeface = new Typeface(new FontFamily("Microsoft YaHei UI, PingFang SC"),
                 FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
             var ft = new FormattedText(Text, CultureInfo.CurrentUICulture,
-                FlowDirection.LeftToRight, typeface, TextSize, FillBrush, dpi);
+                FlowDirection.LeftToRight, typeface, TextSize, TextBrush ?? FillBrush, dpi);
             dc.DrawText(ft, new Point(center.X - ft.Width / 2, center.Y - ft.Height / 2));
         }
     }

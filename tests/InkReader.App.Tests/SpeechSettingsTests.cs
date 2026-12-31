@@ -17,7 +17,7 @@ public sealed class SpeechSettingsTests : IDisposable
     {
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         speech.Load(values);
         return (speech, store);
     }
@@ -83,7 +83,7 @@ public sealed class SpeechSettingsTests : IDisposable
         var values = await store.LoadAsync();
 
         // 构造时是缺省值（系统朗读、腾讯云），模拟阅读页 / 设置面板先建好、设置后读入
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         int mode = 0, provider = 0, catalog = 0, tier = 0;
         speech.ModeChanged += (_, _) => mode++;
         speech.ProviderChanged += (_, _) => provider++;
@@ -385,7 +385,7 @@ public sealed class SpeechSettingsTests : IDisposable
     {
         var store = _host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, _host.Library, doubaoFetch: doubaoFetch, utcNow: utcNow);
+        var speech = new SpeechSettingsStore(store, doubaoFetch: doubaoFetch, utcNow: utcNow);
         speech.Load(values);
         return speech;
     }
@@ -462,7 +462,7 @@ public sealed class SpeechSettingsTests : IDisposable
         int fetches = 0;
         var values = await store.LoadAsync();
         var speech = new SpeechSettingsStore(
-            store, _host.Library,
+            store,
             doubaoFetch: _ =>
             {
                 fetches++;
@@ -704,6 +704,20 @@ public sealed class SpeechSettingsTests : IDisposable
         string? cacheJson = values.DoubaoVoicesCache;
         Assert.NotNull(cacheJson);
         Assert.Contains("multi_male_qingcang_v3_uranus_bigtts", cacheJson);
+    }
+
+    [Fact]
+    public async Task CreateRegistry同时注册全部平台并按当前平台解析TTS()
+    {
+        var (speech, _) = await CreateAsync();
+
+        var registry = speech.CreateRegistry();
+        Assert.NotNull(registry.GetTts(TencentVoiceCatalog.ProviderId));
+        Assert.NotNull(registry.GetTts(DoubaoVoiceCatalog.ProviderId));
+        Assert.Equal(TencentVoiceCatalog.ProviderId, speech.CreateServices().Tts.Id);
+
+        await speech.SetProviderAsync(DoubaoVoiceCatalog.ProviderId);
+        Assert.Equal(DoubaoVoiceCatalog.ProviderId, speech.CreateServices().Tts.Id);
     }
 
     public void Dispose() => _host.Dispose();

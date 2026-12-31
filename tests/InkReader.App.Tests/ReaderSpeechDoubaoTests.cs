@@ -95,7 +95,6 @@ public sealed class ReaderSpeechDoubaoTests : IDisposable
         int[] calls = [0];
         var speech = new SpeechSettingsStore(
             store,
-            _host.Library,
             servicesFactory: () =>
             {
                 calls[0]++;
@@ -227,7 +226,6 @@ public sealed class ReaderSpeechDoubaoTests : IDisposable
         var store = _host.CreateStore();
         var speech = new SpeechSettingsStore(
             store,
-            _host.Library,
             doubaoFetch: _ =>
             {
                 fetches++;

@@ -1,0 +1,199 @@
+<UserControl x:Class="InkReader.App.Views.Settings.ReplacementRuleEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 替换净化三级编辑视图 -->
+    <StackPanel>
+        <!-- 返回条：← + 「编辑规则」/「新建规则」 -->
+        <Grid Margin="6,6,6,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" x:Name="EditorBackButton"
+                    Style="{StaticResource IconButton}" Width="30" Height="30"
+                    ToolTip="返回规则列表" Command="{Binding Replacement.Editor.BackCommand}">
+                <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
+            </Button>
+            <TextBlock Grid.Column="2" Text="{Binding Replacement.Editor.EditorTitle}" FontSize="16" FontWeight="SemiBold"
+                       FontFamily="{StaticResource Ink.DisplayFont}"
+                       Foreground="{DynamicResource Ink.Text}"
+                       VerticalAlignment="Center"/>
+        </Grid>
+
+        <!-- 名称 -->
+        <StackPanel Margin="6,0,6,12">
+            <TextBlock Text="名称" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="RuleNameBox" Height="32" FontSize="12.5" Padding="9,0" MaxLength="24"
+                     Text="{Binding Replacement.Editor.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+        </StackPanel>
+
+        <!-- 作用于 -->
+        <StackPanel Margin="6,0,6,12">
+            <TextBlock Text="作用于" Style="{StaticResource FieldLabel}"/>
+            <Border Style="{StaticResource SegTrack}">
+                <UniformGrid Rows="1">
+                    <RadioButton x:Name="TargetBody" GroupName="ReplaceTarget"
+                                 Style="{StaticResource RuleSeg}" Content="正文"
+                                 IsEnabled="{Binding Replacement.Editor.CanEditTarget}"
+                                 IsChecked="{Binding Replacement.Editor.IsBodyTarget, Mode=TwoWay}"/>
+                    <RadioButton x:Name="TargetTitle" GroupName="ReplaceTarget"
+                                 Style="{StaticResource RuleSeg}" Content="标题"
+                                 IsEnabled="{Binding Replacement.Editor.CanEditTarget}"
+                                 IsChecked="{Binding Replacement.Editor.IsTitleTarget, Mode=TwoWay}"/>
+                </UniformGrid>
+            </Border>
+            <TextBlock Text="{Binding Replacement.Editor.TargetHint}" Style="{StaticResource HintText}"/>
+        </StackPanel>
+
+        <!-- 匹配（正则） -->
+        <StackPanel Margin="6,0,6,12">
+            <TextBlock Text="匹配（正则）" Style="{StaticResource FieldLabel}"/>
+            <Grid>
+                <TextBox x:Name="RulePatternBox" Height="64" FontSize="12" Padding="9,7"
+                         FontFamily="Cascadia Mono, Consolas, monospace"
+                         AcceptsReturn="True" TextWrapping="Wrap"
+                         VerticalContentAlignment="Top"
+                         VerticalScrollBarVisibility="Auto"
+                         Text="{Binding Replacement.Editor.Pattern, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Text="留空表示由程序识别（重复段落折叠）" FontSize="12"
+                           FontFamily="Cascadia Mono, Consolas, monospace"
+                           Foreground="{DynamicResource Ink.Text2}" Opacity="0.75"
+                           IsHitTestVisible="False" Margin="10,8,0,0" VerticalAlignment="Top">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Replacement.Editor.Pattern}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Replacement.Editor.PatternOptional}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </StackPanel>
+
+        <!-- 替换为 -->
+        <StackPanel Margin="6,0,6,12">
+            <TextBlock Text="替换为" Style="{StaticResource FieldLabel}"/>
+            <Grid>
+                <TextBox x:Name="RuleReplacementBox" Height="32" FontSize="12.5" Padding="9,0"
+                         Text="{Binding Replacement.Editor.Replacement, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Text="留空表示删除匹配内容" FontSize="12.5"
+                           Foreground="{DynamicResource Ink.Text2}" Opacity="0.75"
+                           IsHitTestVisible="False" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Replacement.Editor.Replacement}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </StackPanel>
+
+        <!-- 适用范围 -->
+        <StackPanel Margin="6,0,6,12">
+            <TextBlock Text="适用范围" Style="{StaticResource FieldLabel}"/>
+            <Border Style="{StaticResource SegTrack}">
+                <UniformGrid Rows="1">
+                    <RadioButton x:Name="ScopeGlobal" GroupName="ReplaceScope"
+                                 Style="{StaticResource RuleSeg}" Content="全部书籍"
+                                 IsEnabled="{Binding Replacement.Editor.CanEditScope}"
+                                 IsChecked="{Binding Replacement.Editor.IsScopeGlobal, Mode=TwoWay}"/>
+                    <RadioButton x:Name="ScopeBook" GroupName="ReplaceScope"
+                                 Style="{StaticResource RuleSeg}" Content="仅当前书"
+                                 IsEnabled="{Binding Replacement.Editor.IsBookScopeEnabled}"
+                                 IsChecked="{Binding Replacement.Editor.IsScopeBook, Mode=TwoWay}"/>
+                </UniformGrid>
+            </Border>
+            <TextBlock Text="{Binding Replacement.Editor.ScopeHint}" Style="{StaticResource HintText}"
+                       Visibility="{Binding Replacement.Editor.HasScopeHint, Converter={StaticResource Bool2Vis}}"/>
+        </StackPanel>
+
+        <!-- 试试这条规则 -->
+        <StackPanel Margin="6,0,6,12">
+            <TextBlock Text="试试这条规则" Style="{StaticResource FieldLabel}"/>
+            <Grid>
+                <TextBox x:Name="RuleExampleBox" Height="64" FontSize="12.5" Padding="9,7"
+                         AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                         VerticalScrollBarVisibility="Auto"
+                         Text="{Binding Replacement.Editor.Example, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Text="粘贴一段正文或标题，查看替换效果" FontSize="12.5"
+                           Foreground="{DynamicResource Ink.Text2}" Opacity="0.75"
+                           IsHitTestVisible="False" Margin="10,8,0,0" VerticalAlignment="Top">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Replacement.Editor.Example}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <Border Margin="0,6,0,0" MinHeight="40" MaxHeight="120" CornerRadius="8" Padding="8,9"
+                    Background="{DynamicResource Ink.Surface2}"
+                    Visibility="{Binding Replacement.Editor.ShowPreview, Converter={StaticResource Bool2Vis}}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Text="{Binding Replacement.Editor.Preview}" FontSize="12"
+                               Foreground="{DynamicResource Ink.Text}" LineHeight="18.5"
+                               TextWrapping="Wrap"/>
+                </ScrollViewer>
+            </Border>
+            <TextBlock x:Name="EditorTestStatus" Text="{Binding Replacement.Editor.TestStatusText}"
+                       FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Replacement.Editor.TestState}" Value="Ok">
+                                <Setter Property="Foreground" Value="{DynamicResource Ink.Ok}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Replacement.Editor.TestState}" Value="Error">
+                                <Setter Property="Foreground" Value="{DynamicResource Ink.Danger}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+
+        <!-- 恢复此规则默认值（仅内置规则） -->
+        <StackPanel Margin="6,0,6,4"
+                    Visibility="{Binding Replacement.Editor.IsBuiltinRule, Converter={StaticResource Bool2Vis}}">
+            <Button x:Name="RestoreRuleButton" Style="{StaticResource RuleLink}"
+                    HorizontalAlignment="Left" Padding="2,0" Height="26"
+                    Foreground="{DynamicResource Ink.Accent}"
+                    Content="恢复此规则默认值"
+                    Command="{Binding Replacement.Editor.RestoreDefaultCommand}"/>
+        </StackPanel>
+
+        <!-- 保存 -->
+        <StackPanel Margin="6,4,6,0">
+            <Button x:Name="EditorSaveButton" Style="{StaticResource PrimaryButton}"
+                    Height="34" FontSize="12.5"
+                    Content="{Binding Replacement.Editor.SaveButtonText}"
+                    IsEnabled="{Binding Replacement.Editor.CanSave}"
+                    Command="{Binding Replacement.Editor.SaveCommand}"/>
+        </StackPanel>
+
+        <!-- 删除规则（仅自建规则） -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,2"
+                    Visibility="{Binding Replacement.Editor.CanDelete, Converter={StaticResource Bool2Vis}}">
+            <Button x:Name="EditorDeleteButton" Style="{StaticResource RuleDanger}"
+                    Content="删除规则"
+                    Command="{Binding Replacement.Editor.DeleteCommand}"/>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -11,6 +11,7 @@ public sealed class SettingsRepository(AppDatabase db)
     public async Task SaveAsync<T>(string key, T value, CancellationToken ct = default)
     {
         string json = JsonSerializer.Serialize(value, Options);
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO settings (key, value) VALUES ($key, $value)
@@ -23,10 +24,14 @@ public sealed class SettingsRepository(AppDatabase db)
 
     public async Task<T?> LoadAsync<T>(string key, CancellationToken ct = default)
     {
-        await using var cmd = db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT value FROM settings WHERE key = $key;";
-        cmd.Parameters.AddWithValue("$key", key);
-        var raw = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        object? raw;
+        using (await db.EnterAsync(ct).ConfigureAwait(false))
+        {
+            await using var cmd = db.Connection.CreateCommand();
+            cmd.CommandText = "SELECT value FROM settings WHERE key = $key;";
+            cmd.Parameters.AddWithValue("$key", key);
+            raw = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        }
         if (raw is not string json) return default;
         try
         {

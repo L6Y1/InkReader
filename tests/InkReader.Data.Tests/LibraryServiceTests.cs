@@ -120,4 +120,58 @@ public class LibraryServiceTests
         Assert.Null(await lib.FindShelfByNameAsync("   "));
         Assert.Null(await lib.FindShelfByNameAsync("不存在"));
     }
+
+    [Fact]
+    public async Task ConcurrentOperations_SettingsProgressBookmarksAndShelves_DoNotCorruptOrThrow()
+    {
+        using var ws = new TempWorkspace();
+        string path = ws.CreateBook("并发测试.txt", chapters: 5);
+        await using var lib = LibraryService.OpenAt(ws.DbPath);
+
+        var imported = await lib.ImportBookAsync(path);
+        long bookId = imported.BookId;
+        var shelfIds = new long[5];
+        for (int i = 0; i < shelfIds.Length; i++)
+            shelfIds[i] = (await lib.CreateShelfAsync($"并发书架{i}")).Id;
+
+        var tasks = new List<Task>();
+        for (int i = 0; i < 12; i++)
+        {
+            int idx = i;
+            tasks.Add(Task.Run(async () =>
+            {
+                await lib.SaveSettingAsync($"k.{idx}", $"v-{idx}");
+                _ = await lib.GetSettingAsync<string>($"k.{idx}");
+            }));
+            tasks.Add(Task.Run(async () =>
+            {
+                await lib.SaveProgressAsync(bookId, new ProgressSnapshot(idx % 5, idx * 10, idx * 2.5, DateTimeOffset.UtcNow));
+                _ = await lib.LoadProgressAsync(bookId);
+            }));
+            tasks.Add(Task.Run(async () =>
+            {
+                await lib.AddBookmarkAsync(bookId, idx % 5, idx * 3, $"摘录{idx}", null);
+                _ = await lib.GetBookmarksAsync(bookId);
+            }));
+            tasks.Add(Task.Run(async () =>
+            {
+                long sid = shelfIds[idx % shelfIds.Length];
+                await lib.AddBookToShelfAsync(sid, bookId);
+                _ = await lib.GetShelfEntriesAsync(sid);
+            }));
+        }
+
+        await Task.WhenAll(tasks);
+
+        for (int i = 0; i < 12; i++)
+            Assert.Equal($"v-{i}", await lib.GetSettingAsync<string>($"k.{i}"));
+        Assert.NotNull(await lib.LoadProgressAsync(bookId));
+        Assert.Equal(12, (await lib.GetBookmarksAsync(bookId)).Count);
+        foreach (long sid in shelfIds)
+        {
+            var entries = await lib.GetShelfEntriesAsync(sid);
+            var entry = Assert.Single(entries);
+            Assert.Equal(bookId, entry.Book.Id);
+        }
+    }
 }

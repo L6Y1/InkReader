@@ -301,14 +301,16 @@ public partial class ShelfViewModel : ObservableObject
         (Color.FromRgb(0x5C, 0x66, 0x70), Color.FromRgb(0x3A, 0x42, 0x49)), // 烟灰
     ];
 
-    private static LinearGradientBrush CoverBrushFor(long id)
+    internal static LinearGradientBrush CoverBrushFor(long id)
     {
         var (top, bottom) = CoverPalette[Math.Abs(id.GetHashCode()) % CoverPalette.Length];
-        return new LinearGradientBrush(top, bottom, 158)
+        var brush = new LinearGradientBrush(top, bottom, 158)
         {
             StartPoint = new System.Windows.Point(0.2, 0),
             EndPoint = new System.Windows.Point(0.8, 1),
         };
+        brush.Freeze();
+        return brush;
     }
 
     internal static ShelfItemVm CreateShelfVm(BookRecord b)

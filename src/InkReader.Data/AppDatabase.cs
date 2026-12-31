@@ -9,6 +9,7 @@ namespace InkReader.Data;
 public sealed class AppDatabase : IAsyncDisposable, IDisposable
 {
     private readonly SqliteConnection _connection;
+    private readonly SemaphoreSlim _mutex = new(1, 1);
 
     public AppDatabase(string dbPath)
     {
@@ -29,6 +30,21 @@ public sealed class AppDatabase : IAsyncDisposable, IDisposable
     }
 
     public SqliteConnection Connection => _connection;
+
+    /// <summary>
+    /// 获取共享 SQLite 连接的异步互斥访问权（不可重入，同一方法内请勿嵌套调用）。
+    /// 不在 Dispose 中释放 _mutex，避免后台未等待任务收尾时抛 ObjectDisposedException。
+    /// </summary>
+    internal async ValueTask<LockScope> EnterAsync(CancellationToken ct = default)
+    {
+        await _mutex.WaitAsync(ct).ConfigureAwait(false);
+        return new LockScope(_mutex);
+    }
+
+    internal readonly struct LockScope(SemaphoreSlim mutex) : IDisposable
+    {
+        public void Dispose() => mutex.Release();
+    }
 
     /// <summary>生产环境默认数据库路径（%LOCALAPPDATA%\InkReader\inkreader.db）。</summary>
     public static string DefaultPath()

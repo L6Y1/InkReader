@@ -158,7 +158,7 @@ route_smart() {
       src/InkReader.App/Diagnostics/*|src/InkReader.App/Themes/*|src/InkReader.App/Converters/*|\
       src/InkReader.App/App.xaml*|src/InkReader.App/MainWindow.xaml*|\
       src/InkReader.App/Controls/PageView.cs|src/InkReader.App/Text/*|\
-      src/InkReader.App/Views/DrawerView.xaml*|src/InkReader.App/Views/ReaderView.xaml*|\
+      src/InkReader.App/Views/Drawer/*|src/InkReader.App/Views/Reader/*|\
       src/InkReader.App/ViewModels/ShellViewModel.cs|src/InkReader.App/ViewModels/ReaderViewModel.cs|\
       src/InkReader.App/ViewModels/ReaderSession.cs|src/InkReader.App/ViewModels/Settings/SettingsViewModel.cs|\
       src/InkReader.App/Services/SettingsStore.cs|src/InkReader.App/Services/ThemeService.cs|\
@@ -166,7 +166,7 @@ route_smart() {
         full_trigger="$p"
         break
         ;;
-      *Shelf*|src/InkReader.App/Views/shelf/*|src/InkReader.App/ViewModels/Shelf/*)
+      *Shelf*|src/InkReader.App/Views/Shelf/*|src/InkReader.App/ViewModels/Shelf/*)
         add_slice shelf; add_slice reader
         ;;
       src/InkReader.App/Controls/AspectBox.cs|src/InkReader.App/Controls/AutoFillPanel.cs|\
@@ -191,7 +191,7 @@ route_smart() {
       *Replacement*|src/InkReader.Core/Replacement/*)
         add_slice cleanup; add_slice reader
         ;;
-      src/InkReader.App/Views/settings/RulePanelStyles.xaml|src/InkReader.Core/Rules/*)
+      src/InkReader.App/Views/Settings/RulePanelStyles.xaml|src/InkReader.Core/Rules/*)
         add_slice toc-rules; add_slice cleanup
         ;;
       src/InkReader.Core/Chaptering/*)
@@ -206,7 +206,7 @@ route_smart() {
       *Search*|src/InkReader.Core/Search/*)
         add_slice toc; add_slice cleanup; add_slice toc-rules
         ;;
-      *Voice*|*Speech*|*Doubao*|*Tts*|src/InkReader.Speech/*|src/InkReader.App/ViewModels/SpokenChapterText.cs)
+      *Voice*|*Speech*|*Doubao*|*Tts*|src/InkReader.Speech/*|src/InkReader.App/Views/Speech/*|src/InkReader.App/ViewModels/SpokenChapterText.cs)
         add_slice tts; add_slice voice; add_slice select
         ;;
       src/*)

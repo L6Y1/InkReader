@@ -1,0 +1,47 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    mc:Ignorable="po">
+    <!-- 墨阅 InkReader · 默认设计令牌（纸白）
+         所有颜色经 {DynamicResource Ink.*} 引用，运行时由 ReaderThemes.ApplyToApp 注入。 -->
+    <SolidColorBrush x:Key="Ink.Bg" Color="#F7F5EF"/>
+    <SolidColorBrush x:Key="Ink.Surface" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Ink.Surface2" Color="#EFEBE0"/>
+    <SolidColorBrush x:Key="Ink.Border" Color="#E3DECF"/>
+    <SolidColorBrush x:Key="Ink.Text" Color="#23211C"/>
+    <SolidColorBrush x:Key="Ink.Text2" Color="#6E6A5E"/>
+    <SolidColorBrush x:Key="Ink.Accent" Color="#C24E32"/>
+    <SolidColorBrush x:Key="Ink.AccentSoft" Color="#24C24E32"/>
+    <SolidColorBrush x:Key="Ink.OnAccent" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Ink.Scrim" Color="#521E190F"/>
+    <SolidColorBrush x:Key="Ink.Danger" Color="#B23A2B"/>
+    <SolidColorBrush x:Key="Ink.Seal" Color="#C24E32"/>
+    <SolidColorBrush x:Key="Ink.SealText" Color="#FFF6EC"/>
+    <SolidColorBrush x:Key="Ink.CoverText" Color="#F5F1E6"/>
+    <SolidColorBrush x:Key="Ink.AccentFill" Color="#C24E32"/>
+    <SolidColorBrush x:Key="Ink.OnFill" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Ink.Card" Color="#FAF8F2"/>
+    <SolidColorBrush x:Key="Ink.Field" Color="#F4F1E8"/>
+    <SolidColorBrush x:Key="Ink.Track" Color="#E6E0D1"/>
+    <SolidColorBrush x:Key="Ink.Sb" Color="#736E6A5E"/>
+    <SolidColorBrush x:Key="Ink.Ok" Color="#33794E"/>
+    <SolidColorBrush x:Key="Ink.OkSoft" Color="#1F33794E"/>
+    <SolidColorBrush x:Key="Ink.Warn" Color="#9A6414"/>
+    <SolidColorBrush x:Key="Ink.WarnSoft" Color="#219A6414"/>
+    <SolidColorBrush x:Key="Ink.DangerSoft" Color="#1AB23A2B"/>
+
+    <FontFamily x:Key="Ink.DisplayFont">Source Han Serif SC, SimSun, STSong</FontFamily>
+    <FontFamily x:Key="Ink.ReadFont">LXGW WenKai, Kaiti, STKaiti, Source Han Serif SC, SimSun, serif</FontFamily>
+    <FontFamily x:Key="Ink.UiFont">Microsoft YaHei UI, PingFang SC</FontFamily>
+
+    <!-- shadow-1 / shadow-2：仅卡片悬浮与抽屉/浮层两层 -->
+    <DropShadowEffect x:Key="Ink.Shadow1" po:Freeze="True"
+                      BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.06"
+                      Color="#1E190F" RenderingBias="Performance"/>
+    <DropShadowEffect x:Key="Ink.Shadow2" po:Freeze="True"
+                      BlurRadius="32" ShadowDepth="12" Direction="270" Opacity="0.25"
+                      Color="#1E190F" RenderingBias="Performance"/>
+
+    <BooleanToVisibilityConverter x:Key="Bool2Vis"/>
+</ResourceDictionary>

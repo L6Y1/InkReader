@@ -21,6 +21,7 @@ public sealed class BookRepository(AppDatabase db)
     public async Task<long> UpsertAsync(string filePath, string title, long fileSize,
         long totalChars, string? encodingName, CancellationToken ct = default, bool touchLastRead = true)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO book (file_path, title, file_size, total_chars, encoding_name, added_at, last_read_at)
@@ -47,6 +48,7 @@ public sealed class BookRepository(AppDatabase db)
     /// <summary>书架列表：按最近阅读时间倒序，未读过的排最后（按加入时间倒序）。</summary>
     public async Task<List<BookRecord>> ListAsync(CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = SelectSql + "\nORDER BY COALESCE(b.last_read_at, 0) DESC, b.added_at DESC;";
         return await ReadAllAsync(cmd, ct).ConfigureAwait(false);
@@ -54,6 +56,7 @@ public sealed class BookRepository(AppDatabase db)
 
     public async Task<BookRecord?> FindByPathAsync(string filePath, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = SelectSql + "\nWHERE b.file_path = $path;";
         cmd.Parameters.AddWithValue("$path", filePath);
@@ -63,6 +66,7 @@ public sealed class BookRepository(AppDatabase db)
 
     public async Task<BookRecord?> FindByIdAsync(long id, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = SelectSql + "\nWHERE b.id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
@@ -72,6 +76,7 @@ public sealed class BookRepository(AppDatabase db)
 
     public async Task TouchLastReadAsync(long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "UPDATE book SET last_read_at = $now WHERE id = $id;";
         cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -82,6 +87,7 @@ public sealed class BookRepository(AppDatabase db)
     /// <summary>从书架移除（级联删除进度、书签、章节缓存）。源文件不受影响。</summary>
     public async Task RemoveAsync(long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "DELETE FROM book WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", bookId);

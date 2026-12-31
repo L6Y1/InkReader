@@ -354,7 +354,7 @@ public sealed class VoicePickerTests
     {
         var store = host.CreateStore();
         var values = await store.LoadAsync();
-        var speech = new SpeechSettingsStore(store, host.Library);
+        var speech = new SpeechSettingsStore(store);
         speech.Load(values);
         var settings = new SettingsViewModel(store, new TtsService(), host.Messenger, speech);
         return (settings.VoicePanel!, speech);

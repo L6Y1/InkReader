@@ -21,7 +21,7 @@ public sealed class BatchImportTests : IDisposable
     private async Task<ShellViewModel> CreateShellAsync()
     {
         var store = _host.CreateStore();
-        var speech = new SpeechSettingsStore(store, _host.Library);
+        var speech = new SpeechSettingsStore(store);
         var shell = new ShellViewModel(_host.Library, store, new TtsService(), speech, new StubDialog(), _host.Messenger);
         await shell.InitializeAsync();
         return shell;

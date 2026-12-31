@@ -1,0 +1,103 @@
+﻿<UserControl x:Class="InkReader.App.Views.Settings.TypographyPanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="clr-namespace:InkReader.App.Views.Settings"
+             SizeChanged="OnPanelSizeChanged">
+    <!-- 二级 · 排版：纸面预览壳 +「正文 / 页面」两个独立页签组件 -->
+    <StackPanel x:Name="SubTypo">
+        <!-- 标题行 -->
+        <Grid Margin="6,6,6,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" x:Name="TypoBackButton"
+                    Style="{StaticResource IconButton}" Width="30" Height="30"
+                    ToolTip="返回设置" Command="{Binding BackToHomeCommand}">
+                <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Back}"/>
+            </Button>
+            <TextBlock Grid.Column="2" Text="排版" FontSize="16" FontWeight="SemiBold"
+                       FontFamily="{StaticResource Ink.DisplayFont}"
+                       Foreground="{DynamicResource Ink.Text}"
+                       VerticalAlignment="Center"/>
+            <Button Grid.Column="3" x:Name="ResetTypoButton" Style="{StaticResource SubActButton}"
+                    Content="恢复默认" Command="{Binding RequestResetCommand}"/>
+        </Grid>
+
+        <!-- 纸面预览 -->
+        <Grid Margin="12,0,12,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="纸面预览" FontSize="10.5" Foreground="{DynamicResource Ink.Text2}"/>
+            <TextBlock Grid.Column="1" Text="即时生效" FontSize="10.5" Foreground="{DynamicResource Ink.Text2}"/>
+        </Grid>
+        <Border x:Name="TypoPreview" Margin="6,0,6,8" CornerRadius="12"
+                Background="{DynamicResource Ink.Bg}"
+                BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+                Effect="{DynamicResource Ink.Shadow1}" ClipToBounds="True">
+            <StackPanel>
+                <StackPanel x:Name="PvHeadBand">
+                    <TextBlock x:Name="PvHead" FontSize="10" FontWeight="Normal"
+                               Foreground="{DynamicResource Ink.Text2}"
+                               FontFamily="{StaticResource Ink.UiFont}"
+                               TextTrimming="CharacterEllipsis" Text=""/>
+                    <Border x:Name="PvHeadGap" Height="2"/>
+                    <Rectangle x:Name="PvHeadDiv" Height="1" Fill="{DynamicResource Ink.Border}"
+                               HorizontalAlignment="Center" Width="200"/>
+                </StackPanel>
+                <Border x:Name="PvBody" Height="80" ClipToBounds="True">
+                    <Border.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FF000000" Offset="0.85"/>
+                            <GradientStop Color="#00000000" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.OpacityMask>
+                    <StackPanel>
+                        <TextBlock x:Name="PvBodyP1" TextWrapping="Wrap" Text="山雨欲来时，薄雾漫过渡口，把整条江都藏了起来。"/>
+                        <TextBlock x:Name="PvBodyP2" TextWrapping="Wrap" Text="他抽着烟，没说话。" Margin="0"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="PvFootBand">
+                    <Rectangle x:Name="PvFootDiv" Height="1" Fill="{DynamicResource Ink.Border}"
+                               HorizontalAlignment="Center" Width="200"/>
+                    <Border x:Name="PvFootGap" Height="2"/>
+                    <Grid x:Name="PvFootSingleHost">
+                        <TextBlock x:Name="PvFootSingle" FontSize="10"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   FontFamily="{StaticResource Ink.UiFont}"
+                                   Text=""/>
+                    </Grid>
+                    <Grid x:Name="PvFootSplitHost" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Name="PvFootLeft" FontSize="10"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   FontFamily="{StaticResource Ink.UiFont}"/>
+                        <TextBlock Grid.Column="1" x:Name="PvFootRight" FontSize="10"
+                                   Foreground="{DynamicResource Ink.Text2}"
+                                   FontFamily="{StaticResource Ink.UiFont}"/>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 两个页签：正文 / 页面 -->
+        <Border x:Name="TypoTabsHost" Margin="6,0,6,8" Style="{StaticResource SegTrack}">
+            <UniformGrid Rows="1">
+                <RadioButton x:Name="TypoTabText" GroupName="TypoTabs" Style="{StaticResource SubTabRadio}"
+                             Content="正文" IsChecked="True" Checked="OnTypoTabChecked"/>
+                <RadioButton x:Name="TypoTabPage" GroupName="TypoTabs" Style="{StaticResource SubTabRadio}"
+                             Content="页面" Checked="OnTypoTabChecked"/>
+            </UniformGrid>
+        </Border>
+
+        <settings:TypographyTextTab x:Name="TypoTextPane"/>
+        <settings:TypographyPageTab x:Name="TypoPagePane" Visibility="Collapsed"/>
+    </StackPanel>
+</UserControl>

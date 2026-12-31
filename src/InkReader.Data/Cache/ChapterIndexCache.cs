@@ -34,21 +34,28 @@ public sealed class ChapterIndexCache(AppDatabase db)
     public async Task<CachedIndex?> TryGetAsync(long bookId, string filePath,
         string? expectedRulesFingerprint = null, CancellationToken ct = default)
     {
-        await using var cmd = db.Connection.CreateCommand();
-        cmd.CommandText = """
-            SELECT file_stamp, encoding_name, bom_length, chapters_json
-            FROM chapter_index_cache WHERE book_id = $book;
-            """;
-        cmd.Parameters.AddWithValue("$book", bookId);
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return null;
+        string? stamp;
+        string encName;
+        int bomLength;
+        string json;
+        using (await db.EnterAsync(ct).ConfigureAwait(false))
+        {
+            await using var cmd = db.Connection.CreateCommand();
+            cmd.CommandText = """
+                SELECT file_stamp, encoding_name, bom_length, chapters_json
+                FROM chapter_index_cache WHERE book_id = $book;
+                """;
+            cmd.Parameters.AddWithValue("$book", bookId);
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return null;
 
-        string? stamp = reader.IsDBNull(0) ? null : reader.GetString(0);
+            stamp = reader.IsDBNull(0) ? null : reader.GetString(0);
+            encName = reader.GetString(1);
+            bomLength = reader.GetInt32(2);
+            json = reader.GetString(3);
+        }
+
         if (!FileStamp.IsValid(filePath, stamp)) return null;
-
-        string encName = reader.GetString(1);
-        int bomLength = reader.GetInt32(2);
-        string json = reader.GetString(3);
 
         // 旧版本缓存（缺少分组 / 版本号）直接按未命中处理，由打开流程重建并覆盖
         if (!Serialization.ChapterIndexSerializer.TryDeserialize(json, out var index) || index is null)
@@ -66,6 +73,7 @@ public sealed class ChapterIndexCache(AppDatabase db)
         ChapterIndex index, CancellationToken ct = default)
     {
         string json = Serialization.ChapterIndexSerializer.Serialize(index);
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = """
             INSERT INTO chapter_index_cache (book_id, file_stamp, encoding_name, bom_length, chapters_json)
@@ -86,6 +94,7 @@ public sealed class ChapterIndexCache(AppDatabase db)
 
     public async Task RemoveAsync(long bookId, CancellationToken ct = default)
     {
+        using var _ = await db.EnterAsync(ct).ConfigureAwait(false);
         await using var cmd = db.Connection.CreateCommand();
         cmd.CommandText = "DELETE FROM chapter_index_cache WHERE book_id = $book;";
         cmd.Parameters.AddWithValue("$book", bookId);

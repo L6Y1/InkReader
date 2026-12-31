@@ -1,0 +1,40 @@
+<UserControl x:Class="InkReader.App.Views.Shelf.ShelfBatchBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 长按书籍启动多选后的底部吸底操作栏 -->
+    <Border x:Name="Bar"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16"
+            CornerRadius="12" Padding="8,10"
+            Background="{DynamicResource Ink.Surface}"
+            BorderBrush="{DynamicResource Ink.Border}" BorderThickness="1"
+            Effect="{DynamicResource Ink.Shadow2}"
+            Visibility="{Binding IsBookBatchMode, Converter={StaticResource Bool2Vis}}">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="{Binding BookBatchCountText}" FontSize="12.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock Text="拖动到上方书架加入所选" FontSize="11" Foreground="{DynamicResource Ink.Text2}"
+                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <Button x:Name="SelectAllButton" Content="{Binding BookBatchSelectAllText}"
+                    Style="{StaticResource ShelfBookBatchBarButton}"
+                    Command="{Binding ToggleSelectAllVisibleBooksCommand}"/>
+            <Rectangle Width="1" Height="18" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
+            <Button x:Name="CopyButton" Content="复制到书架…"
+                    Style="{StaticResource ShelfBookBatchBarPrimary}"
+                    Command="{Binding OpenCopyTargetsCommand}"
+                    IsEnabled="{Binding CanCopySelectedBooks}"/>
+            <Button x:Name="RemoveButton" Content="{Binding BookBatchRemoveText}"
+                    ToolTip="{Binding BookBatchRemoveToolTip}"
+                    Style="{StaticResource ShelfBookBatchBarButton}" Margin="6,0,0,0"
+                    Command="{Binding RemoveSelectedBooksCommand}"
+                    IsEnabled="{Binding CanRemoveSelectedBooks}"/>
+            <Button x:Name="DeleteButton" Content="从书库删除…"
+                    Style="{StaticResource ShelfBookBatchBarDanger}" Margin="6,0,0,0"
+                    Command="{Binding DeleteSelectedBooksCommand}"
+                    IsEnabled="{Binding CanDeleteSelectedBooks}"/>
+            <Rectangle Width="1" Height="18" Fill="{DynamicResource Ink.Border}" Margin="6,0"/>
+            <Button x:Name="CancelButton" Content="取消"
+                    Style="{StaticResource ShelfBookBatchBarButton}"
+                    Command="{Binding ExitBookBatchModeCommand}"/>
+        </StackPanel>
+    </Border>
+</UserControl>
