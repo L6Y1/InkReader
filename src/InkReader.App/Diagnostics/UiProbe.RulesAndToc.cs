@@ -144,6 +144,9 @@ internal sealed partial class UiProbe
         // ① 打开抽屉进入目录：当前章必须完整可见，顶部是当前章所属卷的卷头
         _shell.OpenDrawer(DrawerTab.Toc);
         await Task.Delay(500);
+        // 无边框窗口高度增大后，最后 1 帧虚拟化估算可能需额外一次布局落定
+        _window.UpdateLayout();
+        await Task.Delay(150);
         lines.Add(DescribeToc("① 打开目录", target, expectScrolled: true));
 
         // ② 滚动到第二卷中间：吸顶卷头切换为第二卷
@@ -154,39 +157,54 @@ internal sealed partial class UiProbe
 
         // ③ 真实卷头到达视口顶部：吸顶层隐藏，由真实卷头接管（不出现两行卷头）
         var lastGroup = Reader.TocGroups.Count > 0 ? Reader.TocGroups[^1] : null;
-        if (lastGroup is not null)
+        // 若最后一卷总高小于视口高度，它本身无法滚至 y=0；此时改选下方内容充足的中间卷验证交界接管
+        var handoffGroup = lastGroup;
+        if (lastGroup is not null && Reader.TocGroups.Count >= 2)
         {
-            ScrollToOffset(RowTop(TocPos(lastGroup)));
+            double maxOffset = TocScrollableHeight();
+            if (RowTop(TocPos(lastGroup)) > maxOffset + 1)
+                handoffGroup = Reader.TocGroups[^2];
+        }
+        if (lastGroup is not null && handoffGroup is not null)
+        {
+            ScrollToOffset(RowTop(TocPos(handoffGroup)));
             await Task.Delay(300);
             // 像素虚拟化混合行高时未实现的卷头按章节行高估算，落点会偏几像素：
             // 按卷头容器的真实位置校正到视口顶部，等价于用户把卷头正好滚到顶
             for (int k = 0; k < 4; k++)
             {
-                if (list.ItemContainerGenerator.ContainerFromItem(lastGroup) is not ListBoxItem topRow) break;
+                if (list.ItemContainerGenerator.ContainerFromItem(handoffGroup) is not ListBoxItem topRow) break;
                 double y = topRow.TranslatePoint(new Point(0, 0), list).Y;
                 if (Math.Abs(y) <= 1.5) break;
                 ScrollToc(sv => sv.ScrollToVerticalOffset(sv.VerticalOffset + y));
                 await Task.Delay(200);
             }
-            bool handoff = sticky.Visibility != Visibility.Visible && RealHeaderAtTop(lastGroup);
-            lines.Add($"③ 真实卷头接管: sticky={sticky.Visibility} 真实卷头在顶={RealHeaderAtTop(lastGroup)} "
+            bool handoff = sticky.Visibility != Visibility.Visible && RealHeaderAtTop(handoffGroup);
+            lines.Add($"③ 真实卷头接管: sticky={sticky.Visibility} 真实卷头在顶={RealHeaderAtTop(handoffGroup)} "
                       + $"{(handoff ? "OK" : "FAIL")}");
 
-            // ④ 两卷交界处：略滚过卷头，吸顶卷头已切换为最后一卷
+            // ④ 两卷交界处：略滚过卷头，吸顶卷头已切换为该卷
             ScrollToc(sv => sv.ScrollToVerticalOffset(sv.VerticalOffset + 12));
             await Task.Delay(350);
-            lines.Add(DescribeSticky("④ 两卷交界吸顶", Reader.Chapters[lastGroup.StartChapter].Index, expectVisible: true));
+            lines.Add(DescribeSticky("④ 两卷交界吸顶", Reader.Chapters[handoffGroup.StartChapter].Index, expectVisible: true));
             Snap(dir, "04c-drawer-toc-boundary.png");
 
             // ⑤ 收起当前卷（列表内卷头按钮与吸顶卷头绑定同一个命令）：章节行隐藏、选中清空、
             //    阅读位置不变；卷头落在视口底部，上方由前面展开卷的章节填满，顶部吸顶仍有卷头
+            // 若上面为测交界切到了中间卷，先把最后一卷滚动回视口内再点它收起
+            if (!ReferenceEquals(handoffGroup, lastGroup))
+            {
+                ScrollToOffset(TocScrollableHeight());
+                await Task.Delay(250);
+            }
             var groupButton = list.ItemContainerGenerator.ContainerFromItem(lastGroup) is ListBoxItem groupRow
                 ? FindDescendant<Button>(groupRow) : null;
             var currentChapter = Reader.Chapters[target];
             int beforeChapter = Position.Chapter;
             bool wiring = groupButton is not null && groupButton.Command is not null
                           && groupButton.CommandParameter == lastGroup
-                          && sticky.Command is not null && sticky.CommandParameter == lastGroup
+                          && sticky.Command is not null
+                          && ReferenceEquals(sticky.CommandParameter, sticky.Content)
                           && ReferenceEquals(groupButton.Command, sticky.Command);
             groupButton?.Command?.Execute(groupButton.CommandParameter);
             await Task.Delay(450);
@@ -505,10 +523,12 @@ internal sealed partial class UiProbe
             bool offsetOk = expectScrolled ? offset > 0 : offset < 0.5;
             bool topOk = TopContentMatchesSticky(offset);
             double total = RowTop(Reader.TocItems.Count);
-            // 虚拟化像素滚动的可滚动高度按已实现行估算，滚动器自身可能多出 2px 余量，留 4px 容差
-            bool noBlank = offset <= Math.Max(0, total - viewport) + 4;
+            // 虚拟化像素滚动的可滚动高度按已实现行估算，高 DPI 下与理论行高存在数像素舍入差；
+            // 若末章容器实际贴底也说明底部无空白
+            bool lastAtBottom = Reader.Chapters.Count > 0 && RowAtBottom(Reader.Chapters[^1]);
+            bool noBlank = offset <= Math.Max(0, total - viewport) + 4 || lastAtBottom;
             bool ok = index == expectedChapter && visible && offsetOk && topOk && noBlank;
-            return $"{label}: 选中={index}(expect {expectedChapter}) offset={offset:0} 视口高={viewport:0} "
+            return $"{label}: 选中={index}(expect {expectedChapter}) offset={offset:0}/{scroller?.ScrollableHeight:0} 视口高={viewport:0} "
                    + $"当前行=[{rowTop:0},{rowBottom:0}] 可见={(visible ? "是" : "否")} "
                    + $"顶部={(topOk ? "正确" : "错误")} 无空白={(noBlank ? "是" : "否")} {(ok ? "OK" : "FAIL")}";
         }

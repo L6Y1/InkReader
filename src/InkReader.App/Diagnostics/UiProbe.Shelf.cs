@@ -807,7 +807,7 @@ internal sealed partial class UiProbe
             await Shelf.RefreshAsync();
             await Task.Delay(150);
             double originalH = _window.Height;
-            // 增高窗口直到无垂直滚动条，再略降 20px：使进多选（底部留白 +48）后刚好出现滚动条
+            // 调整窗口高度至刚好无垂直滚动条（略低于溢出阈值），使进多选（底部留白 +48）后刚好出现滚动条
             for (int i = 0; i < 40
                  && ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility == Visibility.Visible; i++)
             {
@@ -815,7 +815,17 @@ internal sealed partial class UiProbe
                 await Task.Delay(40);
                 _window.UpdateLayout();
             }
-            _window.Height = Math.Max(760, _window.Height - 20);
+            // 无边框窗口比原系统标题栏多出约 32px 可用高度；若此时余量过大，适当收矮至接近溢出边界
+            for (int i = 0; i < 40
+                 && _window.Height > _window.MinHeight + 20
+                 && ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility != Visibility.Visible
+                 && ShelfView.ShelfScrollViewer.ViewportHeight - ShelfView.ShelfScrollViewer.ExtentHeight > 32; i++)
+            {
+                _window.Height -= 20;
+                await Task.Delay(40);
+                _window.UpdateLayout();
+            }
+            _window.Height = Math.Max(_window.MinHeight, _window.Height - 20);
             await Task.Delay(120);
             _window.UpdateLayout();
             var visBefore = ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility;

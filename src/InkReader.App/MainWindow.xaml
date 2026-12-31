@@ -1,6 +1,8 @@
 <Window x:Class="InkReader.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:services="clr-namespace:InkReader.App.Services"
         xmlns:views="clr-namespace:InkReader.App.Views"
         xmlns:settings="clr-namespace:InkReader.App.Views.Settings"
         Width="1180" Height="760" MinWidth="760" MinHeight="520"
@@ -11,9 +13,17 @@
         Foreground="{DynamicResource Ink.Text}"
         Title="{Binding WindowTitle, Mode=OneWay}"
         Icon="pack://application:,,,/Assets/app.ico"
+        services:WindowChromeHelper.IsEnabled="True"
         DragEnter="OnFileDragOver" DragOver="OnFileDragOver"
         Drop="OnFileDrop" Closing="OnWindowClosing"
         DataContextChanged="OnShellDataContextChanged">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="6"
+                            CornerRadius="0"
+                            GlassFrameThickness="0,0,0,1"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
     <!-- 外壳：书架、阅读页、抽屉、提示消息和确认框的容器。
          窗口级的快捷键只有这三条；翻页、字号和工具栏锁定的按键绑定在阅读页视图上，
          焦点在抽屉的输入框里时它们不生效。 -->

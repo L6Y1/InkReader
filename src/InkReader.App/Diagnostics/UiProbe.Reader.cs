@@ -267,6 +267,7 @@ internal sealed partial class UiProbe
         [
             ("左侧空白",     20,      30,     false),   // 旧实现此处 y<64 会误弹出
             ("右侧空白",     w - 20,  30,     false),
+            ("右上角窗口三键", w - 20, 4,     false),
             ("顶栏胶囊中心", cx,      cy,     true),
             ("顶部边缘带",   cx,      4,      true),
             ("底部边缘带",   cx,      h - 4,  true),

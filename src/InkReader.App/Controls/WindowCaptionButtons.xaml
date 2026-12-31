@@ -1,0 +1,94 @@
+<UserControl x:Class="InkReader.App.Controls.WindowCaptionButtons"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+             VerticalAlignment="Stretch"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <!-- 自绘窗口控制三键（最小化 / 最大化·还原 / 关闭），书架顶栏与阅读页右上角共用。 -->
+    <UserControl.Resources>
+        <Style x:Key="CaptionBtn" TargetType="Button">
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Surface2}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Border}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink.Text}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CaptionCloseBtn" TargetType="Button" BasedOn="{StaticResource CaptionBtn}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Danger}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink.OnFill}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ink.Danger}"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink.OnFill}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel Orientation="Horizontal">
+        <Button x:Name="MinButton" Style="{StaticResource CaptionBtn}"
+                ToolTip="最小化" AutomationProperties.Name="最小化"
+                Click="OnMinimizeClick">
+            <Path Width="10" Height="10" Data="M 0 5 H 10"
+                  StrokeThickness="1"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+        </Button>
+
+        <Button x:Name="MaxButton" Style="{StaticResource CaptionBtn}"
+                ToolTip="最大化" AutomationProperties.Name="最大化"
+                Click="OnMaximizeClick">
+            <Grid Width="10" Height="10">
+                <Path x:Name="MaxGlyph" Data="M 0.5 0.5 H 9.5 V 9.5 H 0.5 Z"
+                      StrokeThickness="1" Fill="Transparent"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                <Path x:Name="RestoreGlyph" Visibility="Collapsed"
+                      Data="M 2.5 2.5 V 0.5 H 9.5 V 7.5 H 7.5 M 0.5 2.5 H 7.5 V 9.5 H 0.5 Z"
+                      StrokeThickness="1" Fill="Transparent"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            </Grid>
+        </Button>
+
+        <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseBtn}"
+                ToolTip="关闭" AutomationProperties.Name="关闭"
+                Click="OnCloseClick">
+            <Path Width="10" Height="10" Data="M 0.5 0.5 L 9.5 9.5 M 9.5 0.5 L 0.5 9.5"
+                  StrokeThickness="1.1"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+        </Button>
+    </StackPanel>
+</UserControl>
