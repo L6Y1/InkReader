@@ -17,8 +17,9 @@
 
             <Border DockPanel.Dock="Top" Height="60"
                     Background="{DynamicResource Ink.Bg}"
-                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1">
-                <Grid Margin="28,0">
+                    BorderBrush="{DynamicResource Ink.Border}" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="OnTopBarMouseDown">
+                <Grid Margin="28,0,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="16"/>
@@ -28,6 +29,9 @@
                         <ColumnDefinition Width="10"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
@@ -109,6 +113,11 @@
                             <TextBlock Text="导入 TXT…" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <Rectangle Grid.Column="10" Width="1" Height="20"
+                               VerticalAlignment="Center" Margin="0,0,6,0"
+                               Fill="{DynamicResource Ink.Border}"/>
+                    <controls:WindowCaptionButtons Grid.Column="11" x:Name="ShelfCaptionButtons"
+                                                   VerticalAlignment="Stretch"/>
                 </Grid>
             </Border>
 

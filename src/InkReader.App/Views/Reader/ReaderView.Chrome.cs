@@ -170,8 +170,36 @@ public partial class ReaderView
     {
         double w = ReaderPanel.ActualWidth, h = ReaderPanel.ActualHeight;
         if (w <= 0 || h <= 0) return false;
+        if (InCaptionButtons(p)) return false;
         if (p.Y <= ChromeEdgeBand || p.Y >= h - ChromeEdgeBand) return true;
         return InChromeHull(ChromeTop, p) || InChromeHull(ChromeBottom, p);
+    }
+
+    private bool InCaptionButtons(Point p)
+    {
+        if (ReaderCaptionButtons is null || !ReaderCaptionButtons.IsVisible
+            || ReaderCaptionButtons.ActualWidth <= 0 || ReaderCaptionButtons.ActualHeight <= 0)
+            return false;
+        Point origin = ReaderCaptionButtons.TranslatePoint(new Point(0, 0), ReaderPanel);
+        return new Rect(origin.X, origin.Y, ReaderCaptionButtons.ActualWidth, ReaderCaptionButtons.ActualHeight)
+            .Contains(p);
+    }
+
+    private void OnReaderDragBandMouseDown(object sender, MouseButtonEventArgs e)
+        => Services.WindowChromeHelper.BeginDragOrToggleMaximize(this, e);
+
+    private void OnReaderCaptionMouseEnter(object sender, MouseEventArgs e)
+        => UpdateReaderCaptionOpacity();
+
+    private void OnReaderCaptionMouseLeave(object sender, MouseEventArgs e)
+        => UpdateReaderCaptionOpacity();
+
+    private void UpdateReaderCaptionOpacity()
+    {
+        if (ReaderCaptionButtons is null) return;
+        double target = (_chromeVisible || ReaderCaptionButtons.IsMouseOver) ? 1.0 : 0.35;
+        ReaderCaptionButtons.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(target, TimeSpan.FromMilliseconds(160)));
     }
 
     private bool InChromeHull(FrameworkElement bar, Point p)
@@ -263,6 +291,7 @@ public partial class ReaderView
         double running = to == 0 ? 1 : 0;
         HeadHost.BeginAnimation(OpacityProperty,
             new DoubleAnimation(running, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        UpdateReaderCaptionOpacity();
         FootHost.BeginAnimation(OpacityProperty,
             new DoubleAnimation(running, TimeSpan.FromMilliseconds(200)));
     }

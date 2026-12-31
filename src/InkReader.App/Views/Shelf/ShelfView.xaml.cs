@@ -84,6 +84,23 @@ public partial class ShelfView : UserControl
 
     private ShelfViewModel Vm => (ShelfViewModel)DataContext;
 
+    private void OnTopBarMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject src && IsInteractiveInTopBar(src)) return;
+        Services.WindowChromeHelper.BeginDragOrToggleMaximize(this, e);
+    }
+
+    private static bool IsInteractiveInTopBar(DependencyObject source)
+    {
+        var cur = source;
+        while (cur is not null)
+        {
+            if (cur is ButtonBase or TextBox) return true;
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return false;
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_hooked || DataContext is not ShelfViewModel vm) return;

@@ -208,7 +208,7 @@ internal sealed partial class UiProbe(MainWindow window, ShellViewModel shell, L
     private static readonly string[] SliceResetScalarKeys =
     [
         SettingsStore.KeyTheme, SettingsStore.KeyFontSize, SettingsStore.KeyLineSpacing,
-        SettingsStore.KeyIndent, SettingsStore.KeyFontFamily, SettingsStore.KeyTtsRate,
+        SettingsStore.KeyIndent, SettingsStore.KeyFontFamily, SettingsStore.KeyCustomFonts, SettingsStore.KeyTtsRate,
         SettingsStore.KeyTapZones,
         SettingsStore.KeyPageHeader, SettingsStore.KeyPageFooter, SettingsStore.KeyPageHfFontSize,
         SettingsStore.KeyPageHeadCustom, SettingsStore.KeyPageFootCustom,
@@ -232,6 +232,7 @@ internal sealed partial class UiProbe(MainWindow window, ShellViewModel shell, L
     private async Task ResetForSliceAsync()
     {
         _shell.ConfirmCancelCommand.Execute(null);
+        Settings.FontManager.Close();
         Settings.Toc.Editor.Close();
         Settings.Replacement.Editor.Close();
         Settings.CloseSubPage();

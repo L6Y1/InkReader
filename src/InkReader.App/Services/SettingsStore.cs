@@ -19,6 +19,7 @@ public sealed class SettingsStore : IAsyncDisposable
     public const string KeyLineSpacing = "reader.line_spacing";
     public const string KeyIndent = "reader.indent_chars";
     public const string KeyFontFamily = "reader.font_family";
+    public const string KeyCustomFonts = "reader.custom_fonts";
     public const string KeyTtsRate = "reader.tts_rate";
     public const string KeyTapZones = "reader.tap_zones";
 
@@ -141,6 +142,7 @@ public sealed class SettingsStore : IAsyncDisposable
         public double? LineSpacing { get; init; }
         public int? IndentChars { get; init; }
         public string? FontFamily { get; init; }
+        public string? CustomFonts { get; init; }
         public int? TtsRate { get; init; }
         public string[]? TapZones { get; init; }
 
@@ -186,6 +188,7 @@ public sealed class SettingsStore : IAsyncDisposable
             LineSpacing = await library.GetSettingAsync<double?>(KeyLineSpacing, ct),
             IndentChars = await library.GetSettingAsync<int?>(KeyIndent, ct),
             FontFamily = await library.GetSettingAsync<string>(KeyFontFamily, ct),
+            CustomFonts = await library.GetSettingAsync<string>(KeyCustomFonts, ct),
             TtsRate = await library.GetSettingAsync<int?>(KeyTtsRate, ct),
             TapZones = await library.GetSettingAsync<string[]>(KeyTapZones, ct),
             TtsMode = await library.GetSettingAsync<string>(KeyTtsMode, ct),

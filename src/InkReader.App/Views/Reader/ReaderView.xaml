@@ -119,6 +119,11 @@
         <Grid x:Name="TapZoneGrid" Background="Transparent"/>
 
         <!-- ── 顶栏：居中悬浮胶囊 · 自动隐藏 ── -->
+        <!-- 顶部纸面空白拖拽带（置于 ChromeTop 与 ReaderCaptionButtons 下层，避免遮挡按钮） -->
+        <Border x:Name="ReaderDragBand" Height="22" VerticalAlignment="Top"
+                Background="Transparent"
+                MouseLeftButtonDown="OnReaderDragBandMouseDown"/>
+
         <Border x:Name="ChromeTop" VerticalAlignment="Top" HorizontalAlignment="Center"
                 Margin="0,16,0,0" CornerRadius="14" Padding="10,0"
                 Background="{DynamicResource Ink.Surface}"
@@ -271,6 +276,13 @@
                 <TranslateTransform x:Name="SpeakSelectionShift" Y="6"/>
             </Button.RenderTransform>
         </Button>
+
+        <!-- 右上角窗口三键：默认低透明 0.35 常驻，悬停或 chrome 唤出时升至 1.0 -->
+        <controls:WindowCaptionButtons x:Name="ReaderCaptionButtons"
+                                       Height="36" VerticalAlignment="Top" HorizontalAlignment="Right"
+                                       Opacity="0.35"
+                                       MouseEnter="OnReaderCaptionMouseEnter"
+                                       MouseLeave="OnReaderCaptionMouseLeave"/>
 
         <!-- ── 跳转回退提示（规范 v2.2）：拖动进度条松手真正跳页后，目标页 ≠ 拖动前页时
              浮出；距底 76px 水平居中的小胶囊，左弯箭头（朱砂）+「回到第X章 第 N 页」；

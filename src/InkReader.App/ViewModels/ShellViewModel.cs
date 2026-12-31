@@ -309,12 +309,13 @@ public partial class ShellViewModel : ObservableObject
         cancel?.Invoke();
     }
 
-    // ---- Esc：分级退出。确认框 → 三级规则编辑 → 二级面板 → 抽屉 → 阅读页 ----
+    // ---- Esc：分级退出。确认框 → 字体导入/设置弹窗 → 三级规则编辑 → 二级面板 → 抽屉 → 阅读页 ----
 
     [RelayCommand]
     private void Escape()
     {
         if (IsConfirmVisible) { ConfirmCancel(); return; }
+        if (Settings.FontManager.HandleEscape()) return;
         if (IsDrawerOpen && IsSettingsTab && Settings.HandleEscape()) return;
         if (IsDrawerOpen && IsSettingsTab && !Settings.IsHomeOpen) { Settings.CloseSubPage(); return; }
         if (IsDrawerOpen) { CloseDrawer(); return; }

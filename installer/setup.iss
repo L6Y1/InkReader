@@ -25,6 +25,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 ; 界面
 WizardStyle=modern
+SetupIconFile=..\src\InkReader.App\Assets\app.ico
 ; 权限：为当前用户安装即可（数据库在 %LOCALAPPDATA%，无需管理员）
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
