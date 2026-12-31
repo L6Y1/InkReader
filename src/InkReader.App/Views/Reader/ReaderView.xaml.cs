@@ -149,7 +149,7 @@ public partial class ReaderView : UserControl
         Page.FontSize = settings.FontSize;
         Page.LineSpacing = settings.LineSpacing;
         Page.ParagraphIndentMode = settings.IndentMode;
-        Page.FontFamily = new FontFamily(settings.SelectedFont.Stack);
+        Page.FontFamily = settings.SelectedFont.PreviewFontFamily;
         Page.LetterSpacingEms = typo.LetterSpacing;
         Page.ParagraphGapEms = typo.ParaSpacing;
         Page.FontWeight = typo.FontWeight switch

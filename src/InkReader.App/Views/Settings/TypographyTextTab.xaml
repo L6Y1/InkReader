@@ -1,6 +1,7 @@
 <UserControl x:Class="InkReader.App.Views.Settings.TypographyTextTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:InkReader.App.ViewModels.Settings">
     <!-- 排版 · 正文页签（文字卡 + 段落卡） -->
     <UserControl.Resources>
         <ResourceDictionary Source="TypographyStyles.xaml"/>
@@ -18,7 +19,9 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="字号" Style="{StaticResource SliderLabel}"/>
                     <Slider Grid.Column="1" x:Name="TySizeSlider"
-                            Minimum="14" Maximum="26" TickFrequency="1" IsSnapToTickEnabled="True"
+                            Minimum="{x:Static vm:SettingsViewModel.MinFontSize}"
+                            Maximum="{x:Static vm:SettingsViewModel.MaxFontSize}"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
                             Value="{Binding FontSize, Mode=TwoWay}"/>
                     <TextBlock Grid.Column="2" x:Name="TySizeLabel" Style="{StaticResource SliderValue}"
                                Text="{Binding FontSizeText}"/>
@@ -42,7 +45,41 @@
                 </StackPanel>
 
                 <StackPanel Margin="4,0,4,8">
-                    <TextBlock Text="正文字体" Style="{StaticResource RowLabel}"/>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="正文字体" Style="{StaticResource RowLabel}"
+                                   Margin="0" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" x:Name="OpenFontManagerButton"
+                                Style="{StaticResource QuietButton}"
+                                Content="管理与导入…"
+                                AutomationProperties.Name="打开正文字体设置与导入窗口"
+                                Command="{Binding OpenFontManagerCommand}"/>
+                    </Grid>
+                    <Border x:Name="CustomActiveFontBadge" Margin="0,0,0,6" Padding="9,6"
+                            CornerRadius="8" Background="{DynamicResource Ink.AccentSoft}"
+                            BorderBrush="{DynamicResource Ink.Accent}" BorderThickness="1"
+                            Visibility="{Binding IsCustomActiveFont, Converter={StaticResource Bool2Vis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedFont.DisplayName}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Ink.Text}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding SelectedFont.SourceLabel, StringFormat={} · {0}}"
+                                           FontSize="11" Foreground="{DynamicResource Ink.Text2}"
+                                           Margin="2,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="永" FontSize="15" Margin="6,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Ink.Accent}"
+                                       FontFamily="{Binding SelectedFont.PreviewFontFamily}"/>
+                        </Grid>
+                    </Border>
                     <ItemsControl x:Name="FontListPanel" ItemsSource="{Binding Fonts}"
                                   SizeChanged="OnFontListSizeChanged">
                         <ItemsControl.ItemsPanel>
@@ -94,7 +131,7 @@
                                         </TextBlock>
                                         <TextBlock Grid.Column="1" Text="永" FontSize="15" Margin="6,0,0,0"
                                                    VerticalAlignment="Center"
-                                                   FontFamily="{Binding Stack}">
+                                                   FontFamily="{Binding PreviewFontFamily}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="Foreground" Value="{DynamicResource Ink.Text2}"/>

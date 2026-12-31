@@ -31,7 +31,7 @@ public partial class TypographyTextTab : UserControl
         int count = buttons.Count;
         if (count == 0) return;
 
-        double half = Math.Max(0, (width - FontGridGap) / 2);
+        double half = Math.Max(0, Math.Floor((width - FontGridGap) / 2) - 0.5);
         for (int i = 0; i < count; i++)
         {
             var button = buttons[i];

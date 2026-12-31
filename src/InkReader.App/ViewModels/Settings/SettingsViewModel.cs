@@ -50,8 +50,8 @@ public partial class TtsSettings : ObservableObject
 /// </summary>
 public partial class SettingsViewModel : ObservableObject
 {
-    public const double MinFontSize = 14;
-    public const double MaxFontSize = 26;
+    public const double MinFontSize = 10;
+    public const double MaxFontSize = 48;
 
     /// <summary>行距滑杆范围（0.1 步长，12–26 对应 1.2–2.6 倍；原型 v3.0 设置首页 · 常用）。</summary>
     public const double MinLineSpacing = 1.2;
@@ -89,6 +89,12 @@ public partial class SettingsViewModel : ObservableObject
             if (e.PropertyName is nameof(TocRuleEditorViewModel.IsOpen) or "")
                 OnPropertyChanged(nameof(IsTocEditorOpen));
         };        if (speech is not null) VoicePanel = new VoiceSettingsViewModel(speech, messenger);
+        FontManager = new FontManagerViewModel(
+            store,
+            messenger,
+            Fonts,
+            () => _selectedFont,
+            ApplySelectedFont);
         Themes = ReaderThemes.All.Select(t => new ThemeItemVm
         {
             Theme = t,
@@ -118,6 +124,12 @@ public partial class SettingsViewModel : ObservableObject
     public IReadOnlyList<ThemeItemVm> Themes { get; }
 
     public IReadOnlyList<FontOptionVm> Fonts { get; } = BodyFonts.All;
+
+    /// <summary>正文字体设置与本地导入弹窗视图模型。</summary>
+    public FontManagerViewModel FontManager { get; }
+
+    /// <summary>当前正文字体是否为非内置预设（已导入或系统字体）。</summary>
+    public bool IsCustomActiveFont => _selectedFont.Source != FontSourceKind.Preset;
 
     /// <summary>字号、行距、缩进或字体发生了变化，版心需要重新排版。</summary>
     public event EventHandler? TypesettingChanged;
@@ -155,7 +167,9 @@ public partial class SettingsViewModel : ObservableObject
 
             LoadIndentMode(values.IndentChars);
 
-            MarkSelectedFont(Fonts[BodyFonts.IndexOf(values.FontFamily)]);
+            FontManager.LoadCustomFonts(values.CustomFonts);
+            var resolvedFont = FontManager.FindFontBySettingName(values.FontFamily) ?? Fonts[0];
+            MarkSelectedFont(resolvedFont);
         }
         finally
         {
@@ -387,9 +401,14 @@ public partial class SettingsViewModel : ObservableObject
     // ---- 字体 ----
 
     [RelayCommand]
-    private void SelectFont(FontOptionVm? font)
+    private void OpenFontManager() => FontManager.Open();
+
+    [RelayCommand]
+    private void SelectFont(FontOptionVm? font) => ApplySelectedFont(font);
+
+    private void ApplySelectedFont(FontOptionVm? font)
     {
-        if (font is null || ReferenceEquals(font, SelectedFont)) return;
+        if (font is null || ReferenceEquals(font, SelectedFont) || font.Name == SelectedFont.Name) return;
         MarkSelectedFont(font);
         _store.SaveDetached(SettingsStore.KeyFontFamily, font.Name);
         RaiseTypesettingChanged();
@@ -408,7 +427,10 @@ public partial class SettingsViewModel : ObservableObject
     {
         _selectedFont = font;
         foreach (var f in Fonts)
-            f.IsSelected = ReferenceEquals(f, font);
+            f.IsSelected = ReferenceEquals(f, font) || f.Name == font.Name;
+        FontManager.SyncSelection(font);
+        OnPropertyChanged(nameof(SelectedFont));
+        OnPropertyChanged(nameof(IsCustomActiveFont));
     }
 
     // ---- 二级面板导航 ----
@@ -600,6 +622,7 @@ public partial class SettingsViewModel : ObservableObject
     private void RaiseTypesettingChanged()
     {
         OnPropertyChanged(nameof(SelectedFont));
+        OnPropertyChanged(nameof(IsCustomActiveFont));
         OnPropertyChanged(nameof(IndentMode));
         OnPropertyChanged(nameof(IndentModeHint));
         TypesettingChanged?.Invoke(this, EventArgs.Empty);

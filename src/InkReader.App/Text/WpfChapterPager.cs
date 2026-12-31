@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using InkReader.App.Services;
 using InkReader.App.ViewModels;
 using InkReader.Core.Replacement;
 using InkReader.Core.Paging;
@@ -14,7 +15,7 @@ public sealed class WpfChapterPager : IChapterPager
     private WpfChapterPager(PagerSpec spec)
     {
         _inner = new WpfTextPager(
-            new FontFamily(spec.FontStack),
+            BodyFontResolver.CreateFontFamily(spec.FontStack),
             spec.FontSize,
             spec.LineSpacing,
             spec.Width,

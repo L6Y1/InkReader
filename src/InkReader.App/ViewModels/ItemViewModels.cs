@@ -97,12 +97,45 @@ public partial class ThemeItemVm : ObservableObject
     private bool _isSelected;
 }
 
+/// <summary>正文字体来源分类。</summary>
+public enum FontSourceKind { Preset, Imported, System }
+
 /// <summary>正文字体选项：名称、渲染用的字体栈和界面上的显示名。</summary>
 public partial class FontOptionVm : ObservableObject
 {
     public required string Name { get; init; }
     public required string Stack { get; init; }
     public required string DisplayName { get; init; }
+
+    /// <summary>真实字体族名（系统/已导入字体用于去重与展示）。</summary>
+    public string FamilyName { get; init; } = string.Empty;
+
+    /// <summary>字体来源：内置推荐 / 已导入 / 本机系统。</summary>
+    public FontSourceKind Source { get; init; } = FontSourceKind.Preset;
+
+    /// <summary>已导入字体记录 ID（仅 <see cref="FontSourceKind.Imported"/> 有效）。</summary>
+    public string? ImportedId { get; init; }
+
+    /// <summary>已导入字体托管文件名。</summary>
+    public string? FileName { get; init; }
+
+    /// <summary>导入时的原始文件名。</summary>
+    public string? OriginalFileName { get; init; }
+
+    /// <summary>预构建的 WPF 字体对象，避免列表滚动时反复解析 URI。</summary>
+    public FontFamily? CachedFamily { get; init; }
+
+    /// <summary>界面绑定的预览字体对象。</summary>
+    public FontFamily PreviewFontFamily => CachedFamily ?? new FontFamily(Stack);
+
+    public bool IsImported => Source == FontSourceKind.Imported;
+
+    public string SourceLabel => Source switch
+    {
+        FontSourceKind.Imported => "已导入",
+        FontSourceKind.System => "系统",
+        _ => "推荐",
+    };
 
     /// <summary>是否为当前使用的字体。</summary>
     [ObservableProperty]

@@ -157,7 +157,7 @@ public partial class TypographyPanelView : UserControl
 
         double bodyFont = _vm.FontSize * 0.68;
         PvBody.Padding = new Thickness(ml, Math.Round(typo.BodyMt * PvScale), mr, Math.Round(typo.BodyMb * PvScale));
-        var family = new FontFamily(_vm.SelectedFont.Stack);
+        var family = _vm.SelectedFont.PreviewFontFamily;
         var weight = FontWeight.FromOpenTypeWeight(Math.Clamp(typo.FontWeight, 1, 999));
         double lineHeight = bodyFont * _vm.LineSpacing;
         string indent = _vm.IndentMode == ParagraphIndentMode.UniformTwoChars ? "　　" : string.Empty;

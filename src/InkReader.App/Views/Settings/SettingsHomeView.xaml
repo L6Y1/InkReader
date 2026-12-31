@@ -1,6 +1,7 @@
 <UserControl x:Class="InkReader.App.Views.Settings.SettingsHomeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:InkReader.App.ViewModels.Settings">
     <!-- 设置一级：阅读主题 / 常用字号 / 五个二级入口（排版 / 朗读 / 目录规则 / 替换净化 / 点击区） -->
     <StackPanel x:Name="SetHome">
         <StackPanel Margin="0,6,0,18">
@@ -80,7 +81,9 @@
                            Foreground="{DynamicResource Ink.Text2}"
                            VerticalAlignment="Center"/>
                 <Slider Grid.Row="0" Grid.Column="1" x:Name="FontSizeSlider"
-                        Minimum="14" Maximum="26" TickFrequency="1"
+                        Minimum="{x:Static vm:SettingsViewModel.MinFontSize}"
+                        Maximum="{x:Static vm:SettingsViewModel.MaxFontSize}"
+                        TickFrequency="1"
                         IsSnapToTickEnabled="True"
                         Value="{Binding FontSize, Mode=TwoWay}"/>
                 <TextBlock Grid.Row="0" Grid.Column="2" x:Name="FontSizeLabel"

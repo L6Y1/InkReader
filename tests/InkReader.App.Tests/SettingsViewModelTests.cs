@@ -50,8 +50,8 @@ public sealed class SettingsViewModelTests : IDisposable
     }
 
     [Theory]
-    [InlineData(99.0, 26.0)]
-    [InlineData(5.0, 14.0)]
+    [InlineData(99.0, 48.0)]
+    [InlineData(5.0, 10.0)]
     [InlineData(21.0, 21.0)]
     [InlineData(null, 19.0)]
     public void Load_ClampsFontSize(double? stored, double expected)

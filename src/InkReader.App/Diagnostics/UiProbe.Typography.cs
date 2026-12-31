@@ -537,6 +537,85 @@ internal sealed partial class UiProbe
         Snap(dir, "13c-typo-panel-paragraph.png");
         PanelSet.ScrollToTop();
 
+        // ⑩ 字号范围（10–48）+ 正文字体设置弹窗 + 字体导入弹窗（全在探针临时目录内完成，不碰正式字体目录）
+        bool rangeOk = Math.Abs(SettingsViewModel.MinFontSize - 10) < 0.01
+                       && Math.Abs(SettingsViewModel.MaxFontSize - 48) < 0.01
+                       && Math.Abs(Drawer.PanelSetHost.SetHome.FontSizeSlider.Minimum - 10) < 0.01
+                       && Math.Abs(Drawer.PanelSetHost.SetHome.FontSizeSlider.Maximum - 48) < 0.01
+                       && Math.Abs(SubTypo.TypoTextPane.TySizeSlider.Minimum - 10) < 0.01
+                       && Math.Abs(SubTypo.TypoTextPane.TySizeSlider.Maximum - 48) < 0.01;
+        Settings.FontSize = 48;
+        await Task.Delay(80);
+        bool maxApplied = Math.Abs(Page.FontSize - 48) < 0.01;
+        Settings.FontSize = 10;
+        await Task.Delay(80);
+        bool minApplied = Math.Abs(Page.FontSize - 10) < 0.01;
+        Settings.FontSize = 19;
+        await Task.Delay(120);
+        lines.Add($"⑩ 字号范围: 10–48绑定={rangeOk} 48生效={maxApplied} 10生效={minApplied} "
+                  + $"{(rangeOk && maxApplied && minApplied ? "OK" : "FAIL")}");
+
+        var fm = Settings.FontManager;
+        fm.Open();
+        await Task.Delay(220);
+        _window.UpdateLayout();
+        bool fmOpen = fm.IsOpen && _window.FontManagerDialog.Visibility == Visibility.Visible
+                      && fm.FilteredFonts.Count >= Settings.Fonts.Count;
+        Snap(dir, "13d-font-manager.png");
+
+        fm.OpenImport();
+        await Task.Delay(180);
+        _window.UpdateLayout();
+        string fakeTxt = Path.Combine(dir, "bad-font.txt");
+        File.WriteAllText(fakeTxt, "not a font");
+        string srcSysFont = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "georgia.ttf");
+        string tempTtf = Path.Combine(dir, "probe-sample.ttf");
+        bool hasSampleTtf = File.Exists(srcSysFont);
+        if (hasSampleTtf) File.Copy(srcSysFont, tempTtf, overwrite: true);
+        var queue = hasSampleTtf ? new[] { fakeTxt, tempTtf } : new[] { fakeTxt };
+        fm.AddFiles(queue);
+        await Task.Delay(150);
+        _window.UpdateLayout();
+        bool importQueueOk = fm.IsImportOpen
+                             && _window.FontImportDialog.Visibility == Visibility.Visible
+                             && fm.PendingItems.Any(p => p.IsInvalid)
+                             && (!hasSampleTtf || fm.PendingItems.Any(p => p.IsReady));
+        Snap(dir, "13e-font-import.png");
+
+        bool importApplyOk = true;
+        bool deleteFallbackOk = true;
+        if (hasSampleTtf)
+        {
+            await fm.ConfirmImportAsync();
+            await Task.Delay(250);
+            _window.UpdateLayout();
+            var imported = fm.ImportedOptions.FirstOrDefault();
+            importApplyOk = imported is not null
+                            && !fm.IsImportOpen
+                            && Settings.SelectedFont.Name == imported.Name
+                            && Settings.IsCustomActiveFont
+                            && SubTypo.TypoTextPane.CustomActiveFontBadge.Visibility == Visibility.Visible;
+            if (imported?.ImportedId is { } importedId)
+            {
+                await fm.DeleteImportedAsync(importedId);
+                await Task.Delay(200);
+                deleteFallbackOk = fm.ImportedOptions.Count == 0
+                                   && Settings.SelectedFont.Name == Settings.Fonts[0].Name
+                                   && !Settings.IsCustomActiveFont;
+            }
+        }
+        else
+        {
+            fm.CloseImport();
+        }
+
+        // Esc 先关导入（若仍开），再关字体设置弹窗
+        bool escClosedManager = fm.HandleEscape() && !fm.IsOpen
+                                && _window.FontManagerDialog.Visibility == Visibility.Collapsed;
+        lines.Add($"⑪ 字体弹窗与导入: 管理器={fmOpen} 导入队列={importQueueOk} "
+                  + $"导入生效={importApplyOk} 删除回退={deleteFallbackOk} Esc关闭={escClosedManager} "
+                  + $"{(fmOpen && importQueueOk && importApplyOk && deleteFallbackOk && escClosedManager ? "OK" : "FAIL")}");
+
         // 收尾：二级 → 一级 → 关抽屉；再兜一次默认，确保配置不被探针改写
         Settings.CloseSubPage();
         _shell.CloseDrawer();
