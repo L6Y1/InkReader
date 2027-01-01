@@ -712,23 +712,6 @@ internal sealed partial class UiProbe
         // ---- ⑯ 拖动单本加入书架与长按多选分离 ----
         {
             var dragFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            var pressDown = typeof(ShelfView).GetMethod("OnBookCardPressDown", dragFlags)!;
-            async Task LongPressAsync(Button card, int holdMs)
-            {
-                pressDown.Invoke(ShelfView, [card, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                {
-                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
-                    Source = card,
-                }]);
-                await Task.Delay(holdMs);
-                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                {
-                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
-                    Source = card,
-                });
-                card.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                await Task.Delay(80);
-            }
 
             Shelf.ClosePopupsCommand.Execute(null);
             await Shelf.SelectShelfAsync(null);
@@ -761,9 +744,11 @@ internal sealed partial class UiProbe
             bool secondDrop = (await _library.GetShelfIdsForBookAsync(bookB)).Contains(dropB.Id)
                               && !Shelf.IsBookBatchMode;
 
-            // 3. 长按 380ms（阈值 350ms）进入多选并默认勾选长按书
+            // 3. 方案 A：通过书卡左上角悬停勾选按钮进入多选并默认勾选该书（长按已改为打开详情页）
             var pressCard = Descendants<Button>(ShelfView.BookGrid).First();
-            await LongPressAsync(pressCard, 380);
+            var hoverSelect = FindDescendantByName<Button>(pressCard, "HoverSelectButton")!;
+            hoverSelect.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await Task.Delay(120);
             bool longBatch = Shelf.IsBookBatchMode && Shelf.BookBatchSelectedCount == 1
                              && Shelf.Books[0].IsBatchSelected;
             Shelf.ToggleBookBatchSelectionCommand.Execute(Shelf.Books[1]);
@@ -806,47 +791,26 @@ internal sealed partial class UiProbe
             Shelf.ExitBookBatchModeCommand.Execute(null);
             await Shelf.RefreshAsync();
             await Task.Delay(150);
+            // 精确调整窗口高度：让视口高度比内容高度多出约 16px（无滚动条），进入多选后底部留白 +48px 必触发滚动条出现
             double originalH = _window.Height;
-            // 调整窗口高度至刚好无垂直滚动条（略低于溢出阈值），使进多选（底部留白 +48）后刚好出现滚动条
-            for (int i = 0; i < 40
-                 && ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility == Visibility.Visible; i++)
-            {
-                _window.Height += 20;
-                await Task.Delay(40);
-                _window.UpdateLayout();
-            }
-            // 无边框窗口比原系统标题栏多出约 32px 可用高度；若此时余量过大，适当收矮至接近溢出边界
-            for (int i = 0; i < 40
-                 && _window.Height > _window.MinHeight + 20
-                 && ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility != Visibility.Visible
-                 && ShelfView.ShelfScrollViewer.ViewportHeight - ShelfView.ShelfScrollViewer.ExtentHeight > 32; i++)
-            {
-                _window.Height -= 20;
-                await Task.Delay(40);
-                _window.UpdateLayout();
-            }
-            _window.Height = Math.Max(_window.MinHeight, _window.Height - 20);
+            Shelf.CardWidth = 185;
             await Task.Delay(120);
+            _window.UpdateLayout();
+            double chromeOverhead = _window.ActualHeight - ShelfView.ShelfScrollViewer.ViewportHeight;
+            double targetH = Math.Max(_window.MinHeight,
+                Math.Ceiling(chromeOverhead + ShelfView.ShelfScrollViewer.ExtentHeight + 16));
+            _window.Height = targetH;
+            await Task.Delay(160);
             _window.UpdateLayout();
             var visBefore = ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility;
             double vwBefore = ShelfView.ShelfScrollViewer.ViewportWidth;
             double bodyWBefore = ShelfView.ShelfBody.ActualWidth;
             double gridWBefore = ShelfView.BookGrid.ActualWidth;
 
-            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            var pressDown = typeof(ShelfView).GetMethod("OnBookCardPressDown", flags)!;
             var card = Descendants<Button>(ShelfView.BookGrid).First();
-            pressDown.Invoke(ShelfView, [card, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-            {
-                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
-                Source = card,
-            }]);
-            await Task.Delay(380);
-            card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-            {
-                RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
-                Source = card,
-            });
+            // 方案 A：通过书卡左上角悬停勾选按钮进入多选，检查浮层滚动条出现不闪动
+            var hoverSelect = FindDescendantByName<Button>(card, "HoverSelectButton")!;
+            hoverSelect.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             await Task.Delay(120);
             var visAfter = ShelfView.ShelfScrollViewer.ComputedVerticalScrollBarVisibility;
             double vwAfter = ShelfView.ShelfScrollViewer.ViewportWidth;
@@ -856,10 +820,12 @@ internal sealed partial class UiProbe
             bool stable = Math.Abs(vwAfter - vwBefore) < 0.5
                           && Math.Abs(bodyWAfter - bodyWBefore) < 0.5
                           && Math.Abs(gridWAfter - gridWBefore) < 0.5;
-            Add("⑰ 长按触发滚动条出现不闪动", scrollbarAppeared && stable,
+            Add("⑰ 进入多选触发滚动条出现不闪动", scrollbarAppeared && stable,
                 $"滚动条={visBefore}→{visAfter} 宽度={vwBefore:F0}→{vwAfter:F0}/"
                 + $"{bodyWBefore:F0}→{bodyWAfter:F0}/{gridWBefore:F0}→{gridWAfter:F0} 窗高={_window.Height:F0}");
             Shelf.ExitBookBatchModeCommand.Execute(null);
+            Shelf.CardWidth = ShelfViewModel.DefaultCardWidth;
+            if (Shelf.PendingCardWidthSave is { } resetSave) await resetSave;
             _window.Height = originalH;
             await Task.Delay(150);
         }
@@ -869,25 +835,11 @@ internal sealed partial class UiProbe
             // 走真实按钮入口（ButtonAutomationPeer.Invoke 会执行 Command），而不是只转发 ClickEvent
             static void Invoke(Button button)
                 => ((System.Windows.Automation.Provider.IInvokeProvider)new ButtonAutomationPeer(button)).Invoke();
-            // 长按手势：把 MouseButtonEventArgs 投递到 ShelfView 的真实长按处理器，保持 520ms 按住时长
-            var pressFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            var pressDownMethod = typeof(ShelfView).GetMethod("OnBookCardPressDown", pressFlags)!;
-            async Task PressCardAsync(Button card)
+            // 方案 A：通过书卡左上角悬停勾选按钮进入多选（长按改为打开详情页）
+            async Task SelectCardForBatchAsync(Button card)
             {
-                var down = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                {
-                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
-                    Source = card,
-                };
-                pressDownMethod.Invoke(ShelfView, [card, down]);
-                await Task.Delay(520);
-                card.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                {
-                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
-                    Source = card,
-                });
-                // 真实 Button 在长按松手时仍会发一次 Click，必须被抑制而不能反选默认勾选的书
-                card.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var hoverSelect = FindDescendantByName<Button>(card, "HoverSelectButton")!;
+                hoverSelect.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 await Task.Delay(120);
             }
             Shelf.ClosePopupsCommand.Execute(null);
@@ -910,7 +862,7 @@ internal sealed partial class UiProbe
             double bodyWBefore = ShelfView.ShelfBody.ActualWidth;
             double gridWBefore = ShelfView.BookGrid.ActualWidth;
             var firstCard = Descendants<Button>(ShelfView.BookGrid).First();
-            await PressCardAsync(firstCard);
+            await SelectCardForBatchAsync(firstCard);
             double vwAfter = ShelfView.ShelfScrollViewer.ViewportWidth;
             double bodyWAfter = ShelfView.ShelfBody.ActualWidth;
             double gridWAfter = ShelfView.BookGrid.ActualWidth;
@@ -985,7 +937,7 @@ internal sealed partial class UiProbe
             await Task.Delay(150);
             _window.UpdateLayout();
             var flipCard = Descendants<Button>(ShelfView.BookGrid).First();
-            await PressCardAsync(flipCard);
+            await SelectCardForBatchAsync(flipCard);
             Invoke(ShelfView.BookBatchCopy);
             await WaitUntilAsync(() => Shelf.IsCopyTargetOpen && ShelfView.CopyTargetPopup.IsOpen, 2000);
             await Task.Delay(120);
@@ -1016,7 +968,7 @@ internal sealed partial class UiProbe
             await Task.Delay(200);
             _window.UpdateLayout();
             var hostCard = Descendants<Button>(ShelfView.BookGrid).First();
-            await PressCardAsync(hostCard);
+            await SelectCardForBatchAsync(hostCard);
             Shelf.ToggleSelectAllVisibleBooksCommand.Execute(null);
             bool removeReady = Shelf.IsBookBatchMode && Shelf.BookBatchSelectedCount == 2
                                && Shelf.BookBatchRemoveText == "移出「归属宿主」"
@@ -1032,7 +984,7 @@ internal sealed partial class UiProbe
             await Task.Delay(200);
             _window.UpdateLayout();
             var deleteCard = Descendants<Button>(ShelfView.BookGrid).First();
-            await PressCardAsync(deleteCard);
+            await SelectCardForBatchAsync(deleteCard);
             Shelf.ToggleBookBatchSelectionCommand.Execute(Shelf.Books[1]);
             Invoke(ShelfView.BookBatchDelete);
             await WaitUntilAsync(() => _shell.IsConfirmVisible, 2000);
@@ -1122,6 +1074,220 @@ internal sealed partial class UiProbe
                 await Shelf.RefreshAsync();
                 try { if (Directory.Exists(probeImportDir)) Directory.Delete(probeImportDir, recursive: true); } catch { }
             }
+        }
+
+        // ---- ⑲ 书卡自定义大小（弹层 / 快捷档 / 每书架独立持久化） ----
+        {
+            var sizeShelf = await _library.CreateShelfAsync("尺寸测试架");
+            try
+            {
+                await Shelf.RefreshAsync();
+                bool defaultOk = Math.Abs(Shelf.CardWidth - 150) < 0.5;
+                Shelf.ToggleCardSizePopupCommand.Execute(null);
+                await Task.Delay(120);
+                bool popupOpened = Shelf.IsCardSizePopupOpen && ShelfView.CardSizePopup.IsOpen;
+                SnapPopup(dir, "25s-shelf-card-size-popup.png", ShelfView.CardSizePopup);
+
+                Shelf.SetCardSizePresetCommand.Execute(ShelfViewModel.SmallCardWidth);
+                if (Shelf.PendingCardWidthSave is { } s1) await s1;
+                bool smallOk = Math.Abs(Shelf.CardWidth - 120) < 0.5 && Shelf.IsCardSizeSmall;
+
+                Shelf.SetCardSizePresetCommand.Execute(ShelfViewModel.LargeCardWidth);
+                if (Shelf.PendingCardWidthSave is { } s2) await s2;
+                bool largeOk = Math.Abs(Shelf.CardWidth - 195) < 0.5 && Shelf.IsCardSizeLarge;
+                Shelf.ClosePopupsCommand.Execute(null);
+
+                await Shelf.SelectShelfAsync(sizeShelf.Id);
+                bool customShelfDefaultOk = Math.Abs(Shelf.CardWidth - 150) < 0.5;
+                Shelf.CardWidth = 180;
+                if (Shelf.PendingCardWidthSave is { } s3) await s3;
+
+                await Shelf.SelectShelfAsync(null);
+                bool allRestoredOk = Math.Abs(Shelf.CardWidth - 195) < 0.5;
+
+                await Shelf.SelectShelfAsync(sizeShelf.Id);
+                bool customRestoredOk = Math.Abs(Shelf.CardWidth - 180) < 0.5;
+
+                Add("⑲ 书卡自定义大小弹层与每书架独立持久化",
+                    defaultOk && popupOpened && smallOk && largeOk
+                    && customShelfDefaultOk && allRestoredOk && customRestoredOk,
+                    $"默认={defaultOk} 弹层={popupOpened} 小={smallOk} 大={largeOk} "
+                    + $"新架默认={customShelfDefaultOk} 切回全部={allRestoredOk} 切回新架={customRestoredOk}");
+            }
+            finally
+            {
+                Shelf.ClosePopupsCommand.Execute(null);
+                await _library.DeleteShelfAsync(sizeShelf.Id);
+                await Shelf.SelectShelfAsync(null);
+                Shelf.CardWidth = ShelfViewModel.DefaultCardWidth;
+                if (Shelf.PendingCardWidthSave is { } sf) await sf;
+                await Shelf.RefreshAsync();
+            }
+        }
+
+        // ---- ⑳ 书籍详情页全流程（长按进详情 / 真实目录 / 元数据持久化 / 大图与 Esc / 跳章） ----
+        {
+            await Shelf.SelectShelfAsync(null);
+            await Shelf.RefreshAsync();
+            await Task.Delay(150);
+            _window.UpdateLayout();
+
+            var detailFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var detailPressDown = typeof(ShelfView).GetMethod("OnBookCardPressDown", detailFlags)!;
+            var firstCard = Descendants<Button>(ShelfView.BookGrid).First();
+            detailPressDown.Invoke(ShelfView, [firstCard, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                Source = firstCard,
+            }]);
+            await Task.Delay(450);
+            firstCard.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+                Source = firstCard,
+            });
+            firstCard.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await Task.Delay(150);
+
+            bool detailOpened = _shell.IsDetailOpen && !Shelf.IsBookBatchMode && !Reader.IsBookOpen;
+            if (_shell.BookDetail.PendingTocLoad is { } tocTask) await tocTask;
+            await Task.Delay(150);
+            bool tocLoaded = _shell.BookDetail.TocItems.Count > 0 && !_shell.BookDetail.IsTocLoading;
+
+            // 回归断言：长按进入详情页后若松开鼠标恰好落在目录行上（无前置 MouseDown），不得误触发跳章
+            _window.UpdateLayout();
+            var firstChapterItem = _shell.BookDetail.TocItems.OfType<ChapterItemVm>().FirstOrDefault();
+            bool orphanUpIgnored = false;
+            if (firstChapterItem is not null
+                && _window.BookDetailView.DetailChapterList.ItemContainerGenerator.ContainerFromItem(firstChapterItem) is ListBoxItem firstRow)
+            {
+                firstRow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+                    Source = firstRow,
+                });
+                await Task.Delay(120);
+                orphanUpIgnored = _shell.IsDetailOpen && !Reader.IsBookOpen;
+            }
+
+            // 回归断言：作者行/简介卡各一枚「修改」按钮（位于右端 / 右下角）；默认只读不可点选直接输入，
+            // 点按钮进入编辑并聚焦（光标至文末），点页面其他位置退出编辑并自动保存
+            _window.UpdateLayout();
+            var detailView = _window.BookDetailView;
+            var authorBox = detailView.AuthorTextBox;
+            var authorEditButton = detailView.AuthorEditButton;
+            var descBox = detailView.DescriptionTextBox;
+            var descEditButton = detailView.DescriptionEditButton;
+            bool viewReadonly = authorBox.IsReadOnly && !authorBox.IsHitTestVisible && !authorBox.Focusable
+                                && descBox.IsReadOnly && !descBox.IsHitTestVisible && !descBox.Focusable;
+            Point authorBtnPos = authorEditButton.TranslatePoint(new Point(0, 0), detailView);
+            Point authorBoxPos = authorBox.TranslatePoint(new Point(0, 0), detailView);
+            Point descBtnPos = descEditButton.TranslatePoint(new Point(0, 0), detailView);
+            Point descBoxPos = descBox.TranslatePoint(new Point(0, 0), detailView);
+            bool authorBtnOnRight = authorEditButton.Visibility == Visibility.Visible
+                                    && authorBtnPos.X >= authorBoxPos.X + authorBox.ActualWidth;
+            double descRightDelta = Math.Abs((descBtnPos.X + descEditButton.ActualWidth)
+                                             - (descBoxPos.X + descBox.ActualWidth));
+            bool descBtnBottomRight = descEditButton.Visibility == Visibility.Visible
+                                      && descBtnPos.Y >= descBoxPos.Y + descBox.ActualHeight
+                                      && descRightDelta <= 4;
+
+            static void ClickAway(FrameworkElement target) =>
+                target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseDownEvent,
+                    Source = target,
+                });
+
+            _shell.BookDetail.Author = "待存作者";
+            _shell.BookDetail.Description = "待存简介文本";
+            await Task.Delay(60);
+            _window.UpdateLayout();
+
+            // 作者：点「修改」进入编辑并聚焦，输入后点标题（页面其他位置）→ 退出编辑并自动保存
+            authorEditButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            bool authorEditing = !authorBox.IsReadOnly && authorBox.IsHitTestVisible
+                                 && authorBox.Text.Length > 0 && authorBox.CaretIndex == authorBox.Text.Length;
+            authorBox.Text = "按钮编辑作者";
+            ClickAway(detailView.DetailTitle);
+            if (_shell.BookDetail.PendingMetadataSave is { } authorSave) await authorSave;
+            await Task.Delay(80);
+            bool authorExited = authorBox.IsReadOnly && !authorBox.IsHitTestVisible && !authorBox.Focusable
+                                && _shell.BookDetail.Author == "按钮编辑作者"
+                                && _shell.BookDetail.Book?.Author == "按钮编辑作者";
+            string authorDiag = $"只读回退={authorBox.IsReadOnly}/{authorBox.IsHitTestVisible}/{authorBox.Focusable} "
+                                + $"vm作者=「{_shell.BookDetail.Author}」书作者=「{_shell.BookDetail.Book?.Author}」";
+
+            // 简介：点「修改」进入编辑并聚焦，点页面其他位置 → 退出编辑
+            descEditButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            bool descEditing = !descBox.IsReadOnly && descBox.IsHitTestVisible
+                               && descBox.Text.Length > 0 && descBox.CaretIndex == descBox.Text.Length;
+            ClickAway(detailView.DetailTitle);
+            await Task.Delay(80);
+            bool descExited = descBox.IsReadOnly && !descBox.IsHitTestVisible && !descBox.Focusable;
+
+            Add("⑳a 详情页作者/简介「修改」按钮位置、只读与点击别处退出编辑",
+                viewReadonly && authorBtnOnRight && descBtnBottomRight
+                && authorEditing && authorExited && descEditing && descExited,
+                $"默认只读={viewReadonly} 作者按钮在右={authorBtnOnRight}(差={authorBtnPos.X - (authorBoxPos.X + authorBox.ActualWidth):F0}) "
+                + $"简介按钮右下={descBtnBottomRight}(下移={descBtnPos.Y - (descBoxPos.Y + descBox.ActualHeight):F0},右差={descRightDelta:F1}) "
+                + $"作者编辑={authorEditing} 作者点别处退出并保存={authorExited}({authorDiag}) 简介编辑={descEditing} 简介点别处退出={descExited}");
+
+            _shell.BookDetail.Author = "墨阅测试作者";
+            _shell.BookDetail.Description = "这是一段用于验证持久化的书籍简介。";
+            await _shell.BookDetail.FlushPendingMetadataAsync();
+
+            SetThemeForProbe("纸白");
+            await Task.Delay(120);
+            Snap(dir, "25t-book-detail-paper.png");
+            SetThemeForProbe("夜间");
+            await Task.Delay(120);
+            Snap(dir, "25u-book-detail-night.png");
+            SetThemeForProbe("纸白");
+
+            // 大图预览与 Esc 逐级退出
+            _shell.BookDetail.OpenCoverPreviewCommand.Execute(null);
+            await Task.Delay(100);
+            bool previewOpened = _shell.BookDetail.IsCoverPreviewOpen;
+            _shell.EscapeCommand.Execute(null);
+            await Task.Delay(80);
+            bool escClosedPreview = !_shell.BookDetail.IsCoverPreviewOpen && _shell.IsDetailOpen;
+            _shell.EscapeCommand.Execute(null);
+            await Task.Delay(100);
+            bool escClosedDetail = !_shell.IsDetailOpen && !_shell.IsReaderOpen;
+
+            // 重新进入验证作者/简介已持久化，然后点击第 2 章直跳阅读页
+            var targetVm = Shelf.Books[0];
+            Shelf.OpenBookDetailCommand.Execute(targetVm);
+            await WaitUntilAsync(() => _shell.IsDetailOpen, 2000);
+            if (_shell.BookDetail.PendingTocLoad is { } tocTask2) await tocTask2;
+            bool metadataPersisted = _shell.BookDetail.Author == "墨阅测试作者"
+                                     && _shell.BookDetail.Description == "这是一段用于验证持久化的书籍简介。";
+
+            var secondChapter = _shell.BookDetail.TocItems.OfType<ChapterItemVm>().Skip(1).FirstOrDefault();
+            bool jumpedToChapter = false;
+            if (secondChapter is not null)
+            {
+                _shell.BookDetail.OpenChapterCommand.Execute(secondChapter);
+                await WaitUntilAsync(() => _shell.IsReaderOpen && Reader.CurrentPage is not null, 4000);
+                await Task.Delay(250);
+                jumpedToChapter = _shell.IsReaderOpen
+                                  && Reader.CurrentPage?.ChapterIndex == secondChapter.Index
+                                  && Reader.CurrentPage?.PageIndex == 0;
+                await _shell.CloseReaderCommand.ExecuteAsync(null);
+            }
+
+            // 还原元数据
+            await _library.UpdateBookMetadataAsync(targetVm.Book.Id, null, null);
+            await Shelf.RefreshAsync();
+
+            Add("⑳ 书籍详情页长按进入、目录、元数据与跳章",
+                detailOpened && tocLoaded && orphanUpIgnored && previewOpened && escClosedPreview
+                && escClosedDetail && metadataPersisted && jumpedToChapter,
+                $"长按打开={detailOpened} 目录={tocLoaded}({_shell.BookDetail.TocItems.Count}) "
+                + $"孤立松手忽略={orphanUpIgnored} "
+                + $"大图={previewOpened} Esc退大图={escClosedPreview} Esc退详情={escClosedDetail} "
+                + $"元数据保留={metadataPersisted} 跳章={jumpedToChapter}");
         }
 
         File.WriteAllLines(Path.Combine(dir, "diag-shelf.txt"), lines);

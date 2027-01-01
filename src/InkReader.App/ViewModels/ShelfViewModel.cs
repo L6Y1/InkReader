@@ -21,6 +21,8 @@ public sealed class ContinueCardVm
     public required string PercentText { get; init; }
     public double Percent { get; init; }
     public required Brush CoverBrush { get; init; }
+    public ImageSource? CoverImage { get; init; }
+    public bool HasCustomCover => CoverImage is not null;
     public required BookRecord Book { get; init; }
 }
 
@@ -77,8 +79,52 @@ public partial class ShelfViewModel : ObservableObject
 
     public ObservableCollection<ShelfSortOptionVm> SortFieldOptions { get; } = [];
 
+    /// <summary>书卡自定义大小范围与快捷档位。</summary>
+    public const double MinCardWidth = 110;
+    public const double MaxCardWidth = 240;
+    public const double DefaultCardWidth = 150;
+    public const double CardWidthStep = 10;
+    public const double SmallCardWidth = 120;
+    public const double MediumCardWidth = 150;
+    public const double LargeCardWidth = 195;
+
+    private readonly Dictionary<string, double> _shelfCardWidths = [];
+    private bool _suppressCardWidthSave;
+
+    /// <summary>待执行的卡宽保存任务（供测试等待）。</summary>
+    public Task? PendingCardWidthSave { get; private set; }
+
+    /// <summary>当前书架的书卡宽度（110–240px，每个书架独立记忆）。</summary>
+    [ObservableProperty]
+    private double _cardWidth = DefaultCardWidth;
+
+    public string CardSizeButtonText => $"{(int)Math.Round(CardWidth)} px";
+    public string CardSizeValueText => $"{(int)Math.Round(CardWidth)} px";
+    public bool IsCardSizeSmall => Math.Abs(CardWidth - SmallCardWidth) < 1;
+    public bool IsCardSizeMedium => Math.Abs(CardWidth - MediumCardWidth) < 1;
+    public bool IsCardSizeLarge => Math.Abs(CardWidth - LargeCardWidth) < 1;
+
+    partial void OnCardWidthChanged(double value)
+    {
+        double clamped = Math.Clamp(Math.Round(value), MinCardWidth, MaxCardWidth);
+        if (Math.Abs(clamped - value) > 0.01)
+        {
+            CardWidth = clamped;
+            return;
+        }
+        _shelfCardWidths[SortKey(CurrentShelfId)] = clamped;
+        OnPropertyChanged(nameof(CardSizeButtonText));
+        OnPropertyChanged(nameof(CardSizeValueText));
+        OnPropertyChanged(nameof(IsCardSizeSmall));
+        OnPropertyChanged(nameof(IsCardSizeMedium));
+        OnPropertyChanged(nameof(IsCardSizeLarge));
+        if (!_suppressCardWidthSave)
+            PendingCardWidthSave = SaveCardWidthsAsync();
+    }
+
     /// <summary>弹层与菜单互斥，同一时刻最多打开一个。</summary>
     [ObservableProperty] private bool _isSortPopupOpen;
+    [ObservableProperty] private bool _isCardSizePopupOpen;
     [ObservableProperty] private bool _isShelfMenuOpen;
     [ObservableProperty] private bool _isBookMenuOpen;
     [ObservableProperty] private bool _isBookSubmenuOpen;
@@ -95,7 +141,7 @@ public partial class ShelfViewModel : ObservableObject
     /// <summary>批量删除确认后的待执行任务（供单元测试等待）。</summary>
     public Task? PendingBatchDeletion { get; set; }
 
-    public bool IsAnyPopupOpen => IsSortPopupOpen || IsShelfMenuOpen || IsBookMenuOpen
+    public bool IsAnyPopupOpen => IsSortPopupOpen || IsCardSizePopupOpen || IsShelfMenuOpen || IsBookMenuOpen
                                   || IsBookSubmenuOpen || IsMoreShelvesOpen || IsCopyTargetOpen;
 
     /// <summary>「更多」弹层数据源：全部自定义书架，按书名包含过滤。</summary>
@@ -151,6 +197,7 @@ public partial class ShelfViewModel : ObservableObject
     partial void OnContinueChanged(ContinueCardVm? value) => OnPropertyChanged(nameof(HasContinue));
 
     partial void OnIsSortPopupOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
+    partial void OnIsCardSizePopupOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsShelfMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsBookMenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
     partial void OnIsBookSubmenuOpenChanged(bool value) => OnPropertyChanged(nameof(IsAnyPopupOpen));
@@ -181,8 +228,10 @@ public partial class ShelfViewModel : ObservableObject
             _initialized = true;
             await LoadShelvesAsync();
             await LoadSortsAsync();
+            await LoadCardWidthsAsync();
             CurrentShelfId = null;
             ApplyCurrentSort();
+            ApplyCurrentCardWidth();
         }
         else
         {
@@ -190,6 +239,7 @@ public partial class ShelfViewModel : ObservableObject
             if (CurrentShelfId is { } id && ShelfTabs.All(t => t.Id != id))
                 await SelectShelfCoreAsync(null, closePopups: false);
             ApplyCurrentSort();
+            ApplyCurrentCardWidth();
         }
 
         _entries = await _library.GetShelfEntriesAsync(CurrentShelfId);
@@ -256,6 +306,7 @@ public partial class ShelfViewModel : ObservableObject
             PercentText = $"{progress.Percent:0}%",
             Percent = percent,
             CoverBrush = CoverBrushFor(recent.Book.Id),
+            CoverImage = BookCoverHelper.LoadCoverImage(recent.Book.CoverPath),
             Book = recent.Book,
         };
     }
@@ -279,6 +330,41 @@ public partial class ShelfViewModel : ObservableObject
     {
         if (vm is not null)
             _messenger.Send(new Messages.OpenBook(vm.Book.FilePath));
+    }
+
+    [RelayCommand]
+    private void OpenBookDetail(ShelfItemVm? vm)
+    {
+        if (vm is null) return;
+        ClosePopups();
+        _messenger.Send(new Messages.OpenBookDetail(vm.Book));
+    }
+
+    [RelayCommand]
+    private void EnterBookBatchFromMenu(ShelfItemVm? vm)
+    {
+        if (vm is null) return;
+        ClosePopups();
+        EnterBookBatchModeCommand.Execute(vm);
+    }
+
+    [RelayCommand]
+    private void ToggleCardSizePopup()
+    {
+        if (IsAnyPopupOpen && !IsCardSizePopupOpen) ClosePopups();
+        IsCardSizePopupOpen = !IsCardSizePopupOpen;
+    }
+
+    [RelayCommand]
+    private void SetCardSizePreset(double width)
+    {
+        CardWidth = width;
+    }
+
+    [RelayCommand]
+    private void AdjustCardWidth(int delta)
+    {
+        CardWidth = Math.Clamp(CardWidth + delta, MinCardWidth, MaxCardWidth);
     }
 
     [RelayCommand]
@@ -325,6 +411,7 @@ public partial class ShelfViewModel : ObservableObject
             VerticalTitle = DisplayTitle(b.Title),
             CoverSubtitle = WordCountShort(b.TotalChars),
             CoverBrush = CoverBrushFor(b.Id),
+            CoverImage = BookCoverHelper.LoadCoverImage(b.CoverPath),
             Percent = Math.Clamp(pct, 0, 100),
             Book = b,
         };

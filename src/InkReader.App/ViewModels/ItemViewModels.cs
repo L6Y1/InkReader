@@ -55,6 +55,8 @@ public sealed partial class ShelfItemVm : ObservableObject
     public required string VerticalTitle { get; init; }
     public required string CoverSubtitle { get; init; }
     public required Brush CoverBrush { get; init; }
+    public ImageSource? CoverImage { get; init; }
+    public bool HasCustomCover => CoverImage is not null;
     public double Percent { get; init; }
     public required Data.Models.BookRecord Book { get; init; }
 

@@ -221,6 +221,7 @@ internal sealed partial class UiProbe(MainWindow window, ShellViewModel shell, L
         SettingsStore.KeyDoubaoVoiceNarrator, SettingsStore.KeyDoubaoVoiceMale, SettingsStore.KeyDoubaoVoiceFemale,
         SettingsStore.KeyTocGlobal,
         SettingsStore.KeyShelfSorts,
+        SettingsStore.KeyShelfCardWidths,
         SettingsStore.KeyReplacementMaster, SettingsStore.KeyReplacementGlobal,
         SettingsStore.LegacyKeyCleanupMaster, SettingsStore.LegacyKeyCleanupGlobal,
     ];
@@ -290,9 +291,13 @@ internal sealed partial class UiProbe(MainWindow window, ShellViewModel shell, L
 
         Reader.Search.Keyword = string.Empty;
         Reader.HideJumpBackCommand.Execute(null);
+        _shell.BookDetail.CloseCoverPreviewCommand.Execute(null);
+        if (_shell.IsDetailOpen)
+            _shell.BookDetail.BackCommand.Execute(null);
         Shelf.CancelShelfNameDialogCommand.Execute(null);
         Shelf.ClosePopupsCommand.Execute(null);
         Shelf.Filter = string.Empty;
+        Shelf.CardWidth = ShelfViewModel.DefaultCardWidth;
         await Shelf.SelectShelfAsync(null);
         foreach (var s in await _library.ListShelvesAsync())
             await _library.DeleteShelfAsync(s.Id);

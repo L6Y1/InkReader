@@ -11,8 +11,11 @@ public sealed class AppDatabase : IAsyncDisposable, IDisposable
     private readonly SqliteConnection _connection;
     private readonly SemaphoreSlim _mutex = new(1, 1);
 
+    public string DatabasePath { get; }
+
     public AppDatabase(string dbPath)
     {
+        DatabasePath = Path.GetFullPath(dbPath);
         var builder = new SqliteConnectionStringBuilder
         {
             DataSource = dbPath,
@@ -68,7 +71,10 @@ public sealed class AppDatabase : IAsyncDisposable, IDisposable
                 total_chars   INTEGER,
                 encoding_name TEXT,
                 added_at      INTEGER,
-                last_read_at  INTEGER
+                last_read_at  INTEGER,
+                author        TEXT,
+                description   TEXT,
+                cover_path    TEXT
             );
 
             CREATE TABLE IF NOT EXISTS reading_progress (
@@ -119,6 +125,27 @@ public sealed class AppDatabase : IAsyncDisposable, IDisposable
             CREATE INDEX IF NOT EXISTS idx_shelf_book_book ON shelf_book(book_id);
             """;
         cmd.ExecuteNonQuery();
+        EnsureBookMetadataColumns();
+    }
+
+    private void EnsureBookMetadataColumns()
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var info = _connection.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(book);";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+                existing.Add(reader.GetString(1));
+        }
+
+        foreach (string col in new[] { "author", "description", "cover_path" })
+        {
+            if (existing.Contains(col)) continue;
+            using var alter = _connection.CreateCommand();
+            alter.CommandText = $"ALTER TABLE book ADD COLUMN {col} TEXT;";
+            alter.ExecuteNonQuery();
+        }
     }
 
     public void Dispose() => _connection.Dispose();

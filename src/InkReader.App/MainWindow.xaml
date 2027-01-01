@@ -4,6 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:services="clr-namespace:InkReader.App.Services"
         xmlns:views="clr-namespace:InkReader.App.Views"
+        xmlns:detail="clr-namespace:InkReader.App.Views.BookDetail"
         xmlns:settings="clr-namespace:InkReader.App.Views.Settings"
         Width="1180" Height="760" MinWidth="760" MinHeight="520"
         WindowStartupLocation="CenterScreen" AllowDrop="True"
@@ -36,20 +37,14 @@
     <Grid x:Name="RootGrid" Background="{DynamicResource Ink.Bg}">
 
         <!-- ══════════════════════════ 书架 ══════════════════════════
-             注意：下面两个视图的 DataContext 被换成了子视图模型，页面的显隐必须从窗口的
+             注意：下面各视图的 DataContext 被换成了子视图模型，页面的显隐必须从窗口的
              DataContext（ShellViewModel）取，不能用默认的 DataContext 绑定。 -->
-        <views:ShelfView x:Name="ShelfView" DataContext="{Binding Shelf}">
-            <views:ShelfView.Style>
-                <Style TargetType="views:ShelfView">
-                    <Setter Property="Visibility" Value="Visible"/>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding DataContext.IsReaderOpen, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </views:ShelfView.Style>
-        </views:ShelfView>
+        <views:ShelfView x:Name="ShelfView" DataContext="{Binding Shelf}"
+                         Visibility="{Binding DataContext.IsShelfVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Bool2Vis}}"/>
+
+        <!-- ══════════════════════════ 书籍详情 ══════════════════════════ -->
+        <detail:BookDetailView x:Name="BookDetailView" DataContext="{Binding BookDetail}"
+                               Visibility="{Binding DataContext.IsDetailOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Bool2Vis}}"/>
 
         <!-- ══════════════════════════ 阅读器 ══════════════════════════ -->
         <views:ReaderView x:Name="ReaderView" DataContext="{Binding Reader}"
