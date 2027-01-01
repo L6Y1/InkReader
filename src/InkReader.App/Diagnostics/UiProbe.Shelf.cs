@@ -1170,6 +1170,69 @@ internal sealed partial class UiProbe
                 orphanUpIgnored = _shell.IsDetailOpen && !Reader.IsBookOpen;
             }
 
+            // 回归断言：作者行/简介卡各一枚「修改」按钮（位于右端 / 右下角）；默认只读不可点选直接输入，
+            // 点按钮进入编辑并聚焦（光标至文末），点页面其他位置退出编辑并自动保存
+            _window.UpdateLayout();
+            var detailView = _window.BookDetailView;
+            var authorBox = detailView.AuthorTextBox;
+            var authorEditButton = detailView.AuthorEditButton;
+            var descBox = detailView.DescriptionTextBox;
+            var descEditButton = detailView.DescriptionEditButton;
+            bool viewReadonly = authorBox.IsReadOnly && !authorBox.IsHitTestVisible && !authorBox.Focusable
+                                && descBox.IsReadOnly && !descBox.IsHitTestVisible && !descBox.Focusable;
+            Point authorBtnPos = authorEditButton.TranslatePoint(new Point(0, 0), detailView);
+            Point authorBoxPos = authorBox.TranslatePoint(new Point(0, 0), detailView);
+            Point descBtnPos = descEditButton.TranslatePoint(new Point(0, 0), detailView);
+            Point descBoxPos = descBox.TranslatePoint(new Point(0, 0), detailView);
+            bool authorBtnOnRight = authorEditButton.Visibility == Visibility.Visible
+                                    && authorBtnPos.X >= authorBoxPos.X + authorBox.ActualWidth;
+            double descRightDelta = Math.Abs((descBtnPos.X + descEditButton.ActualWidth)
+                                             - (descBoxPos.X + descBox.ActualWidth));
+            bool descBtnBottomRight = descEditButton.Visibility == Visibility.Visible
+                                      && descBtnPos.Y >= descBoxPos.Y + descBox.ActualHeight
+                                      && descRightDelta <= 4;
+
+            static void ClickAway(FrameworkElement target) =>
+                target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseDownEvent,
+                    Source = target,
+                });
+
+            _shell.BookDetail.Author = "待存作者";
+            _shell.BookDetail.Description = "待存简介文本";
+            await Task.Delay(60);
+            _window.UpdateLayout();
+
+            // 作者：点「修改」进入编辑并聚焦，输入后点标题（页面其他位置）→ 退出编辑并自动保存
+            authorEditButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            bool authorEditing = !authorBox.IsReadOnly && authorBox.IsHitTestVisible
+                                 && authorBox.Text.Length > 0 && authorBox.CaretIndex == authorBox.Text.Length;
+            authorBox.Text = "按钮编辑作者";
+            ClickAway(detailView.DetailTitle);
+            if (_shell.BookDetail.PendingMetadataSave is { } authorSave) await authorSave;
+            await Task.Delay(80);
+            bool authorExited = authorBox.IsReadOnly && !authorBox.IsHitTestVisible && !authorBox.Focusable
+                                && _shell.BookDetail.Author == "按钮编辑作者"
+                                && _shell.BookDetail.Book?.Author == "按钮编辑作者";
+            string authorDiag = $"只读回退={authorBox.IsReadOnly}/{authorBox.IsHitTestVisible}/{authorBox.Focusable} "
+                                + $"vm作者=「{_shell.BookDetail.Author}」书作者=「{_shell.BookDetail.Book?.Author}」";
+
+            // 简介：点「修改」进入编辑并聚焦，点页面其他位置 → 退出编辑
+            descEditButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            bool descEditing = !descBox.IsReadOnly && descBox.IsHitTestVisible
+                               && descBox.Text.Length > 0 && descBox.CaretIndex == descBox.Text.Length;
+            ClickAway(detailView.DetailTitle);
+            await Task.Delay(80);
+            bool descExited = descBox.IsReadOnly && !descBox.IsHitTestVisible && !descBox.Focusable;
+
+            Add("⑳a 详情页作者/简介「修改」按钮位置、只读与点击别处退出编辑",
+                viewReadonly && authorBtnOnRight && descBtnBottomRight
+                && authorEditing && authorExited && descEditing && descExited,
+                $"默认只读={viewReadonly} 作者按钮在右={authorBtnOnRight}(差={authorBtnPos.X - (authorBoxPos.X + authorBox.ActualWidth):F0}) "
+                + $"简介按钮右下={descBtnBottomRight}(下移={descBtnPos.Y - (descBoxPos.Y + descBox.ActualHeight):F0},右差={descRightDelta:F1}) "
+                + $"作者编辑={authorEditing} 作者点别处退出并保存={authorExited}({authorDiag}) 简介编辑={descEditing} 简介点别处退出={descExited}");
+
             _shell.BookDetail.Author = "墨阅测试作者";
             _shell.BookDetail.Description = "这是一段用于验证持久化的书籍简介。";
             await _shell.BookDetail.FlushPendingMetadataAsync();
